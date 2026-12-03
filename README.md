@@ -11,44 +11,48 @@ O jogo pode ser aplicado em eventos, workshops ou em casa.
 1. **O mediador cria a sala** e recebe uma chave secreta (fica no navegador dele). Não há login.
 2. **Escolhe onde fica o Company Brain** (GitHub, Google Drive, OneDrive ou pasta local) e clica em **Criar estrutura**: o jogo grava o Manual da empresa (código de verificação `BAOBA-26`), as pastas das mesas, as caixas de entrada e os kits com os prompts.
 3. **O jogo gera um código de 6 caracteres por mesa** (e um código de telão). Cada mesa entra com o código ou pelo QR code, em quantos aparelhos quiser.
-4. **O mediador dá play.** Todas as telas mudam juntas. Cada mesa recebe as orientações da sua área, os prompts para copiar, as cartas e briefings que só ela recebe e o aprendizado da etapa. **Em toda etapa as quatro mesas têm o que fazer** e salvam pelo menos um arquivo no Company Brain.
-5. **O mediador lança rodadas extras quando quiser**: uma pergunta ou ação nova que todas as mesas executam, entrando agora ou depois da etapa atual.
-6. **As IAs produzem e salvam no Company Brain.** O jogo não recebe upload: ele lê a pasta. Se a IA tiver permissão de escrita pelo conector, ela mesma salva; se não, o Guardião da mesa cria o arquivo com o texto que a IA gerou.
-7. **O jogo lê a pasta automaticamente**, entende os registros (dados estruturados) e os documentos (dados qualitativos), marca as entregas de cada mesa, calcula indicadores e tira uma foto do painel no fim de cada etapa.
-8. **No final, o cockpit executivo aparece para todos**: indicadores, antes e depois, margem por pedido, desempenho das áreas, riscos, aprendizados e a demonstração de RAG "Pergunte ao Company Brain".
+4. **O mediador dá play.** Todas as telas mudam juntas. Cada mesa recebe a carta da rodada (só ela recebe), as fontes de rodadas anteriores, dois prompts para copiar e a **pergunta que o time decide**. **Em toda etapa as quatro mesas têm o que fazer, e dentro de uma rodada nenhuma mesa depende de outra.**
+5. **O time decide no jogo.** O Prompt 1 faz a IA analisar e terminar com as opções; o time escolhe na tela da mesa; o Prompt 2 já sai com a decisão e pede à IA os arquivos da rodada. A decisão fica gravada em `Decisões do time` e aparece no cockpit.
+6. **O mediador lança rodadas extras quando quiser**: uma pergunta ou ação nova que todas as mesas executam, entrando agora ou depois da etapa atual.
+7. **As IAs produzem e salvam no Company Brain.** O jogo não recebe upload: ele lê a pasta. Se a IA tiver permissão de escrita pelo conector, ela mesma salva; se não, o Guardião da mesa cria o arquivo com o texto que a IA gerou.
+8. **O jogo lê a pasta automaticamente**, entende os registros (dados estruturados) e os documentos (dados qualitativos), marca as entregas de cada mesa, calcula indicadores e tira uma foto do painel no fim de cada etapa.
+9. **No final, o cockpit executivo aparece para todos**: indicadores, antes e depois, margem por pedido, desempenho das áreas, riscos, as decisões de cada time, aprendizados e a demonstração de RAG "Pergunte ao Company Brain".
 
 ![Fonte única](docs/fonte-unica.png)
 
 ### As etapas (70 minutos)
 
-Cada etapa tem uma ação para **todas** as mesas. A primeira ação ("Comece já") não depende de ninguém, então nenhuma mesa espera parada; as seguintes usam o que as outras mesas salvaram.
+**Regra das rodadas:** dentro de uma rodada, cada mesa trabalha sozinha, com a própria carta e com o que já estava no Company Brain quando a rodada começou. O que uma mesa salva numa rodada, as outras usam na seguinte. Assim ninguém espera ninguém, e a integração entre as áreas acontece pela fonte, não pela conversa. O botão "Copiar contexto" entrega à IA só o que existia no início da rodada, e a tela mostra quais fontes de rodadas anteriores a mesa vai usar. Se uma fonte não existir, a mesa segue com a regra do Manual e registra a lacuna.
 
 | Etapa | Min | Comercial | Operações | Financeiro | Pós-Vendas | Aprendizado sobre Company Brain |
 |---|---|---|---|---|---|---|
-| Abertura | 5 | Mapa da área | Mapa da área | Mapa da área | Mapa da área | Dado, informação e conhecimento |
+| Abertura | 5 | Mapa da área | idem | idem | idem | Dado, informação e conhecimento |
 | Prova 1 | 5 | Prova sem e com Manual | idem | idem | idem | Contexto e grounding |
 | Check-in | 3 | Arquivo de check-in | idem | idem | idem | Fonte única, acesso e portabilidade |
-| Rodada 1 | 14 | Carta A: proposta e registro | Briefing: plano de capacidade e de produção | Briefing: projeção de caixa e parecer | Briefing: ficha do cliente âncora e primeiro contato | Entidades, chaves e metadados |
-| Checkpoint do CEO | 3 | Briefing para o CEO | idem | idem | idem | Indicadores e ausência de dado |
-| Rodada 2: imprevisto | 7 | Briefing: resposta ao cliente e rascunho de renegociação | Carta B: o custo muda, comunicado de impacto | Sensibilidade de margem e alerta ao CEO | Briefing: pedido especial do PED-004 e ocorrência | Versão e fonte da verdade |
-| Rodada 2: negociação | 8 | Carta C: renegociação e registro final | Auditoria da propagação e confirmação ao fornecedor | Política de desconto e parecer revisado | Roteiro de confirmação e mensagens aos clientes | Rastreabilidade e citação |
-| Rodada 3 | 10 | Carta D: resumo comercial e pitch | Carta D: expedição, custo real e pitch | Carta D: conciliação, fechamento e pitch | Cartas D e E: entregas, notas e pitch | Previsto x realizado; números x histórias |
-| Demo Day | 8 | Notas da mesa e pitch | idem | idem | idem | Do dado à narrativa com evidência |
-| Cockpit | 7 | Próximo passo da área | idem | idem | idem | RAG: recuperar para gerar |
+| Rodada 1: vender e preparar | 11 | Vende: proposta do cliente âncora e 5 oportunidades | Compra o estoque mínimo (PC-001) | Gera o balanço de abertura e a reserva de caixa | Cria o playbook de onboarding | Entidades, chaves e metadados |
+| Rodada 2: negociar e produzir | 11 | Negocia o contrato (multa por atraso) | Produz o que foi vendido na R1 (e recebe o reajuste do fornecedor) | Aprova a compra da R1 e dá parecer das propostas | Faz o onboarding do primeiro cliente | Integração pela fonte |
+| Checkpoint do CEO | 3 | Briefing para o CEO | idem | idem | idem | Indicadores e versão vigente |
+| Rodada 3: ajustar e expedir | 10 | Revisa o contrato do PED-001 com o custo da R2 | Expede os pedidos aprovados | Revisa o parecer com o custo vigente | Atende o pedido especial e avisa a expedição | Rastreabilidade e citação |
+| Rodada 4: entregar, receber e medir | 9 | Fecha a semana comercial | Registra o custo real | Concilia e fecha | Registra entregas e notas | Previsto x realizado; números x histórias |
+| Demo Day | 7 | Pitch e notas | idem | idem | idem | Do dado à narrativa com evidência |
+| Cockpit | 6 | Próximo passo da área | idem | idem | idem | RAG: recuperar para gerar |
+
+Em cada etapa o time responde a uma pergunta no jogo. Exemplos: "Qual desconto vocês oferecem ao Instituto Horizonte?" (Comercial, R1), "Quantos kits complementares vocês compram agora?" (Operações, R1), "Vocês aprovam o pedido de compra PC-001?" (Financeiro, R2), "O que vocês pedem à cliente no kickoff?" (Pós-Vendas, R2).
 
 ### Rodadas extras sob demanda
 
 Na sala do mediador, o painel **Rodadas extras sob demanda** lança uma pergunta ou ação nova a qualquer momento depois do play:
 
 - **Modelos prontos**: pedido urgente (PED-007, com registro que entra no cockpit), movimento do concorrente, auditoria cruzada entre mesas, reclamação de cliente, boato interno e pergunta do CEO. Ou **Em branco**, para escrever a sua.
-- **Mesas do alvo**: as mesas escolhidas respondem; as demais recebem uma ação de apoio (ler o que o alvo publicou e registrar uma pergunta e um risco). Ninguém fica parado.
+- **Mesas do alvo**: as mesas escolhidas respondem; as demais avaliam o impacto da situação na própria área (1 risco, 1 ação e 1 pergunta), sem esperar o alvo. Ninguém fica parado e ninguém depende de outra mesa.
+- **Pergunta para os times**: cada rodada extra traz a pergunta que cada time responde no jogo (os modelos já vêm com uma).
 - **Lançar agora** tira a foto da etapa atual e muda todas as telas; **Colocar depois desta etapa** deixa a rodada na fila.
 - A instrução vai para a tela da mesa e para `Caixa de entrada/EXn - título.md`. As entregas usam o prefixo `EXn` (ex.: `EX1 - Pergunta do CEO - Financeiro.md`), aparecem na trilha, nas entregas, na linha do tempo e no cockpit, e os registros de pedidos entram na ordem certa das versões.
 
 ![Painel de rodadas extras](docs/rodada-extra-painel.jpg)
 ![Rodada extra no telão](docs/rodada-extra-telao.jpg)
 
-O pedido âncora conta a história: margem de **31,11%** na proposta, **22,22%** depois do reajuste do fornecedor e **30%** depois da renegociação.
+O pedido âncora conta a história entre as rodadas: proposta com 10% de desconto na R1; na R2, Operações registra o reajuste do fornecedor e a margem cai para **22,22%**, enquanto o Financeiro, sem saber, recomenda com o custo antigo; no checkpoint, o CEO vê os dois números na fonte e marca Revisar; na R3, o Comercial revisa o contrato e a margem volta a **30%**.
 
 ### Telas
 
@@ -131,7 +135,7 @@ pedido;cliente;qtd;preco;desconto;prazo;status
 PED-001;Instituto Horizonte (educação);200;150;10;10;Proposta
 ```
 aprendizado: a chave PED-001 liga o trabalho de todas as áreas
-fonte: Carta A
+fonte: Carta R1 - Um cliente grande na porta
 ````
 
 | Área | Colunas |
@@ -142,7 +146,7 @@ fonte: Carta A
 | Pós-Vendas | `pedido;contato;dia_entrega;entregues;nota;ocorrencia` |
 | CEO (gravado pelo app) | `pedido;decisao;margem_aprovacao` |
 
-Cada área só altera as próprias colunas. Vale a versão mais recente (etapas R1, R2A, R2B e R3, com as rodadas extras logo depois da etapa em que foram lançadas, e depois a data do arquivo). A linha `aprendizado:` de qualquer arquivo das mesas aparece no cockpit.
+Cada área só altera as próprias colunas. Vale a versão mais recente (rodadas R1, R2, R3 e R4, com as rodadas extras logo depois da etapa em que foram lançadas, e depois a data do arquivo). A linha `aprendizado:` de qualquer arquivo das mesas aparece no cockpit.
 
 ## IA opcional no cockpit
 
@@ -172,15 +176,15 @@ A página `/#/casa` traz dois caminhos:
 npm test
 ```
 
-Cobrem a leitura dos registros, as contas do cockpit (incluindo o pedido âncora), a garantia de que toda etapa tem ação e arquivo para as quatro mesas, e duas partidas completas com pasta local: códigos, play, cartas e briefings por mesa, registros, decisões do CEO, Plano B, RAG, permissões de download e uma operação com quatro mesas que passa por todas as etapas e por duas rodadas extras (uma na fila, outra imediata com registro de pedido).
+Cobrem a leitura dos registros, as contas do cockpit (incluindo o pedido âncora) e as regras de desenho do jogo: toda etapa tem ação, arquivo e pergunta para as quatro mesas; em cada rodada, cada mesa tem uma carta própria, fontes só de rodadas anteriores e nenhum arquivo de outra mesa da mesma rodada. Há também duas partidas completas com pasta local: códigos, play, cartas, decisão do time, contexto do início da rodada, carta silenciosa, decisões do CEO, Plano B, RAG, permissões de download e uma operação com quatro mesas que passa por todas as etapas e por duas rodadas extras.
 
 ## Estrutura
 
 ```
 server/
   index.js        servidor HTTP, Socket.IO, OAuth e downloads
-  game.js         etapas, rodadas extras, cartas, leitura do Company Brain, fotos e estado por papel
-  content.js      textos do jogo: áreas, etapas, prompts, cartas, briefings, modelos de rodada extra
+  game.js         etapas, rodadas extras, cartas, decisões dos times, contexto da rodada, fotos e estado por papel
+  content.js      textos do jogo: áreas, rodadas, cartas, prompts, perguntas para os times, rodadas extras
   seed.js         Manual e estrutura inicial gravados no Company Brain
   parser.js       leitura tolerante dos registros gerados pelas IAs
   metrics.js      livro de pedidos, indicadores e alertas

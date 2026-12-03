@@ -197,6 +197,11 @@ io.on('connection', socket => {
     if (!room || socket.data.role !== 'mesa') return done({ ok: false, erro: 'Só mesas' });
     try { await game.planB(room, socket.data.area, p && p.name, p && p.text); done({ ok: true }); broadcast(room); } catch (e) { done({ ok: false, erro: e.message }); }
   });
+  socket.on('mesa:decisao', async (p, ack) => {
+    const room = ctx(); const done = typeof ack === 'function' ? ack : () => {};
+    if (!room || socket.data.role !== 'mesa') return done({ ok: false, erro: 'Só mesas registram a decisão do time' });
+    try { const d = await game.mesaDecisao(room, socket.data.area, p || {}); done({ ok: true, decisao: d }); broadcast(room); } catch (e) { done({ ok: false, erro: e.message }); }
+  });
   socket.on('ctx', (_, ack) => { const room = ctx(); if (room && typeof ack === 'function') ack({ ok: true, text: game.contextFor(room, socket.data.area) }); });
   socket.on('rag', async (p, ack) => {
     const room = ctx(); const done = typeof ack === 'function' ? ack : () => {};

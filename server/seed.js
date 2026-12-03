@@ -2,7 +2,7 @@
 const C = require('./content');
 
 const FOLDERS = ['00_Conhecimento', ...C.AREA_KEYS.map(k => C.AREAS[k].pasta), C.CEO_AREA.pasta,
-  ...C.AREA_KEYS.map(k => `${C.AREAS[k].pasta}/Caixa de entrada`)];
+  ...C.AREA_KEYS.map(k => `${C.AREAS[k].pasta}/Caixa de entrada`), ...C.AREA_KEYS.map(k => `${C.AREAS[k].pasta}/Decisões do time`)];
 
 function manual() {
   const reg = (a) => ['```registro', a.colunas.join(';'), '```'].join('\n');
@@ -35,7 +35,8 @@ A AfroConnect é uma empresa fictícia que vende kits corporativos personalizado
 5. Receita só conta quando o pedido é entregue completo. Entrega parcial não gera receita.
 6. Caixa não é resultado: consumir estoque é custo, mas não sai dinheiro (o estoque já foi pago). Compra complementar e logística saem do caixa.
 7. Prazo: pedido só com estoque começa no dia 1; se precisar de compra, começa no dia 4.
-8. Tudo é fictício: clientes, valores e e-mails. Não usar dados reais nem enviar mensagens de verdade.
+8. Compra complementar acima de R$5.000 precisa de aprovação do Financeiro antes do pagamento.
+9. Tudo é fictício: clientes, valores e e-mails. Não usar dados reais nem enviar mensagens de verdade.
 
 ## 4. Como calcular
 - Receita prevista = quantidade × preço × (1 − desconto ÷ 100)
@@ -55,15 +56,21 @@ A AfroConnect é uma empresa fictícia que vende kits corporativos personalizado
 | Pós-Vendas (${C.AREAS.cs.pasta}) | Comercial, Operações, cliente | histórico, acompanhamento, ocorrências, entregas, notas | fichas, contatos, entregas, notas | Cliente, CEO, Comercial |
 | CEO (${C.CEO_AREA.pasta}) | as quatro áreas | decide com base no Company Brain | decisões | todas |
 
-## 6. Fonte única
+## 6. Como o trabalho anda
+- A semana é jogada em rodadas. Dentro de uma rodada, cada área trabalha sozinha: usa a própria carta e o que já estava no Company Brain quando a rodada começou.
+- O que uma área salva numa rodada, as outras usam na rodada seguinte. Ex.: o Comercial vende na Rodada 1; na Rodada 2, Operações produz o que foi vendido, o Financeiro aprova a compra feita na Rodada 1 e o Pós-Vendas faz o onboarding do primeiro cliente.
+- Se uma fonte da rodada anterior não existir, a área segue com a regra deste Manual e registra a lacuna. Ninguém fica parado esperando.
+- Em cada etapa, o time de cada área responde a uma pergunta de decisão no aplicativo do jogo. A decisão fica salva na subpasta "Decisões do time" da área.
+
+## 7. Fonte única
 - Só vale o que está no Company Brain. Conversa com a IA é rascunho.
 - Cada área escreve só na sua pasta.
 - Entre áreas, ninguém repassa números de boca: avise "atualizei o PED-001" e a outra área lê na fonte.
-- Nome dos arquivos: etapa + tipo + pedido. Ex.: "R1 - Proposta PED-001.md", "R2A - Registro Operações.md". Etapas: R1, R2A, R2B, R3. Rodadas extras do mediador: EX1, EX2...
+- Nome dos arquivos: rodada + tipo + pedido. Ex.: "R1 - Proposta PED-001.md", "R2 - Registro Operações.md". Rodadas: R1, R2, R3 e R4. Rodadas extras do mediador: EX1, EX2...
 - Todo documento termina com a linha "fonte:" indicando os arquivos usados.
 
-## 7. Como registrar (dado estruturado)
-Cada área publica, em cada rodada, um arquivo com "Registro" no nome. Dentro dele, um bloco com cabeçalho e uma linha por pedido, separado por ponto e vírgula. Só entram os pedidos que mudaram. Depois do bloco, uma linha "aprendizado:".
+## 8. Como registrar (dado estruturado)
+Cada área publica, nas rodadas em que muda pedidos, um arquivo com "Registro" no nome. Dentro dele, um bloco com cabeçalho e uma linha por pedido, separado por ponto e vírgula. Só entram os pedidos que mudaram. Depois do bloco, uma linha "aprendizado:".
 
 Comercial:
 ${reg(C.AREAS.com)}
@@ -78,7 +85,7 @@ ${reg(C.CEO_AREA)}
 
 Valores aceitos: status = ${C.VALORES.status.join(', ')} · viabilidade = ${C.VALORES.viabilidade.join(', ')} · parecer = ${C.VALORES.parecer.join(', ')} · decisao = ${C.VALORES.decisao.join(', ')} · ocorrencia = Sim, Não. Números sem "R$" (ex.: 1000).
 
-## 8. Padrões de documento
+## 9. Padrões de documento
 - E-mail: assunto claro, saudação, até 4 frases, próximo passo, assinatura da área.
 - Proposta: cliente, produto e quantidade, preço, desconto e total, prazo, pagamento, validade de 5 dias.
 - Plano de produção: tabela por pedido com estoque, compra, custo, logística, início, previsão e viabilidade.
@@ -86,8 +93,12 @@ Valores aceitos: status = ${C.VALORES.status.join(', ')} · viabilidade = ${C.VA
 - Comunicado interno: o que mudou, onde ler, quem precisa agir, até quando.
 - Ocorrência: o que aconteceu, impacto no cliente, ação, responsável, status.
 - Ata de decisão: etapa, decisão por pedido, margem considerada, motivo, próximo passo.
+- Pedido de compra: número (PC-001), fornecedor, quantidade, preço, valor total, data de chegada e pagamento.
+- Balanço de abertura: caixa, estoque, contas a pagar e patrimônio, com a data.
+- Playbook de onboarding: etapas, responsável, mensagem modelo e prazo de cada contato com o cliente.
+- Minuta e aditivo de contrato: partes, objeto, quantidade, preço, desconto, prazo, pagamento e cláusulas especiais.
 
-## 9. Glossário
+## 10. Glossário
 Pipeline: propostas em aberto · Carteira: aceitos e aprovados · Receita realizada: entregues completos · Margem: quanto sobra da receita depois do custo · Caixa: dinheiro que entrou menos o que saiu · Sem dados: ainda não registrado (não é zero) · Company Brain: a memória organizada da empresa, lida por pessoas e IAs · RAG: técnica em que a IA recupera trechos do Company Brain antes de responder.
 `;
 }
@@ -102,7 +113,8 @@ O jogo lê esta pasta para montar o cockpit. Ele só enxerga o que for salvo aqu
 ## Estrutura
 - 00_Conhecimento: o Manual (regras, números, formato dos registros)
 - ${C.AREAS.com.pasta}, ${C.AREAS.ops.pasta}, ${C.AREAS.fin.pasta}, ${C.AREAS.cs.pasta}: documentos e registros de cada mesa
-- Caixa de entrada (dentro de cada mesa): cartas e e-mails que o jogo entrega
+- Caixa de entrada (dentro de cada mesa): a carta de cada rodada, entregue pelo jogo só para a mesa
+- Decisões do time (dentro de cada mesa): as respostas do time às perguntas de cada etapa, gravadas pelo jogo
 - ${C.CEO_AREA.pasta}: decisões do CEO (gravadas pelo jogo)
 
 ## Regras
@@ -110,7 +122,8 @@ O jogo lê esta pasta para montar o cockpit. Ele só enxerga o que for salvo aqu
 2. Arquivos com "Registro" no nome alimentam os números do cockpit. Use o formato do Manual.
 3. Demais arquivos (propostas, e-mails, atas) são o conhecimento qualitativo: a IA do CEO lê tudo no final.
 4. Se a sua IA puder escrever aqui pelo conector, peça a ela para salvar. Se não puder, o Guardião da mesa cria o arquivo com o texto que a IA gerou.
-5. Em toda etapa, cada mesa tem uma ação que começa já e gera um arquivo aqui. Rodadas extras do mediador usam o prefixo EX (ex.: "EX1 - Pedido urgente - Comercial.md").
+5. Dentro de uma rodada, cada mesa trabalha sozinha com a própria carta e com o que já estava aqui no início dela. O que ela salvar vira fonte das outras mesas na rodada seguinte.
+6. Rodadas extras do mediador usam o prefixo EX (ex.: "EX1 - Pedido urgente - Comercial.md").
 `;
 }
 

@@ -79,7 +79,7 @@
 
   const marca = (dark, href = "#/") => `<a class="marca" href="${href}"><span class="no" aria-hidden="true"></span>Company Brain</a>`;
   const semDados = '<span class="sem">sem dados</span>';
-  const nomeCarta = c => (c.tipo === 'briefing' ? 'Briefing' : 'Carta ' + esc(c.id));
+  const nomeCarta = c => (c.tipo === 'briefing' ? 'Briefing' : `Carta ${esc(c.rodada || '')}`.trim());
   const val = (v, f) => (v === null || v === undefined ? semDados : esc(f(v)));
 
   // ---------- Trilha ----------
@@ -255,6 +255,7 @@
     return `<ul class="checks">${list.map(c => `<li class="${c.ok ? 'ok' : ''}"><span>${esc(c.nome)}</span><span class="selo ${c.ok ? 'ok' : ''}">${c.ok ? 'encontrado' : 'aguardando'}</span></li>`).join('')}</ul>`;
   }
 
+  function rodadaCeo() { for (let i = Math.min(S.game.stageIndex, S.stages.length - 1); i >= 0; i--) { const x = S.stages[i]; if (x && !x.extra && /^R\d/.test(x.rodada)) return x.rodada; } return 'R1'; }
   function salaControle() {
     const st = S.stage; const ov = S.ownerView || {};
     const agora = st ? `<div class="painel"><div class="etapa-cabeca" style="--area:var(--ouro)"><div class="rotulo">${esc(st.rodada)}, ${esc(st.fase)}</div><h2>${esc(st.titulo)}</h2></div>
@@ -267,6 +268,7 @@
       const ck = (S.checks && S.checks[k]) || []; const ok = ck.filter(c => c.ok).length;
       return `<div class="ms" style="--c:${COR[k]}"><h3>${esc(S.areas[k].nome)}</h3><div class="small muted">${S.mesas[k].online} aparelho(s) · ${S.brain.porArea[k] || 0} arquivo(s)</div>
         ${ck.length ? `<div style="margin:.4rem 0"><span class="selo ${ok === ck.length ? 'ok' : ''}">${ok} de ${ck.length} entregas</span></div>${checksHtml(ck)}` : '<p class="small muted" style="margin-top:.4rem">Sem entregas nesta etapa.</p>'}
+        ${st ? `<p class="small" style="margin-top:.5rem"><strong>Decisão do time:</strong> ${((S.ownerView || {}).decisoesAgora || {})[k] ? esc(S.ownerView.decisoesAgora[k]) : '<span class="muted">ainda não registrada</span>'}</p>` : ''}
         ${st && st.id === 'pitch' ? `<button class="btn mini ${S.game.spotlight === k ? 'primario' : ''}" style="margin-top:.5rem" data-spot="${k}">${S.game.spotlight === k ? 'No telão agora' : 'Chamar para o pitch'}</button>` : ''}
       </div>`; }).join('')}</div>`;
     const orders = S.orders || [];
@@ -275,7 +277,7 @@
         return `<tr><td><strong>${esc(o.pedido)}</strong></td><td>${esc(o.cliente || '')}</td><td class="n">${brl(o.receita) || ''}</td><td class="n" style="color:${o.margem !== null && o.margem < 0.3 ? 'var(--alerta)' : 'inherit'}">${pct(o.margem) || ''}</td><td>${esc(o.parecer || '')}</td><td>${esc(o.status || '')}</td><td class="small" style="color:var(--alerta)">${esc(o.alertas.join('; '))}</td>
         <td><select data-dec="${o.pedido}"><option value="">(sem decisão)</option>${['Aprovado', 'Revisar', 'Rejeitado'].map(x => `<option ${dv === x ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
         <td><input data-decm="${o.pedido}" value="${esc(mv)}" style="width:6.5rem;border:1.5px solid var(--linha);border-radius:6px;padding:.3rem .4rem"></td></tr>`; }).join('')}
-      </tbody></table></div><div class="linha-acoes" style="margin-top:.7rem"><button class="btn primario" data-act="decisions">Registrar no Company Brain</button><span class="dica">Grava "${esc(st && /^R\d/.test(st.rodada) ? st.rodada : 'R1')} - Registro CEO.md" na pasta 05_Diretoria. A margem vista fica registrada: se o número mudar depois, a aprovação perde a validade.</span></div>`
+      </tbody></table></div><div class="linha-acoes" style="margin-top:.7rem"><button class="btn primario" data-act="decisions">Registrar no Company Brain</button><span class="dica">Grava "${esc(rodadaCeo())} - Registro CEO.md" na pasta 05_Diretoria. A margem vista fica registrada: se o número mudar depois, a aprovação perde a validade.</span></div>`
       : '<p class="muted">Os pedidos aparecem aqui quando as mesas publicarem os registros.</p>';
     const b = S.brain;
     return `${S.game.stageIndex >= 0 ? `<div class="painel" style="margin-bottom:1rem">${trilha(true)}</div>` : ''}
@@ -293,12 +295,13 @@
   }
 
   // ---------- Rodadas extras ----------
-  const extraForm = { modelo: null, titulo: '', geral: '', min: 5, registro: false, alvos: {}, areas: {}, todas: '' };
+  const extraForm = { modelo: null, titulo: '', geral: '', min: 5, registro: false, alvos: {}, areas: {}, todas: '', pergunta: '', opcoes: [] };
   function loadModelo(id) {
     const m = ((S.ownerView || {}).modelos || []).find(x => x.id === id);
     extraForm.modelo = m ? m.id : null;
     extraForm.titulo = m ? m.titulo : ''; extraForm.geral = m ? m.geral : ''; extraForm.min = m ? m.min : 5; extraForm.registro = m ? !!m.registro : false;
     extraForm.todas = m ? (m.todas || '') : '';
+    extraForm.pergunta = m ? (m.pergunta || '') : ''; extraForm.opcoes = m ? (m.opcoes || []) : [];
     AREAS.forEach(k => { extraForm.areas[k] = m ? ((m.areas || {})[k] || m.todas || '') : ''; extraForm.alvos[k] = true; });
   }
   function extrasPanel() {
@@ -307,12 +310,13 @@
     if (!Object.keys(extraForm.alvos).length) AREAS.forEach(k => { extraForm.alvos[k] = true; });
     const lista = (ov.extras || []).map(e => `<li><strong>Extra ${e.n}:</strong> ${esc(e.titulo)} <span class="selo ${e.iniciada ? 'ok' : 'ao-vivo'}">${e.iniciada ? 'lançada' : 'na fila'}</span> <span class="small muted">${e.min} min · ${e.alvos && e.alvos.length ? e.alvos.map(k => areaNome(S, k)).join(', ') : 'todas as mesas'}</span></li>`).join('');
     return `<div class="painel" id="extras"><h2>Rodadas extras sob demanda</h2>
-      <p class="muted">Lance uma pergunta ou ação nova a qualquer momento. Todas as mesas recebem uma tarefa e salvam a resposta no Company Brain: as mesas do alvo respondem, as demais apoiam.</p>
+      <p class="muted">Lance uma pergunta ou ação nova a qualquer momento. Todas as mesas recebem uma tarefa e salvam a resposta no Company Brain. As mesas do alvo respondem; as demais avaliam o impacto na própria área. Ninguém depende de outra mesa dentro da rodada.</p>
       <div class="linha-acoes" style="margin-bottom:.9rem">${(ov.modelos || []).map(m => `<button class="btn mini ${extraForm.modelo === m.id ? 'escuro' : 'fantasma'}" data-modelo="${m.id}">${esc(m.titulo)}</button>`).join('')}<button class="btn mini ${extraForm.modelo === null && extraForm.titulo === '' ? 'escuro' : 'fantasma'}" data-modelo="">Em branco</button></div>
       <div class="grade-2" style="align-items:start">
         <div>
           <div class="campo"><label for="ex-titulo">Título</label><input id="ex-titulo" data-ex="titulo" maxlength="60" value="${esc(extraForm.titulo)}" placeholder="Ex.: Pergunta do CEO"></div>
           <div class="campo"><label for="ex-geral">Situação ou pergunta para todas as mesas</label><textarea id="ex-geral" data-ex="geral" rows="3" maxlength="600">${esc(extraForm.geral)}</textarea></div>
+          <div class="campo"><label for="ex-perg">Pergunta que cada time responde no jogo</label><input id="ex-perg" data-ex="pergunta" maxlength="200" value="${esc(extraForm.pergunta)}" placeholder="Ex.: O PED-007 cabe sem prejudicar quem já comprou?">${extraForm.opcoes.length ? `<p class="dica">Opções do modelo: ${extraForm.opcoes.map(esc).join(' · ')}</p>` : ''}</div>
           <div class="campo"><label for="ex-todas">Tarefa padrão (vale para a mesa sem tarefa própria)</label><textarea id="ex-todas" data-ex="todas" rows="2" maxlength="600" placeholder="Ex.: Responda usando só o Company Brain e citando a fonte.">${esc(extraForm.todas)}</textarea></div>
           <div class="linha-acoes" style="margin-bottom:.8rem"><label class="small" for="ex-min">Duração</label><input id="ex-min" data-ex="min" type="number" min="1" max="20" value="${esc(extraForm.min)}" style="width:4.5rem;border:1.5px solid var(--linha);border-radius:6px;padding:.3rem .4rem"> <span class="small">min</span>
             <label class="small" style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" data-ex="registro" ${extraForm.registro ? 'checked' : ''}> Pedir registro de pedidos (entra no cockpit)</label></div>
@@ -371,22 +375,45 @@
     const ins = a.instr || { passos: [], prompts: [] };
     const cartasEtapa = (a.cartas || []).filter(c => (st.cartas || []).includes(c.id));
     const cartasAntigas = (a.cartas || []).filter(c => !(st.cartas || []).includes(c.id));
-    return `<div class="etapa-cabeca"><div class="rotulo">${esc(st.rodada)}, ${esc(st.fase)}</div><h2>${esc(st.titulo)}</h2></div>
-      ${st.extra ? `<article class="carta nova extra-aviso"><div class="cab"><h3>Rodada extra lançada pelo mediador</h3><span class="letra" aria-hidden="true">+</span></div>${st.extra.geral ? `<p>${esc(st.extra.geral)}</p>` : ''}<p class="dica">${st.extra.alvos && st.extra.alvos.length ? `Alvo: ${st.extra.alvos.map(k => areaNome(S, k)).join(', ')}. As demais mesas apoiam.` : 'Todas as mesas respondem.'} A instrução também está na pasta ${esc(a.pasta)}/Caixa de entrada.</p></article>` : ''}
-      ${cartasEtapa.map(c => `<article class="carta nova${c.tipo === 'briefing' ? ' briefing' : ''}"><div class="cab"><h3>${nomeCarta(c)}: ${esc(c.titulo)}</h3><span class="letra" aria-hidden="true">${c.tipo === 'briefing' ? 'B' : c.id}</span></div>${c.fala ? `<p class="muted">${esc(c.fala)}</p>` : ''}<pre>${esc(c.texto)}</pre><div class="linha-acoes" style="margin-top:.6rem"><button class="btn mini" data-copy="${copyId(c.texto)}">Copiar ${c.tipo === 'briefing' ? 'briefing' : 'carta'}</button><span class="dica">Também está na pasta ${esc(a.pasta)}/Caixa de entrada.</span></div></article>`).join('')}
+    const dTxt = a.decisao ? [a.decisao.opcao, a.decisao.texto].filter(Boolean).join(' · ') + (a.decisao.porque ? `. Por quê: ${a.decisao.porque}` : '') : '[registrem a decisão do time nesta tela antes de copiar, ou escrevam a decisão aqui]';
+    const promptHtml = (p, i) => { const txt = p.texto.split('{{DECISAO}}').join(dTxt); return `<details class="prompt" ${i === 0 || (p.decisao && a.decisao) ? 'open' : ''}><summary>${esc(p.label)}<button class="btn mini" data-copy="${copyId(txt)}">Copiar prompt</button></summary><pre>${esc(txt)}</pre></details>`; };
+    let corpo = ''; let caixa = false;
+    ins.prompts.forEach((p, i) => { if (p.decisao && !caixa) { corpo += decisaoBox(a, st, ins); caixa = true; } corpo += promptHtml(p, i); });
+    if (!caixa) corpo += decisaoBox(a, st, ins);
+    const rodada = /^R\d/.test(st.rodada) || st.extra;
+    const fontes = (a.fontes || []).length ? `<div class="painel fontes"><h3>Fontes desta rodada</h3><p class="small muted">Arquivos de rodadas anteriores que a mesa usa agora. Nada desta rodada depende de outra mesa.</p><ul class="checks">${a.fontes.map(f => `<li class="${f.ok ? 'ok' : ''}"><span>${esc(f.nome)} <span class="small muted">· ${esc(f.areaNome)}</span></span><span class="selo ${f.ok ? 'ok' : ''}">${f.ok ? 'no Company Brain' : 'não encontrado'}</span></li>`).join('')}</ul><p class="dica" style="margin-top:.5rem">${a.fontes.some(f => !f.ok) ? 'Fonte ausente não trava a mesa: a IA usa a regra do Manual e registra a lacuna.' : 'O botão "Copiar contexto" leva essas fontes para a IA.'}</p></div>` : '';
+    return `<div class="etapa-cabeca"><div class="rotulo">${esc(st.rodada)}, ${esc(st.fase)}</div><h2>${esc(st.titulo)}</h2>${rodada ? '<p class="regra">A mesa trabalha sozinha nesta rodada: a própria carta e o que já estava no Company Brain. O que vocês salvarem agora, as outras mesas usam na próxima.</p>' : ''}</div>
+      ${st.extra ? `<article class="carta nova extra-aviso"><div class="cab"><h3>Rodada extra lançada pelo mediador</h3><span class="letra" aria-hidden="true">+</span></div>${st.extra.geral ? `<p>${esc(st.extra.geral)}</p>` : ''}<p class="dica">${st.extra.alvos && st.extra.alvos.length ? `Alvo: ${st.extra.alvos.map(k => areaNome(S, k)).join(', ')}. As demais mesas avaliam o impacto na própria área, sem esperar o alvo.` : 'Todas as mesas respondem, cada uma sozinha.'} A instrução também está na pasta ${esc(a.pasta)}/Caixa de entrada.</p></article>` : ''}
+      ${cartasEtapa.map(c => `<article class="carta nova"><div class="cab"><h3>Carta da rodada: ${esc(c.titulo)}</h3><span class="letra" aria-hidden="true">${esc(c.rodada || '')}</span></div>${c.fala ? `<p class="muted">${esc(c.fala)}</p>` : ''}<pre>${esc(c.texto)}</pre><div class="linha-acoes" style="margin-top:.6rem"><button class="btn mini" data-copy="${copyId(c.texto)}">Copiar carta</button><span class="dica">Só a sua mesa recebeu. Também está na pasta ${esc(a.pasta)}/Caixa de entrada.</span></div></article>`).join('')}
+      ${fontes}
       <div class="painel"><h3>O que fazer agora</h3><ol class="passos">${ins.passos.map(p => `<li>${esc(p)}</li>`).join('')}</ol>
-        ${ins.prompts.map((p, i) => `<details class="prompt" ${i === 0 ? 'open' : ''}><summary>${esc(p.label)}<button class="btn mini" data-copy="${copyId(p.texto)}">Copiar prompt</button></summary><pre>${esc(p.texto)}</pre></details>`).join('')}
+        ${corpo}
         ${st.id === 'pitch' ? '<p class="dica" style="margin-top:.8rem">Os arquivos da mesa estão ao lado, prontos para abrir durante o pitch.</p>' : ''}
       </div>
-      ${cartasAntigas.length ? `<details class="prompt"><summary>Cartas e briefings anteriores (${cartasAntigas.length})</summary><pre>${cartasAntigas.map(c => `${nomeCarta(c)}: ${c.titulo}\n${c.texto}`).map(esc).join('\n\n')}</pre></details>` : ''}
+      ${cartasAntigas.length ? `<details class="prompt"><summary>Cartas anteriores (${cartasAntigas.length})</summary><pre>${cartasAntigas.map(c => `${nomeCarta(c)}: ${c.titulo}\n${c.texto}`).map(esc).join('\n\n')}</pre></details>` : ''}
       <div class="conceito" style="margin-top:1rem"><h3>Aprendizado da etapa: ${esc(st.conceito.nome)}</h3><p>${esc(st.conceito.texto)}</p><p class="pergunta">Para apresentar: ${esc(st.conceito.pergunta)}</p></div>`;
+  }
+
+  // ---------- Decisão do time ----------
+  const decForm = { stage: null, opcao: '', texto: '', porque: '', editando: false };
+  function decisaoBox(a, st, ins) {
+    const d = ins.decisao; if (!d) return '';
+    if (decForm.stage !== st.id) Object.assign(decForm, { stage: st.id, opcao: '', texto: '', porque: '', editando: false });
+    const reg = a.decisao;
+    if (reg && !decForm.editando) return `<div class="decisao-time feita"><div class="rot">O time decidiu</div><p class="perg">${esc(d.pergunta)}</p><p class="resp">${esc([reg.opcao, reg.texto].filter(Boolean).join(' · '))}</p>${reg.porque ? `<p class="small">Por quê: ${esc(reg.porque)}</p>` : ''}
+      <div class="linha-acoes"><span class="selo ok">registrada no jogo e no Company Brain</span><button class="btn mini fantasma" data-act="dec-mudar">Mudar a decisão</button></div><p class="dica" style="margin-top:.4rem">A decisão já está dentro do Prompt 2.</p></div>`;
+    return `<div class="decisao-time"><div class="rot">O time decide</div><p class="perg">${esc(d.pergunta)}</p>
+      ${d.opcoes.length ? `<div class="opcoes" role="radiogroup" aria-label="${esc(d.pergunta)}">${d.opcoes.map(o => `<label class="opcao"><input type="radio" name="dec-op" data-dec-op value="${esc(o)}" ${decForm.opcao === o ? 'checked' : ''}><span>${esc(o)}</span></label>`).join('')}</div>` : ''}
+      <div class="campo"><label for="dec-texto">${d.opcoes.length ? 'Outra resposta (opcional)' : 'Resposta do time'}</label><input id="dec-texto" data-tdec="texto" maxlength="400" value="${esc(decForm.texto)}"></div>
+      <div class="campo"><label for="dec-porque">Por quê (1 frase)</label><input id="dec-porque" data-tdec="porque" maxlength="400" value="${esc(decForm.porque)}"></div>
+      <div class="linha-acoes"><button class="btn primario" data-act="dec-registrar">Registrar decisão no jogo</button><span class="dica">A decisão entra no Prompt 2 e fica salva na pasta da mesa.</span></div></div>`;
   }
 
   function mesaLado(a) {
     const st = S.stage;
     const ck = S.checks && S.checks[a.key];
     const meus = S.files.filter(f => f.area === a.key && f.kind !== 'kit');
-    const outras = AREAS.filter(k => k !== a.key && S.mesas[k].active).map(k => { const c = (S.checks && S.checks[k]) || []; const ok = c.filter(x => x.ok).length; return `<div class="m" style="--c:${COR[k]}"><strong>${esc(S.areas[k].nome)}</strong><br><span class="small">${c.length ? `${ok} de ${c.length} entregas` : 'sem entregas'}</span></div>`; }).join('');
+    const outras = AREAS.filter(k => k !== a.key && S.mesas[k].active).map(k => { const c = (S.checks && S.checks[k]) || []; const ok = c.filter(x => x.ok).length; return `<div class="m" style="--c:${COR[k]}"><strong>${esc(S.areas[k].nome)}</strong><br><span class="small">${c.length ? `${ok} de ${c.length} entregas` : 'sem entregas'}${(S.decididas || {})[k] ? ' · decidiu' : ''}</span></div>`; }).join('');
     const code = codeStore.get();
     return `<div class="painel"><h3>Salvar no Company Brain</h3>
         <p class="small">Pasta da mesa: <strong>${esc(a.pasta)}</strong>. Peça à IA para salvar lá; se ela não puder, o Guardião cria o arquivo com o texto da IA.</p>
@@ -398,7 +425,7 @@
         <div class="linha-acoes"><button class="btn mini escuro" data-act="ctx">Copiar contexto</button><button class="btn mini" data-act="mscan">Atualizar leitura</button></div>
         <p class="dica" style="margin-top:.4rem">${S.brain.lastScan ? `Lido às ${hora(S.brain.lastScan)}` : ''}</p>
       </div>
-      ${outras ? `<div class="painel"><h3>Outras mesas nesta etapa</h3><div class="outras">${outras}</div></div>` : ''}
+      ${outras ? `<div class="painel"><h3>Outras mesas nesta etapa</h3><p class="small muted">Só para acompanhar: nesta rodada vocês não dependem delas.</p><div class="outras">${outras}</div></div>` : ''}
       <div class="painel"><h3>Arquivos da mesa</h3>${filesList(meus, code)}
         <details class="prompt"><summary>Conhecimento e kit da mesa</summary><div style="padding:0 1rem 1rem">${filesList(S.files.filter(f => f.area === 'conhecimento' || (f.area === a.key && f.kind === 'kit')), code)}</div></details>
       </div>
@@ -433,8 +460,8 @@
         ${(S.learnings || []).filter(l => l.area === k).slice(-2).map(l => `<p class="voz" style="--c:${COR[k]}">"${esc(l.text)}"</p>`).join('')}</div></div>`;
     } else {
       const cartas = (S.telaoCartas || []).filter(c => c.fala);
-      meio = `<div class="meio"><div class="conceito"><h3>${esc(st.conceito.nome)}</h3>${st.extra && st.extra.geral ? `<p class="pergunta" style="border:0;padding-top:0;margin-top:0;color:#fff">${esc(st.extra.geral)}</p>` : ''}<p>${esc(st.conceito.texto)}</p><p class="pergunta">${esc(st.conceito.pergunta)}</p>${cartas.map(c => `<p class="pergunta">Carta ${esc(c.id)}: ${esc(c.fala)}</p>`).join('')}</div>
-        <div class="colunas-mesa">${AREAS.filter(k => S.mesas[k].active).map(k => { const c = (S.checks && S.checks[k]) || []; return `<div class="cm" style="--c:${COR[k]}"><h3>${esc(S.areas[k].nome)}</h3><div class="estado">${S.mesas[k].online} aparelho(s)</div><div style="display:grid;gap:.3rem;margin-top:.5rem">${c.map(x => `<span class="selo ${x.ok ? 'ok' : ''}">${esc(x.nome.replace(/\.md$/, ''))}</span>`).join('') || '<span class="estado">sem entregas</span>'}</div></div>`; }).join('')}</div></div>`;
+      meio = `<div class="meio"><div class="conceito"><h3>${esc(st.conceito.nome)}</h3>${st.extra && st.extra.geral ? `<p class="pergunta" style="border:0;padding-top:0;margin-top:0;color:#fff">${esc(st.extra.geral)}</p>` : ''}<p>${esc(st.conceito.texto)}</p><p class="pergunta">${esc(st.conceito.pergunta)}</p>${cartas.map(c => `<p class="pergunta">${esc(c.fala)}</p>`).join('')}${st.rodada && /^R\d/.test(st.rodada) ? '<p class="small" style="color:#CFC8EA;margin-top:.6rem">Cada mesa recebeu a própria carta e trabalha sozinha. O que for salvo agora vira fonte da próxima rodada.</p>' : ''}</div>
+        <div class="colunas-mesa">${AREAS.filter(k => S.mesas[k].active).map(k => { const c = (S.checks && S.checks[k]) || []; return `<div class="cm" style="--c:${COR[k]}"><h3>${esc(S.areas[k].nome)}</h3><div class="estado">${S.mesas[k].online} aparelho(s)</div><div style="display:grid;gap:.3rem;margin-top:.5rem">${(S.decididas || {})[k] !== undefined ? `<span class="selo ${(S.decididas || {})[k] ? 'ok' : ''}">${(S.decididas || {})[k] ? 'Decisão registrada' : 'Decidindo'}</span>` : ''}${c.map(x => `<span class="selo ${x.ok ? 'ok' : ''}">${esc(x.nome.replace(/\.md$/, ''))}</span>`).join('') || '<span class="estado">sem entregas</span>'}</div></div>`; }).join('')}</div></div>`;
     }
     patch('t-meio', meio);
     patch('t-pe', S.game.stageIndex >= 0 ? `<div style="background:var(--branco);border-radius:var(--r-l);padding:1rem 1.2rem;color:var(--tinta)">${trilha(true)}</div>` : '');
@@ -468,7 +495,7 @@
   function stageOfLearning(l) {
     if (l.stage) return l.stage;
     const n = l.name || ''; if (/check-?in/i.test(n)) return 'conexao'; if (/pitch/i.test(n)) return 'pitch';
-    return ({ 1: 'r1', 2: 'r2a', 3: 'r2b', 4: 'r3' })[Math.floor(l.rank)] || 'r1';
+    return ({ 1: 'r1', 2: 'r2', 3: 'r3', 4: 'r4' })[Math.floor(l.rank)] || 'r1';
   }
 
   function cockpit(opts) {
@@ -486,6 +513,11 @@
     const learnBlocks = S.stages.map(st => {
       const vozes = (S.learnings || []).filter(l => stageOfLearning(l) === st.id);
       return `<div class="aprendizado"><div class="etq">${esc(st.conceito.nome)}<div class="small muted" style="font-stretch:100%;font-weight:500">${esc(st.titulo)}</div></div><div><p class="small">${esc(st.conceito.texto)}</p>${vozes.map(v => `<p class="voz" style="--c:${COR[v.area]}"><strong>${esc(areaNome(S, v.area))}:</strong> ${esc(v.text)}</p>`).join('')}</div></div>`;
+    }).join('');
+    const decBlocks = S.stages.map(st => {
+      const ds = (S.decisoesMesas || []).filter(d => d.stage === st.id);
+      if (!ds.length) return '';
+      return `<div class="aprendizado"><div class="etq">${esc(st.titulo)}<div class="small muted" style="font-stretch:100%;font-weight:500">${esc(ds[0].pergunta && ds.every(x => x.pergunta === ds[0].pergunta) ? ds[0].pergunta : 'Pergunta de cada mesa')}</div></div><div>${ds.map(d => `<p class="voz" style="--c:${COR[d.area]}"><strong>${esc(areaNome(S, d.area))}:</strong> ${esc(d.resposta)}${ds.every(x => x.pergunta === ds[0].pergunta) ? '' : ` <span class="small muted">(${esc(d.pergunta)})</span>`}</p>`).join('')}</div></div>`;
     }).join('');
     const sugest = (S.perguntas || []).map(p => `<button class="btn mini fantasma" data-ragq="${esc(p)}">${esc(p)}</button>`).join('');
     const r = rag.res;
@@ -528,6 +560,7 @@
           ${r.hits.map(h => `<div class="rag-trecho"><div class="src">[${h.n}] ${esc(h.path)} · relevância ${String(h.score).replace('.', ',')}</div><div class="small">${esc(h.text)}</div></div>`).join('') || '<p class="muted">Nenhum trecho relevante. Tente outras palavras.</p>'}
           <details class="prompt"><summary>Prompt aumentado (cole em qualquer IA)<button class="btn mini" data-copy="${copyId(r.prompt)}">Copiar</button></summary><pre>${esc(r.prompt)}</pre></details>` : ''}
       </div>
+      ${decBlocks ? `<div class="painel"><h3>Decisões das mesas</h3><p class="small muted">O que cada time decidiu em cada etapa, registrado no jogo e no Company Brain.</p><div class="aprendizados">${decBlocks}</div></div>` : ''}
       <div class="painel"><h3>O que aprendemos sobre Company Brain</h3><div class="aprendizados">${learnBlocks}</div></div>
       <div class="grade-2" style="align-items:start">
         <div class="painel"><h3>Linha do tempo</h3>${timelineHtml()}</div>
@@ -545,7 +578,7 @@
       ['Planilha_AfroConnect.xlsx', 'Planilha oficial', 'Pedidos, painel automático, diário e fotos das rodadas.'],
       ['Playbook_Company_Brain.docx', 'Playbook do Company Brain', 'Para organizar o jogo com um grupo: preparação, roteiro e recursos.'],
       ['Cartoes_das_Mesas.docx', 'Cartões das mesas', 'Frente: o que fazer em cada rodada. Verso: prompts para copiar.'],
-      ['Cartas_do_Jogo.docx', 'Cartas do jogo', 'Os acontecimentos e briefings de cada rodada, mais os modelos de rodada extra.'],
+      ['Cartas_do_Jogo.docx', 'Cartas do jogo', 'Uma carta por mesa em cada rodada, mais os modelos de rodada extra.'],
     ];
     setShell('casa', `<header class="topo">${marca()}<a class="btn mini fantasma" href="#/">Início</a></header>
       <main class="pagina">
@@ -624,10 +657,23 @@
         if (!extraForm.titulo.trim()) return toast('Dê um título à rodada extra');
         if (act === 'extra-agora' && !confirm(`Lançar agora "${extraForm.titulo}"? Todas as telas mudam para a rodada extra.`)) return;
         t.disabled = true;
-        r = await emit('admin:extra', { modelo: extraForm.modelo, titulo: extraForm.titulo, geral: extraForm.geral, todas: extraForm.todas, min: extraForm.min, registro: extraForm.registro, alvos, areas: extraForm.areas, quando: act === 'extra-agora' ? 'agora' : 'fila' });
+        r = await emit('admin:extra', { modelo: extraForm.modelo, titulo: extraForm.titulo, geral: extraForm.geral, todas: extraForm.todas, pergunta: extraForm.pergunta, min: extraForm.min, registro: extraForm.registro, alvos, areas: extraForm.areas, quando: act === 'extra-agora' ? 'agora' : 'fila' });
         t.disabled = false;
         if (r.ok) { toast(act === 'extra-agora' ? `Rodada extra ${r.n} lançada` : `Rodada extra ${r.n} na fila`); loadModelo(''); regions.delete('s-corpo'); }
         break;
+      }
+      case 'dec-registrar': {
+        if (!decForm.opcao && !decForm.texto.trim()) return toast('Escolham uma opção ou escrevam a resposta do time');
+        t.disabled = true;
+        r = await emit('mesa:decisao', { opcao: decForm.opcao, texto: decForm.texto, porque: decForm.porque });
+        t.disabled = false;
+        if (r.ok) { decForm.editando = false; toast('Decisão registrada. Ela já está no Prompt 2.'); regions.delete('m-main'); }
+        break;
+      }
+      case 'dec-mudar': {
+        const d = S.mesa && S.mesa.decisao;
+        Object.assign(decForm, { editando: true, opcao: d ? d.opcao : '', texto: d ? d.texto : '', porque: d ? d.porque : '' });
+        regions.delete('m-main'); return render();
       }
       case 'ctx': r = await emit('ctx'); if (r.ok) await copy(r.text); return;
       case 'mscan': r = await emit('mesa:scan'); toast('Leitura pedida ao Company Brain'); return;
@@ -645,6 +691,7 @@
     if (t.dataset.dec) { decisions[t.dataset.dec] = { ...(decisions[t.dataset.dec] || {}), decisao: t.value }; }
     if (t.dataset.areaToggle) { const r = await emit('admin:areas', { [t.dataset.areaToggle]: t.checked }); if (!r.ok) toast(r.erro); }
     if (t.dataset.actCheck === 'planB') { const r = await emit('admin:planB', { on: t.checked }); if (!r.ok) toast(r.erro); }
+    if (t.dataset.decOp !== undefined && t.checked) decForm.opcao = t.value;
     if (t.dataset.ex === 'registro') extraForm.registro = t.checked;
     if (t.dataset.exAlvo) extraForm.alvos[t.dataset.exAlvo] = t.checked;
   });
@@ -654,6 +701,7 @@
     if (t.id === 'rag-q') rag.q = t.value;
     if (t.dataset.ex && t.type !== 'checkbox') extraForm[t.dataset.ex] = t.dataset.ex === 'min' ? Number(t.value) : t.value;
     if (t.dataset.exArea) extraForm.areas[t.dataset.exArea] = t.value;
+    if (t.dataset.tdec) decForm[t.dataset.tdec] = t.value;
   });
   document.addEventListener('submit', e => { if (e.target.id === 'rag-form') { e.preventDefault(); doRag(); } });
   async function doRag() {

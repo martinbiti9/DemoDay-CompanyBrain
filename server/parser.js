@@ -122,7 +122,7 @@ function extractLearning(text) {
 function stageRank(name) {
   const n = String(name || '').toUpperCase();
   let r = 0;
-  if (/\bR3\b/.test(n)) r = 4; else if (/\bR2B\b/.test(n)) r = 3; else if (/\bR2A\b/.test(n) || /\bR2\b/.test(n)) r = 2; else if (/\bR1\b/.test(n)) r = 1;
+  if (/\bR4\b/.test(n)) r = 4; else if (/\bR3\b/.test(n)) r = 3; else if (/\bR2[AB]?\b/.test(n)) r = 2; else if (/\bR1\b/.test(n)) r = 1;
   if (/FINAL/.test(n)) r += 0.5;
   return r;
 }

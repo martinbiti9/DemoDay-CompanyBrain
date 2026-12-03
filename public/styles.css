@@ -260,3 +260,16 @@ p { margin: 0 0 .75em; max-width: 72ch; }
 .carta.extra-aviso { border-color: var(--ceo); box-shadow: 0 0 0 4px #EFE6F7; }
 .carta.extra-aviso .letra { color: var(--ceo); }
 #extras textarea { min-height: 3.2rem; }
+
+/* ---------- Decisão do time e fontes da rodada ---------- */
+.etapa-cabeca .regra { margin-top: .45rem; font-size: .92rem; color: var(--tinta-2, #4A4560); max-width: 62ch; }
+.decisao-time { border: 2px solid var(--area); border-radius: var(--r-l, 12px); padding: 1rem 1.1rem; margin: 1rem 0; background: #fff; }
+.decisao-time .rot { font-weight: 760; font-size: .82rem; color: var(--area); letter-spacing: .02em; }
+.decisao-time .perg { font-weight: 720; font-size: 1.08rem; margin: .2rem 0 .7rem; }
+.decisao-time .opcoes { display: grid; gap: .45rem; margin-bottom: .8rem; }
+.decisao-time .opcao { display: flex; gap: .6rem; align-items: flex-start; border: 1.5px solid var(--linha); border-radius: 8px; padding: .55rem .7rem; cursor: pointer; }
+.decisao-time .opcao:has(input:checked) { border-color: var(--area); background: color-mix(in srgb, var(--area) 8%, #fff); }
+.decisao-time .opcao input { margin-top: .2rem; accent-color: var(--area); }
+.decisao-time.feita { background: color-mix(in srgb, var(--area) 6%, #fff); }
+.decisao-time .resp { font-size: 1.05rem; font-weight: 650; margin-bottom: .3rem; }
+.fontes .checks li span:first-child { min-width: 0; }

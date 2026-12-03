@@ -36,6 +36,7 @@ function computeOrder(o) {
   if (out.margem !== null && Math.round(out.margem * 10000) / 10000 < P.margemMinima) al.push('Margem abaixo do mínimo');
   if (has(o.desconto) && o.desconto > P.descontoAutonomo && o.decisao !== 'Aprovado') al.push('Desconto acima de 5% sem aprovação');
   if (o.status === 'Aceito' && o.decisao !== 'Aprovado') al.push('Aceito sem aprovação do CEO');
+  if (o.parecer === 'Recomendo' && out.margem !== null && Math.round(out.margem * 10000) / 10000 < P.margemMinima) al.push('Parecer feito com outro número: revisar');
   if (o.decisao === 'Aprovado' && has(o.margem_aprovacao) && out.margem !== null && Math.abs(out.margem * 100 - o.margem_aprovacao) > 0.5) al.push('Aprovação feita com outro número: revisar');
   if (has(o.qtd) && has(o.estoque) && has(o.compra) && o.estoque + o.compra !== o.qtd) al.push('Estoque + compra diferente da quantidade');
   if (has(o.previsao) && has(o.prazo) && o.previsao > o.prazo) al.push('Previsão depois do prazo');
