@@ -10,7 +10,11 @@ const MS = {
   token: () => `https://login.microsoftonline.com/${MS_TENANT()}/oauth2/v2.0/token`,
   scope: 'offline_access Files.ReadWrite User.Read',
 };
-const baseUrl = () => (process.env.PUBLIC_URL || `http://localhost:${process.env.PORT || 3000}`).replace(/\/$/, '');
+const baseUrl = () => {
+  const pub = process.env.PUBLIC_URL;
+  const effective = (pub && !/^https?:\/\/localhost(?::\d+)?\/?$/i.test(pub)) ? pub : (process.env.APP_URL || pub || `http://localhost:${process.env.PORT || 3000}`);
+  return effective.replace(/\/$/, '');
+};
 const available = () => ({
   gdrive: !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
   onedrive: !!(process.env.MS_CLIENT_ID && process.env.MS_CLIENT_SECRET),
