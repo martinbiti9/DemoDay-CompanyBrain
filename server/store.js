@@ -39,7 +39,7 @@ function createRoom({ name, areas }) {
   const mesas = {};
   C.AREA_KEYS.forEach(k => { mesas[k] = { code: uniqueCode(), active: active.includes(k) }; });
   const room = {
-    id, name: String(name || 'Demo Day Company Brain').slice(0, 80), createdAt: Date.now(),
+    id, name: String(name || 'Sessão Company Brain').slice(0, 80), createdAt: Date.now(),
     ownerKey: crypto.randomBytes(18).toString('hex'), telaoCode: uniqueCode(), mesas,
     storage: { provider: null, config: {}, connected: false, account: null, root: null, seeded: false, error: null, state: {} },
     _secrets: {},

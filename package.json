@@ -16,7 +16,8 @@
     "adm-zip": "^0.5.18",
     "express": "^4.22.3",
     "qrcode": "^1.5.4",
-    "socket.io": "^4.8.4"
+    "socket.io": "^4.8.4",
+    "three": "^0.180.0"
   },
   "devDependencies": {
     "socket.io-client": "^4.8.4"

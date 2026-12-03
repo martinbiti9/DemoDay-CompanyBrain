@@ -42,6 +42,24 @@ function broadcast(room) {
 }
 
 // ---------------- API ----------------
+// Demo pública, determinística e sem escrita nas salas ou nos conectores.
+const live = require('./live');
+app.get('/api/live', (req, res) => {
+  const day = Number(req.query.day ?? 0);
+  if (!Number.isInteger(day) || day < 0 || day > live.DAYS) {
+    return res.status(400).json({ erro: 'Dia simulado fora do intervalo' });
+  }
+  const question = typeof req.query.q === 'string' ? req.query.q.slice(0, 160).trim() : '';
+  res.set('Cache-Control', question ? 'no-store' : 'public, max-age=120');
+  res.json(live.snapshot(day, question));
+});
+
+const threeBuild = path.dirname(require.resolve('three'));
+for (const file of ['three.module.js', 'three.core.js']) {
+  app.get('/vendor/' + file, (_, res) => res.sendFile(path.join(threeBuild, file)));
+}
+app.get('/live', (_, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
+
 app.get('/api/config', (req, res) => res.json({ oauth: oauth.available(), llm: llm.info(), allowAbsolute: allowAbsolute(), localBase: LOCAL_BASE(), publicUrl: oauth.baseUrl() }));
 
 app.post('/api/rooms', (req, res) => {

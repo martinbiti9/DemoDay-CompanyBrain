@@ -2,7 +2,7 @@
 
 Business game sobre **Second Brain corporativo** (aqui chamado de **Company Brain**). Até quatro mesas operam a AfroConnect, uma empresa fictícia de kits corporativos, cada uma com uma IA diferente (ChatGPT, Gemini, Claude e Microsoft Copilot). Todas leem e escrevem na mesma fonte: uma pasta no **GitHub, Google Drive, OneDrive** ou no computador. O mediador, no papel de CEO, dá play, conduz as etapas e, no final, abre o **cockpit executivo** para todos.
 
-Feito para o AfroCubo Day e para ser repetido em casa.
+O jogo pode ser aplicado em eventos, workshops ou em casa.
 
 ![Tela de entrada](docs/tela-entrada.jpg)
 
@@ -181,3 +181,29 @@ test/             testes automatizados
 - Os conectores de Google Drive e OneDrive seguem a documentação oficial das APIs, mas precisam ser testados com as suas credenciais antes do evento. A pasta local e o fluxo completo do jogo são cobertos pelos testes.
 - A escrita direta das IAs no Company Brain depende do plano e do conector de cada IA. O jogo funciona com qualquer combinação, porque lê o que estiver na pasta.
 - Uma instância do servidor por evento (as salas ficam na memória desse processo).
+
+## Live Mode e grafo
+
+Abra **Live Mode** na entrada do jogo ou acesse `/live`. A apresentação usa a
+empresa fictícia AfroConnect e funciona sem criar sala, conectar uma pasta ou
+configurar um modelo de IA. O relógio usa meses de 30 dias. Em **1×**, um
+minuto equivale a 30 dias simulados. Em **2×**, equivale a 180 dias. A sessão
+vai até o dia 360 e pode ser pausada e reiniciada.
+
+Os pedidos passam por proposta, planejamento, decisão, entrega e liquidação
+conforme o cenário. A simulação usa as regras de negócio de `server/content.js`
+e os mesmos cálculos de `server/metrics.js` que o jogo. Cada registro gera uma
+fonte consultável com o índice de `server/rag.js`. Abrir a demonstração em
+outra aba cria um relógio independente. Os registros da simulação ficam na
+demonstração e não são gravados nas salas nem enviados aos conectores.
+
+O grafo apresenta os registros recentes da demonstração. A busca de
+evidências consulta todos os registros gerados até o dia exibido. Na sala do
+mediador, a aba **Grafo** usa os arquivos e pedidos daquela sala. Em ambos os
+casos, escolha **Departamentos** ou **Processos**, filtre a dimensão e
+selecione um nó para seguir suas conexões diretas. As ligações com pedidos
+partem dos registros de origem.
+
+O cenário Three.js é carregado apenas na apresentação e usa WebGL 2. Os
+controles dos departamentos, o fluxo de eventos, os gráficos e o grafo seguem
+disponíveis se o 3D não puder ser inicializado.

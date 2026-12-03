@@ -56,7 +56,7 @@
     el.innerHTML = html; el.dataset.filled = '1'; regions.set(id, html);
   }
   let shell = '';
-  function setShell(name, html) { if (shell !== name) { app.innerHTML = html; shell = name; regions.clear(); } }
+  function setShell(name, html) { if (shell !== name) { app.querySelector('#live-root')?.live?.dispose(); app.innerHTML = html; shell = name; regions.clear(); } }
 
   function remaining() {
     if (!S || S.game.remainingMs === null || S.game.remainingMs === undefined) return null;
@@ -77,7 +77,7 @@
     });
   }, 500);
 
-  const marca = (dark) => `<a class="marca" href="#/"><span class="no" aria-hidden="true"></span>Company Brain</a>`;
+  const marca = (dark, href = "#/") => `<a class="marca" href="${href}"><span class="no" aria-hidden="true"></span>Company Brain</a>`;
   const semDados = '<span class="sem">sem dados</span>';
   const val = (v, f) => (v === null || v === undefined ? semDados : esc(f(v)));
 
@@ -96,7 +96,7 @@
     const q = route().q; const pre = (q.get('c') || '').toUpperCase().slice(0, 6);
     const o = owner.get();
     setShell('entrada', `<div class="entrada">
-      <header class="topo">${marca(true)}<nav class="linha-acoes"><a class="btn mini" href="#/casa">Jogue em casa</a></nav></header>
+      <header class="topo">${marca(true)}<nav class="linha-acoes"><a class="btn primario mini" href="/live">Live Mode</a><a class="btn mini" href="#/casa">Jogue em casa</a></nav></header>
       <main class="palco">
         <div class="palco-texto">
           <h1 class="titulo-gigante"><span>Company</span><span>Brain</span></h1>
@@ -145,7 +145,7 @@
       <h1>Criar uma sala</h1>
       <p class="muted">Você é o mediador e faz o papel de CEO. A sala gera um código para cada mesa; ninguém precisa criar conta.</p>
       <form class="painel" id="form-criar">
-        <div class="campo"><label for="nome">Nome da sessão</label><input id="nome" required maxlength="80" value="AfroCubo Day"></div>
+        <div class="campo"><label for="nome">Nome da sessão</label><input id="nome" required maxlength="80" value="Sessão Company Brain"></div>
         <fieldset class="campo" style="border:0;padding:0"><legend style="font-weight:650;font-size:.9rem;margin-bottom:.4rem">Mesas que vão jogar (até 4)</legend>
           ${AREAS.map((k, i) => `<label style="display:flex;gap:.6rem;align-items:center;margin:.25rem 0"><input type="checkbox" name="area" value="${k}" checked> Mesa ${i + 1}: ${['Comercial', 'Operações', 'Financeiro', 'Clientes'][i]}</label>`).join('')}
           <span class="dica">Com menos pessoas, desmarque mesas. Você pode jogar a área que ficar sem mesa.</span>
@@ -169,7 +169,7 @@
     if (!o) { setShell('sala-sem', `<header class="topo">${marca()}</header><main class="pagina"><div class="painel"><h2>Nenhuma sala neste navegador</h2><p>Crie uma sala para receber a chave de mediador.</p><a class="btn primario" href="#/criar">Criar uma sala</a></div></main>`); return; }
     if (!hello || hello.roomId !== o.id) connectAs({ roomId: o.id, ownerKey: o.key });
     const err = route().q.get('erro');
-    setShell('sala', `<header class="topo">${marca()}<div class="linha-acoes"><span class="selo" id="s-online">sala</span><a class="btn mini" href="#/telao" target="_blank" rel="noopener">Abrir telão</a></div></header>
+    setShell('sala', `<header class="topo">${marca()}<div class="linha-acoes"><span class="selo" id="s-online">sala</span><a class="btn mini" href="/live">Live Mode</a><a class="btn mini" href="#/telao" target="_blank" rel="noopener">Abrir telão</a></div></header>
       <main class="pagina">
         ${err ? `<div class="aviso">Login não concluído: ${esc(err)}</div>` : ''}
         <div class="controle-topo"><div id="s-cabeca"></div><div class="linha-acoes" id="s-botoes"></div></div>
@@ -187,10 +187,11 @@
          <button class="btn mini" data-act="prev">Etapa anterior</button>
          ${running ? '<button class="btn mini" data-act="pause">Pausar</button>' : paused ? '<button class="btn mini" data-act="resume">Retomar</button>' : ''}
          <button class="btn primario" data-act="next">${S.game.stageIndex >= S.stages.length - 1 ? 'Encerrar jogo' : 'Próxima etapa'}</button>`);
-    patch('s-abas', [['setup', 'Preparação'], ['controle', 'Sala de controle'], ['cockpit', 'Cockpit'], ['brain', 'Company Brain']].map(([k, l]) => `<button data-tab="${k}" class="${ownerTab === k ? 'ativa' : ''}">${l}</button>`).join(''));
+    patch('s-abas', [['setup', 'Preparação'], ['controle', 'Sala de controle'], ['cockpit', 'Cockpit'], ['brain', 'Company Brain'], ['graph', 'Grafo']].map(([k, l]) => `<button data-tab="${k}" class="${ownerTab === k ? 'ativa' : ''}">${l}</button>`).join(''));
     patch('s-online', `${AREAS.filter(k => S.mesas[k].active).reduce((s, k) => s + S.mesas[k].online, 0)} aparelho(s) nas mesas`);
-    const corpo = ownerTab === 'setup' ? salaSetup() : ownerTab === 'controle' ? salaControle() : ownerTab === 'cockpit' ? cockpit({ owner: true }) : salaBrain();
+    const corpo = ownerTab === 'setup' ? salaSetup() : ownerTab === 'controle' ? salaControle() : ownerTab === 'cockpit' ? cockpit({ owner: true }) : ownerTab === 'graph' ? '<div id="s-network"></div>' : salaBrain();
     patch('s-corpo', corpo);
+    if (ownerTab === 'graph') CompanyBrainGraph.mount(document.getElementById('s-network'), S);
   }
 
   function joinUrl(code) { return `${(config && config.publicUrl) || location.origin}/#/entrar?c=${code}`; }
@@ -502,10 +503,10 @@
   function viewCasa() {
     const dls = [
       ['Guia_Simule_em_Casa.docx', 'Guia Simule em casa', 'Passo a passo de 60 a 90 minutos com a sua IA, prompts, cartas e gabarito.', true],
-      ['Kit_AfroCubo_Demoday.zip', 'Kit completo', 'Pasta da empresa pronta, planilha, kits das mesas, cartões, cartas e o guia.', true],
+      ['Kit_Company_Brain.zip', 'Kit completo', 'Pasta da empresa pronta, planilha, kits das mesas, cartões, cartas e o guia.', true],
       ['Manual_AfroConnect.docx', 'Manual da AfroConnect', 'O conhecimento da empresa que a IA precisa ler (código BAOBA-26).'],
       ['Planilha_AfroConnect.xlsx', 'Planilha oficial', 'Pedidos, painel automático, diário e fotos das rodadas.'],
-      ['Playbook_AfroCubo_AI_First_Company.docx', 'Playbook do Demo Day', 'Para organizar o jogo com um grupo: preparação, roteiro e recursos.'],
+      ['Playbook_Company_Brain.docx', 'Playbook do Company Brain', 'Para organizar o jogo com um grupo: preparação, roteiro e recursos.'],
       ['Cartoes_das_Mesas.docx', 'Cartões das mesas', 'Frente: o que fazer em cada rodada. Verso: prompts para copiar.'],
       ['Cartas_do_Jogo.docx', 'Cartas do jogo', 'Os acontecimentos de cada rodada, para abrir na hora certa.'],
     ];
@@ -532,6 +533,11 @@
   // ======================= RENDER =======================
   function render() {
     const r = route();
+    if (r.path === 'live' || (!r.path && location.pathname === '/live')) {
+      setShell('live', '<main id="live-root"></main>');
+      window.CompanyBrainLive.mount(document.getElementById('live-root'), marca(true, '/'));
+      return;
+    }
     if (r.path === 'entrar') { const c = (r.q.get('c') || '').toUpperCase(); if (c) { socket.emit('hello', { code: c }, res => { if (res && res.ok) { codeStore.set(c); hello = { code: c }; go(res.role === 'telao' ? 'telao' : 'mesa'); } else { toast('Código não encontrado'); go(''); } }); return; } }
     try {
       if (r.path === 'criar') return viewCriar();
