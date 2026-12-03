@@ -49,17 +49,17 @@ A AfroConnect é uma empresa fictícia que vende kits corporativos personalizado
 ## 5. Quem entrega o quê para quem
 | Área | Recebe de | Faz | Entrega | Para |
 |---|---|---|---|---|
-| Comercial (${C.AREAS.com.pasta}) | Cliente, CEO | cota, negocia, registra o aceite | propostas e status | Operações, Financeiro, Clientes |
-| Operações (${C.AREAS.ops.pasta}) | Comercial, fornecedor | aloca estoque, compra, prazo, executa | plano, custo previsto e real | Financeiro, Comercial, Clientes |
+| Comercial (${C.AREAS.com.pasta}) | Cliente, CEO | cota, negocia, registra o aceite | propostas e status | Operações, Financeiro, Pós-Vendas |
+| Operações (${C.AREAS.ops.pasta}) | Comercial, fornecedor | aloca estoque, compra, prazo, executa | plano, custo previsto e real | Financeiro, Comercial, Pós-Vendas |
 | Financeiro (${C.AREAS.fin.pasta}) | Comercial, Operações | margem, parecer, caixa | parecer, recebido e pago | CEO, Comercial |
-| Clientes (${C.AREAS.cs.pasta}) | Comercial, Operações | contato, ocorrências, entregas, notas | contatos, entregas, notas | Cliente, CEO |
+| Pós-Vendas (${C.AREAS.cs.pasta}) | Comercial, Operações, cliente | histórico, acompanhamento, ocorrências, entregas, notas | fichas, contatos, entregas, notas | Cliente, CEO, Comercial |
 | CEO (${C.CEO_AREA.pasta}) | as quatro áreas | decide com base no Company Brain | decisões | todas |
 
 ## 6. Fonte única
 - Só vale o que está no Company Brain. Conversa com a IA é rascunho.
 - Cada área escreve só na sua pasta.
 - Entre áreas, ninguém repassa números de boca: avise "atualizei o PED-001" e a outra área lê na fonte.
-- Nome dos arquivos: etapa + tipo + pedido. Ex.: "R1 - Proposta PED-001.md", "R2A - Registro Operações.md". Etapas: R1, R2A, R2B, R3.
+- Nome dos arquivos: etapa + tipo + pedido. Ex.: "R1 - Proposta PED-001.md", "R2A - Registro Operações.md". Etapas: R1, R2A, R2B, R3. Rodadas extras do mediador: EX1, EX2...
 - Todo documento termina com a linha "fonte:" indicando os arquivos usados.
 
 ## 7. Como registrar (dado estruturado)
@@ -71,7 +71,7 @@ Operações:
 ${reg(C.AREAS.ops)}
 Financeiro:
 ${reg(C.AREAS.fin)}
-Clientes:
+Pós-Vendas:
 ${reg(C.AREAS.cs)}
 CEO:
 ${reg(C.CEO_AREA)}
@@ -110,6 +110,7 @@ O jogo lê esta pasta para montar o cockpit. Ele só enxerga o que for salvo aqu
 2. Arquivos com "Registro" no nome alimentam os números do cockpit. Use o formato do Manual.
 3. Demais arquivos (propostas, e-mails, atas) são o conhecimento qualitativo: a IA do CEO lê tudo no final.
 4. Se a sua IA puder escrever aqui pelo conector, peça a ela para salvar. Se não puder, o Guardião da mesa cria o arquivo com o texto que a IA gerou.
+5. Em toda etapa, cada mesa tem uma ação que começa já e gera um arquivo aqui. Rodadas extras do mediador usam o prefixo EX (ex.: "EX1 - Pedido urgente - Comercial.md").
 `;
 }
 

@@ -79,6 +79,7 @@
 
   const marca = (dark, href = "#/") => `<a class="marca" href="${href}"><span class="no" aria-hidden="true"></span>Company Brain</a>`;
   const semDados = '<span class="sem">sem dados</span>';
+  const nomeCarta = c => (c.tipo === 'briefing' ? 'Briefing' : 'Carta ' + esc(c.id));
   const val = (v, f) => (v === null || v === undefined ? semDados : esc(f(v)));
 
   // ---------- Trilha ----------
@@ -86,7 +87,7 @@
     if (!S) return '';
     const i = S.game.stageIndex; const ended = S.game.status === 'ended';
     return `<ol class="trilha${horizontal ? ' horizontal' : ''}">` + S.stages.map((st, k) => {
-      const cls = ended || k < i ? 'feito' : k === i ? 'agora' : 'futuro';
+      const cls = (ended || k < i ? 'feito' : k === i ? 'agora' : 'futuro') + (st.extra ? ' extra' : '');
       return `<li class="${cls}"><span class="ponto" aria-hidden="true"></span><span class="t">${esc(st.titulo)}</span><span class="s">${esc(st.rodada)}, ${st.min} min${k === i && !ended ? ' (agora)' : ''}</span></li>`;
     }).join('') + '</ol>';
   }
@@ -147,7 +148,7 @@
       <form class="painel" id="form-criar">
         <div class="campo"><label for="nome">Nome da sessão</label><input id="nome" required maxlength="80" value="Sessão Company Brain"></div>
         <fieldset class="campo" style="border:0;padding:0"><legend style="font-weight:650;font-size:.9rem;margin-bottom:.4rem">Mesas que vão jogar (até 4)</legend>
-          ${AREAS.map((k, i) => `<label style="display:flex;gap:.6rem;align-items:center;margin:.25rem 0"><input type="checkbox" name="area" value="${k}" checked> Mesa ${i + 1}: ${['Comercial', 'Operações', 'Financeiro', 'Clientes'][i]}</label>`).join('')}
+          ${AREAS.map((k, i) => `<label style="display:flex;gap:.6rem;align-items:center;margin:.25rem 0"><input type="checkbox" name="area" value="${k}" checked> Mesa ${i + 1}: ${['Comercial', 'Operações', 'Financeiro', 'Pós-Vendas'][i]}</label>`).join('')}
           <span class="dica">Com menos pessoas, desmarque mesas. Você pode jogar a área que ficar sem mesa.</span>
         </fieldset>
         <button class="btn primario" type="submit">Criar sala e gerar códigos</button>
@@ -258,7 +259,7 @@
     const st = S.stage; const ov = S.ownerView || {};
     const agora = st ? `<div class="painel"><div class="etapa-cabeca" style="--area:var(--ouro)"><div class="rotulo">${esc(st.rodada)}, ${esc(st.fase)}</div><h2>${esc(st.titulo)}</h2></div>
         <h3>Você, como CEO</h3><ol class="passos" style="--area:var(--ceo)">${(st.ceo || []).map(p => `<li>${esc(p)}</li>`).join('')}</ol>
-        ${(ov.cartas || []).filter(c => (st.cartas || []).includes(c.id)).map(c => `<details class="prompt"><summary>Carta ${c.id}: ${esc(c.titulo)} <span class="selo ok">entregue a ${c.para.map(k => areaNome(S, k)).join(', ')}</span></summary><pre>${c.fala ? esc('Fala do CEO: ' + c.fala) + '\n\n' : ''}${esc(c.texto)}</pre></details>`).join('')}
+        ${(ov.cartas || []).filter(c => (st.cartas || []).includes(c.id)).map(c => `<details class="prompt"><summary>${nomeCarta(c)}: ${esc(c.titulo)} <span class="selo ok">entregue a ${c.para.map(k => areaNome(S, k)).join(', ')}</span></summary><pre>${c.fala ? esc('Fala do CEO: ' + c.fala) + '\n\n' : ''}${esc(c.texto)}</pre></details>`).join('')}
       </div>
       <div class="conceito" style="margin-top:1rem"><h3>${esc(st.conceito.nome)}</h3><p>${esc(st.conceito.texto)}</p><p class="pergunta">${esc(st.conceito.pergunta)}</p></div>`
       : `<div class="painel"><h2>O jogo ainda não começou</h2><p>Confira a preparação e dê play. A primeira foto do cockpit ("Antes") é tirada nesse momento.</p></div>`;
@@ -287,7 +288,41 @@
           </div></div>
       </div>
       <div class="painel" style="margin-top:1rem"><h2>Decisões do CEO</h2>${dec}</div>
+      ${extrasPanel()}
       <div class="painel"><h2>Linha do tempo</h2>${timelineHtml()}</div>`;
+  }
+
+  // ---------- Rodadas extras ----------
+  const extraForm = { modelo: null, titulo: '', geral: '', min: 5, registro: false, alvos: {}, areas: {}, todas: '' };
+  function loadModelo(id) {
+    const m = ((S.ownerView || {}).modelos || []).find(x => x.id === id);
+    extraForm.modelo = m ? m.id : null;
+    extraForm.titulo = m ? m.titulo : ''; extraForm.geral = m ? m.geral : ''; extraForm.min = m ? m.min : 5; extraForm.registro = m ? !!m.registro : false;
+    extraForm.todas = m ? (m.todas || '') : '';
+    AREAS.forEach(k => { extraForm.areas[k] = m ? ((m.areas || {})[k] || m.todas || '') : ''; extraForm.alvos[k] = true; });
+  }
+  function extrasPanel() {
+    const ov = S.ownerView || {}; const started = S.game.stageIndex >= 0;
+    const ativas = AREAS.filter(k => S.mesas[k].active);
+    if (!Object.keys(extraForm.alvos).length) AREAS.forEach(k => { extraForm.alvos[k] = true; });
+    const lista = (ov.extras || []).map(e => `<li><strong>Extra ${e.n}:</strong> ${esc(e.titulo)} <span class="selo ${e.iniciada ? 'ok' : 'ao-vivo'}">${e.iniciada ? 'lançada' : 'na fila'}</span> <span class="small muted">${e.min} min · ${e.alvos && e.alvos.length ? e.alvos.map(k => areaNome(S, k)).join(', ') : 'todas as mesas'}</span></li>`).join('');
+    return `<div class="painel" id="extras"><h2>Rodadas extras sob demanda</h2>
+      <p class="muted">Lance uma pergunta ou ação nova a qualquer momento. Todas as mesas recebem uma tarefa e salvam a resposta no Company Brain: as mesas do alvo respondem, as demais apoiam.</p>
+      <div class="linha-acoes" style="margin-bottom:.9rem">${(ov.modelos || []).map(m => `<button class="btn mini ${extraForm.modelo === m.id ? 'escuro' : 'fantasma'}" data-modelo="${m.id}">${esc(m.titulo)}</button>`).join('')}<button class="btn mini ${extraForm.modelo === null && extraForm.titulo === '' ? 'escuro' : 'fantasma'}" data-modelo="">Em branco</button></div>
+      <div class="grade-2" style="align-items:start">
+        <div>
+          <div class="campo"><label for="ex-titulo">Título</label><input id="ex-titulo" data-ex="titulo" maxlength="60" value="${esc(extraForm.titulo)}" placeholder="Ex.: Pergunta do CEO"></div>
+          <div class="campo"><label for="ex-geral">Situação ou pergunta para todas as mesas</label><textarea id="ex-geral" data-ex="geral" rows="3" maxlength="600">${esc(extraForm.geral)}</textarea></div>
+          <div class="campo"><label for="ex-todas">Tarefa padrão (vale para a mesa sem tarefa própria)</label><textarea id="ex-todas" data-ex="todas" rows="2" maxlength="600" placeholder="Ex.: Responda usando só o Company Brain e citando a fonte.">${esc(extraForm.todas)}</textarea></div>
+          <div class="linha-acoes" style="margin-bottom:.8rem"><label class="small" for="ex-min">Duração</label><input id="ex-min" data-ex="min" type="number" min="1" max="20" value="${esc(extraForm.min)}" style="width:4.5rem;border:1.5px solid var(--linha);border-radius:6px;padding:.3rem .4rem"> <span class="small">min</span>
+            <label class="small" style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" data-ex="registro" ${extraForm.registro ? 'checked' : ''}> Pedir registro de pedidos (entra no cockpit)</label></div>
+          <fieldset style="border:0;padding:0;margin:0"><legend class="small" style="font-weight:650">Mesas do alvo</legend><div class="linha-acoes">${ativas.map(k => `<label class="small" style="display:flex;gap:.35rem;align-items:center"><input type="checkbox" data-ex-alvo="${k}" ${extraForm.alvos[k] !== false ? 'checked' : ''}> ${esc(S.areas[k].nome)}</label>`).join('')}</div></fieldset>
+        </div>
+        <div>${ativas.map(k => `<div class="campo"><label for="ex-area-${k}" style="color:${COR[k]}">Tarefa de ${esc(S.areas[k].nome)}</label><textarea id="ex-area-${k}" data-ex-area="${k}" rows="2" maxlength="600" placeholder="Vazio usa a tarefa padrão">${esc(extraForm.areas[k] || '')}</textarea></div>`).join('')}</div>
+      </div>
+      <div class="linha-acoes"><button class="btn primario" data-act="extra-agora" ${started ? '' : 'disabled title="Dê play primeiro"'}>Lançar agora</button><button class="btn" data-act="extra-fila" ${started ? '' : 'disabled'}>Colocar depois desta etapa</button><span class="dica">${started ? 'Lançar agora tira a foto da etapa atual e muda todas as telas.' : 'Disponível depois do play.'}</span></div>
+      ${lista ? `<ul style="margin-top:.9rem">${lista}</ul>` : ''}
+    </div>`;
   }
 
   function timelineHtml() {
@@ -337,12 +372,13 @@
     const cartasEtapa = (a.cartas || []).filter(c => (st.cartas || []).includes(c.id));
     const cartasAntigas = (a.cartas || []).filter(c => !(st.cartas || []).includes(c.id));
     return `<div class="etapa-cabeca"><div class="rotulo">${esc(st.rodada)}, ${esc(st.fase)}</div><h2>${esc(st.titulo)}</h2></div>
-      ${cartasEtapa.map(c => `<article class="carta nova"><div class="cab"><h3>Carta ${c.id}: ${esc(c.titulo)}</h3><span class="letra" aria-hidden="true">${c.id}</span></div>${c.fala ? `<p class="muted">${esc(c.fala)}</p>` : ''}<pre>${esc(c.texto)}</pre><div class="linha-acoes" style="margin-top:.6rem"><button class="btn mini" data-copy="${copyId(c.texto)}">Copiar carta</button><span class="dica">Também está na pasta ${esc(a.pasta)}/Caixa de entrada.</span></div></article>`).join('')}
+      ${st.extra ? `<article class="carta nova extra-aviso"><div class="cab"><h3>Rodada extra lançada pelo mediador</h3><span class="letra" aria-hidden="true">+</span></div>${st.extra.geral ? `<p>${esc(st.extra.geral)}</p>` : ''}<p class="dica">${st.extra.alvos && st.extra.alvos.length ? `Alvo: ${st.extra.alvos.map(k => areaNome(S, k)).join(', ')}. As demais mesas apoiam.` : 'Todas as mesas respondem.'} A instrução também está na pasta ${esc(a.pasta)}/Caixa de entrada.</p></article>` : ''}
+      ${cartasEtapa.map(c => `<article class="carta nova${c.tipo === 'briefing' ? ' briefing' : ''}"><div class="cab"><h3>${nomeCarta(c)}: ${esc(c.titulo)}</h3><span class="letra" aria-hidden="true">${c.tipo === 'briefing' ? 'B' : c.id}</span></div>${c.fala ? `<p class="muted">${esc(c.fala)}</p>` : ''}<pre>${esc(c.texto)}</pre><div class="linha-acoes" style="margin-top:.6rem"><button class="btn mini" data-copy="${copyId(c.texto)}">Copiar ${c.tipo === 'briefing' ? 'briefing' : 'carta'}</button><span class="dica">Também está na pasta ${esc(a.pasta)}/Caixa de entrada.</span></div></article>`).join('')}
       <div class="painel"><h3>O que fazer agora</h3><ol class="passos">${ins.passos.map(p => `<li>${esc(p)}</li>`).join('')}</ol>
         ${ins.prompts.map((p, i) => `<details class="prompt" ${i === 0 ? 'open' : ''}><summary>${esc(p.label)}<button class="btn mini" data-copy="${copyId(p.texto)}">Copiar prompt</button></summary><pre>${esc(p.texto)}</pre></details>`).join('')}
         ${st.id === 'pitch' ? '<p class="dica" style="margin-top:.8rem">Os arquivos da mesa estão ao lado, prontos para abrir durante o pitch.</p>' : ''}
       </div>
-      ${cartasAntigas.length ? `<details class="prompt"><summary>Cartas anteriores (${cartasAntigas.length})</summary><pre>${cartasAntigas.map(c => `Carta ${c.id}: ${c.titulo}\n${c.texto}`).map(esc).join('\n\n')}</pre></details>` : ''}
+      ${cartasAntigas.length ? `<details class="prompt"><summary>Cartas e briefings anteriores (${cartasAntigas.length})</summary><pre>${cartasAntigas.map(c => `${nomeCarta(c)}: ${c.titulo}\n${c.texto}`).map(esc).join('\n\n')}</pre></details>` : ''}
       <div class="conceito" style="margin-top:1rem"><h3>Aprendizado da etapa: ${esc(st.conceito.nome)}</h3><p>${esc(st.conceito.texto)}</p><p class="pergunta">Para apresentar: ${esc(st.conceito.pergunta)}</p></div>`;
   }
 
@@ -397,7 +433,7 @@
         ${(S.learnings || []).filter(l => l.area === k).slice(-2).map(l => `<p class="voz" style="--c:${COR[k]}">"${esc(l.text)}"</p>`).join('')}</div></div>`;
     } else {
       const cartas = (S.telaoCartas || []).filter(c => c.fala);
-      meio = `<div class="meio"><div class="conceito"><h3>${esc(st.conceito.nome)}</h3><p>${esc(st.conceito.texto)}</p><p class="pergunta">${esc(st.conceito.pergunta)}</p>${cartas.map(c => `<p class="pergunta">Carta ${c.id}: ${esc(c.fala)}</p>`).join('')}</div>
+      meio = `<div class="meio"><div class="conceito"><h3>${esc(st.conceito.nome)}</h3>${st.extra && st.extra.geral ? `<p class="pergunta" style="border:0;padding-top:0;margin-top:0;color:#fff">${esc(st.extra.geral)}</p>` : ''}<p>${esc(st.conceito.texto)}</p><p class="pergunta">${esc(st.conceito.pergunta)}</p>${cartas.map(c => `<p class="pergunta">Carta ${esc(c.id)}: ${esc(c.fala)}</p>`).join('')}</div>
         <div class="colunas-mesa">${AREAS.filter(k => S.mesas[k].active).map(k => { const c = (S.checks && S.checks[k]) || []; return `<div class="cm" style="--c:${COR[k]}"><h3>${esc(S.areas[k].nome)}</h3><div class="estado">${S.mesas[k].online} aparelho(s)</div><div style="display:grid;gap:.3rem;margin-top:.5rem">${c.map(x => `<span class="selo ${x.ok ? 'ok' : ''}">${esc(x.nome.replace(/\.md$/, ''))}</span>`).join('') || '<span class="estado">sem entregas</span>'}</div></div>`; }).join('')}</div></div>`;
     }
     patch('t-meio', meio);
@@ -430,6 +466,7 @@
     </svg>`;
   }
   function stageOfLearning(l) {
+    if (l.stage) return l.stage;
     const n = l.name || ''; if (/check-?in/i.test(n)) return 'conexao'; if (/pitch/i.test(n)) return 'pitch';
     return ({ 1: 'r1', 2: 'r2a', 3: 'r2b', 4: 'r3' })[Math.floor(l.rank)] || 'r1';
   }
@@ -446,7 +483,7 @@
       const fs = S.files.filter(f => f.area === a && !['kit', 'carta'].includes(f.kind)).length; const ls = (S.learnings || []).filter(l => l.area === a).length;
       return `<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${COR[a]};margin-right:.4rem"></span>${esc(S.areas[a].nome)}</td><td class="n">${fs}</td><td class="n">${ok} de ${all.length}</td><td class="n">${ls}</td></tr>`; }).join('');
     const alerts = orders.filter(x => x.alertas.length);
-    const learnBlocks = S.stages.filter(st => st.id !== 'abertura').map(st => {
+    const learnBlocks = S.stages.map(st => {
       const vozes = (S.learnings || []).filter(l => stageOfLearning(l) === st.id);
       return `<div class="aprendizado"><div class="etq">${esc(st.conceito.nome)}<div class="small muted" style="font-stretch:100%;font-weight:500">${esc(st.titulo)}</div></div><div><p class="small">${esc(st.conceito.texto)}</p>${vozes.map(v => `<p class="voz" style="--c:${COR[v.area]}"><strong>${esc(areaNome(S, v.area))}:</strong> ${esc(v.text)}</p>`).join('')}</div></div>`;
     }).join('');
@@ -508,7 +545,7 @@
       ['Planilha_AfroConnect.xlsx', 'Planilha oficial', 'Pedidos, painel automático, diário e fotos das rodadas.'],
       ['Playbook_Company_Brain.docx', 'Playbook do Company Brain', 'Para organizar o jogo com um grupo: preparação, roteiro e recursos.'],
       ['Cartoes_das_Mesas.docx', 'Cartões das mesas', 'Frente: o que fazer em cada rodada. Verso: prompts para copiar.'],
-      ['Cartas_do_Jogo.docx', 'Cartas do jogo', 'Os acontecimentos de cada rodada, para abrir na hora certa.'],
+      ['Cartas_do_Jogo.docx', 'Cartas do jogo', 'Os acontecimentos e briefings de cada rodada, mais os modelos de rodada extra.'],
     ];
     setShell('casa', `<header class="topo">${marca()}<a class="btn mini fantasma" href="#/">Início</a></header>
       <main class="pagina">
@@ -552,7 +589,7 @@
 
   // ---------- Ações ----------
   document.addEventListener('click', async e => {
-    const t = e.target.closest('[data-act],[data-copy],[data-tab],[data-prov],[data-oauth],[data-spot],[data-ragq]');
+    const t = e.target.closest('[data-act],[data-copy],[data-tab],[data-prov],[data-oauth],[data-spot],[data-ragq],[data-modelo]');
     if (!t) return;
     if (t.dataset.copy) { e.preventDefault(); e.stopPropagation(); return copy(COPY.get(t.dataset.copy) || ''); }
     if (t.dataset.tab) { ownerTab = t.dataset.tab; regions.clear(); return render(); }
@@ -563,6 +600,7 @@
     }
     if (t.dataset.spot) { const r = await emit('admin:spotlight', { area: S.game.spotlight === t.dataset.spot ? null : t.dataset.spot }); if (!r.ok) toast(r.erro); return; }
     if (t.dataset.ragq) { rag.q = t.dataset.ragq; return doRag(); }
+    if (t.dataset.modelo !== undefined) { loadModelo(t.dataset.modelo); regions.delete('s-corpo'); return render(); }
     const act = t.dataset.act; let r;
     switch (act) {
       case 'start': r = await emit('admin:start'); if (r.ok) { ownerTab = 'controle'; } break;
@@ -581,6 +619,16 @@
         if (r.ok) { Object.keys(decisions).forEach(k => delete decisions[k]); toast('Decisões gravadas no Company Brain'); }
         break;
       }
+      case 'extra-agora': case 'extra-fila': {
+        const alvos = AREAS.filter(k => S.mesas[k].active && extraForm.alvos[k] !== false);
+        if (!extraForm.titulo.trim()) return toast('Dê um título à rodada extra');
+        if (act === 'extra-agora' && !confirm(`Lançar agora "${extraForm.titulo}"? Todas as telas mudam para a rodada extra.`)) return;
+        t.disabled = true;
+        r = await emit('admin:extra', { modelo: extraForm.modelo, titulo: extraForm.titulo, geral: extraForm.geral, todas: extraForm.todas, min: extraForm.min, registro: extraForm.registro, alvos, areas: extraForm.areas, quando: act === 'extra-agora' ? 'agora' : 'fila' });
+        t.disabled = false;
+        if (r.ok) { toast(act === 'extra-agora' ? `Rodada extra ${r.n} lançada` : `Rodada extra ${r.n} na fila`); loadModelo(''); regions.delete('s-corpo'); }
+        break;
+      }
       case 'ctx': r = await emit('ctx'); if (r.ok) await copy(r.text); return;
       case 'mscan': r = await emit('mesa:scan'); toast('Leitura pedida ao Company Brain'); return;
       case 'planB': r = await emit('mesa:planB', { name: document.getElementById('pb-nome').value || document.getElementById('pb-nome').placeholder, text: document.getElementById('pb-texto').value }); if (r.ok) { document.getElementById('pb-texto').value = ''; toast('Salvo no Company Brain'); } break;
@@ -597,8 +645,16 @@
     if (t.dataset.dec) { decisions[t.dataset.dec] = { ...(decisions[t.dataset.dec] || {}), decisao: t.value }; }
     if (t.dataset.areaToggle) { const r = await emit('admin:areas', { [t.dataset.areaToggle]: t.checked }); if (!r.ok) toast(r.erro); }
     if (t.dataset.actCheck === 'planB') { const r = await emit('admin:planB', { on: t.checked }); if (!r.ok) toast(r.erro); }
+    if (t.dataset.ex === 'registro') extraForm.registro = t.checked;
+    if (t.dataset.exAlvo) extraForm.alvos[t.dataset.exAlvo] = t.checked;
   });
-  document.addEventListener('input', e => { const t = e.target; if (t.dataset.decm) decisions[t.dataset.decm] = { ...(decisions[t.dataset.decm] || {}), margem: t.value }; if (t.id === 'rag-q') rag.q = t.value; });
+  document.addEventListener('input', e => {
+    const t = e.target;
+    if (t.dataset.decm) decisions[t.dataset.decm] = { ...(decisions[t.dataset.decm] || {}), margem: t.value };
+    if (t.id === 'rag-q') rag.q = t.value;
+    if (t.dataset.ex && t.type !== 'checkbox') extraForm[t.dataset.ex] = t.dataset.ex === 'min' ? Number(t.value) : t.value;
+    if (t.dataset.exArea) extraForm.areas[t.dataset.exArea] = t.value;
+  });
   document.addEventListener('submit', e => { if (e.target.id === 'rag-form') { e.preventDefault(); doRag(); } });
   async function doRag() {
     if (!rag.q.trim()) return toast('Escreva uma pergunta');

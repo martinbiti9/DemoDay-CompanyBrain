@@ -250,3 +250,13 @@ p { margin: 0 0 .75em; max-width: 72ch; }
 .links-solo a { border-left: 5px solid var(--c); padding: .5rem .8rem; background: var(--branco); text-decoration: none; font-weight: 650; border-radius: 0 var(--r-s) var(--r-s) 0; }
 
 @media (max-width: 560px) { .mesa-topo > div:last-child { text-align: left !important; } .codigo-caixas input { width: 2.6rem; height: 3.4rem; font-size: 1.6rem; } .cockpit-cabeca p { max-width: 100%; } }
+
+/* ---------- Rodadas extras e briefings ---------- */
+.trilha li.extra .ponto { border-style: dashed; border-color: var(--ceo); }
+.trilha li.extra.agora .ponto { background: var(--ceo); border-color: var(--ceo); box-shadow: 0 0 0 5px #EFE6F7; }
+.trilha li.extra .s { color: var(--ceo); }
+.carta.briefing { border-color: var(--area); box-shadow: none; }
+.carta.briefing .letra { font-size: 1.6rem; }
+.carta.extra-aviso { border-color: var(--ceo); box-shadow: 0 0 0 4px #EFE6F7; }
+.carta.extra-aviso .letra { color: var(--ceo); }
+#extras textarea { min-height: 3.2rem; }

@@ -5,7 +5,7 @@
     { id: 'com', name: 'Comercial', process: 'Proposta' },
     { id: 'ops', name: 'Operações', process: 'Suprimentos e produção' },
     { id: 'ceo', name: 'CEO', process: 'Aprovação' },
-    { id: 'cs', name: 'Clientes', process: 'Entrega' },
+    { id: 'cs', name: 'Pós-Vendas', process: 'Entrega' },
     { id: 'fin', name: 'Financeiro', process: 'Liquidação' },
     { id: 'conhecimento', name: 'Conhecimento', process: 'Base de conhecimento' },
     { id: 'raiz', name: 'Raiz', process: 'Documentação geral' },

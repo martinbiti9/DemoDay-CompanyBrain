@@ -14,7 +14,35 @@ C.AREA_KEYS.forEach(k => { AREA_BY_FOLDER[C.AREAS[k].pasta] = k; });
 AREA_BY_FOLDER[C.CEO_AREA.pasta] = 'ceo';
 AREA_BY_FOLDER['00_Conhecimento'] = 'conhecimento';
 
-const stage = room => C.STAGES[room.game.stageIndex] || null;
+// Ordem das etapas da sala: as etapas-base e as rodadas extras lançadas pelo mediador.
+function order(room) {
+  if (!Array.isArray(room.game.order) || !room.game.order.length) room.game.order = C.STAGES.map(s => s.id);
+  room.extras = room.extras || [];
+  return room.game.order;
+}
+function stageById(room, id) {
+  const base = C.STAGES.find(s => s.id === id);
+  if (base) return base;
+  const ex = (room.extras || []).find(e => `ex${e.n}` === id);
+  if (!ex) return null;
+  return { id, extra: ex, rodada: `Extra ${ex.n}`, titulo: `Rodada extra ${ex.n}: ${ex.titulo}`, fase: 'Rodada extra', min: ex.min, conceito: ex.conceito || C.EXTRA_CONCEITO,
+    ceo: ['Leia a situação em voz alta e diga quais mesas são o alvo. As demais apoiam.', 'Acompanhe as entregas no painel das mesas.', 'No fim, peça a uma mesa para mostrar a fonte da resposta.'], cartas: [] };
+}
+const stagesOf = room => order(room).map(id => stageById(room, id)).filter(Boolean);
+const stage = room => stagesOf(room)[room.game.stageIndex] || null;
+const RANK_BY_ID = { abertura: 0.2, prova1: 0.3, conexao: 0.4, r1: 1, r1ceo: 1.2, r2a: 2, r2b: 3, r3: 4, pitch: 4.6, cockpit: 4.8 };
+function rankOfStage(room, idx) {
+  const st = stagesOf(room)[idx]; if (!st) return 0;
+  if (st.extra) return st.extra.rank;
+  return RANK_BY_ID[st.id] || 0;
+}
+// Ordem dos registros: etapa (R1, R2A, R2B, R3, rodadas extras) e depois o horário do arquivo.
+function rankFile(room, name) {
+  const m = String(name || '').match(/^\s*EX(\d+)\b/i);
+  if (m) { const ex = (room.extras || []).find(e => e.n === Number(m[1])); return (ex ? ex.rank : 5) + (/final/i.test(name) ? 0.05 : 0); }
+  return stageRank(name);
+}
+function mesaInstr(room, st, area) { return st ? C.stageMesa(st, area) : null; }
 const now = () => Date.now();
 function log(room, type, text, area) {
   room.timeline.push({ at: now(), type, text, area: area || null, stage: stage(room) ? stage(room).id : null });
@@ -99,12 +127,12 @@ function derive(room) {
     if (!t) continue;
     if (f.kind === 'registro' && (C.AREA_KEYS.includes(f.area) || f.area === 'ceo')) {
       const r = parseRegistro(t, f.area);
-      registros.push({ area: f.area, rank: stageRank(f.name), seq: f.seq, file: f.path, rows: r.rows });
+      registros.push({ area: f.area, rank: rankFile(room, f.name), seq: f.seq, file: f.path, rows: r.rows });
       r.errors.forEach(e => parseErrors.push({ file: f.path, area: f.area, erro: e }));
     }
     if (C.AREA_KEYS.includes(f.area) && f.kind !== 'kit' && f.kind !== 'carta') {
       const l = extractLearning(t);
-      if (l) learnings.push({ area: f.area, file: f.path, name: f.name, rank: stageRank(f.name), text: l, at: f.seenAt });
+      if (l) learnings.push({ area: f.area, file: f.path, name: f.name, rank: rankFile(room, f.name), stage: stageForFile(room, f.area, f.name), text: l, at: f.seenAt });
     }
   }
   const ledger = buildLedger(registros);
@@ -114,18 +142,26 @@ function derive(room) {
 
 function checks(room) {
   const out = {};
-  C.STAGES.forEach(st => {
+  const files = room.brain.files.filter(x => !['carta', 'kit'].includes(x.kind));
+  stagesOf(room).forEach(st => {
     out[st.id] = {};
     C.AREA_KEYS.forEach(k => {
-      const { salvar } = C.stageMesa(st, k);
-      out[st.id][k] = salvar.map(s => {
-        const re = new RegExp(s.match, 'i');
-        const f = room.brain.files.find(x => x.area === k && re.test(x.name));
-        return { nome: s.nome, ok: !!f, file: f ? f.path : null, registro: !!s.registro };
+      out[st.id][k] = mesaInstr(room, st, k).salvar.map(sv => {
+        const re = new RegExp(sv.match, 'i');
+        const f = files.find(x => x.area === k && re.test(x.name));
+        return { nome: sv.nome, ok: !!f, file: f ? f.path : null, registro: !!sv.registro };
       });
     });
   });
   return out;
+}
+// Etapa a que um arquivo pertence: a primeira cujo nome esperado combina com ele.
+function stageForFile(room, area, name) {
+  for (const st of stagesOf(room)) {
+    if (!C.AREA_KEYS.includes(area)) break;
+    if (mesaInstr(room, st, area).salvar.some(sv => new RegExp(sv.match, 'i').test(name))) return st.id;
+  }
+  return null;
 }
 
 // ---------------- Jogo ----------------
@@ -136,19 +172,72 @@ function snapshot(room, label) {
 
 async function deliverCards(room) {
   const st = stage(room);
-  if (!st || !st.cartas) return;
-  for (const id of st.cartas) {
+  if (!st) return;
+  const p = room.storage.connected ? makeProvider(room) : null;
+  if (st.extra) {
+    const key = st.id;
+    if (room.game.delivered[key]) return;
+    room.game.delivered[key] = now();
+    log(room, 'carta', `Rodada extra ${st.extra.n} lançada: ${st.extra.titulo}`);
+    if (p) {
+      try {
+        for (const k of C.AREA_KEYS) {
+          if (!room.mesas[k].active) continue;
+          const ins = mesaInstr(room, st, k);
+          await p.writeText(`${C.AREAS[k].pasta}/Caixa de entrada/EX${st.extra.n} - ${st.extra.titulo}.md`, `# Rodada extra ${st.extra.n} · ${st.extra.titulo}\n\n${ins.passos.join('\n')}\n\nEntrega: ${ins.salvar.map(x => x.nome).join(', ')}\n`);
+        }
+      } catch (e) { log(room, 'erro', `Não foi possível gravar a rodada extra no Company Brain: ${e.message}`); }
+    }
+    return;
+  }
+  for (const id of st.cartas || []) {
     if (room.game.delivered[id]) continue;
     const carta = C.CARTAS[id];
     room.game.delivered[id] = now();
-    log(room, 'carta', `Carta ${id} · ${carta.titulo} entregue a ${carta.para.map(areaName).join(', ')}`);
-    if (room.storage.connected) {
-      try {
-        const p = makeProvider(room);
-        for (const k of carta.para) await p.writeText(`${C.AREAS[k].pasta}/Caixa de entrada/${carta.arquivo}`, `# Carta ${id} · ${carta.titulo}\n\n${carta.texto}\n`);
-      } catch (e) { log(room, 'erro', `Não foi possível gravar a Carta ${id} no Company Brain: ${e.message}`); }
+    log(room, 'carta', `${carta.tipo === 'briefing' ? 'Briefing' : 'Carta ' + id} · ${carta.titulo} entregue a ${carta.para.map(areaName).join(', ')}`);
+    if (p) {
+      try { for (const k of carta.para) await p.writeText(`${C.AREAS[k].pasta}/Caixa de entrada/${carta.arquivo}`, `# ${carta.tipo === 'briefing' ? 'Briefing' : 'Carta ' + id} · ${carta.titulo}\n\n${carta.texto}\n`); }
+      catch (e) { log(room, 'erro', `Não foi possível gravar ${carta.arquivo} no Company Brain: ${e.message}`); }
     }
   }
+}
+
+// Rodada extra: o mediador lança uma pergunta ou ação nova. "agora" entra já; "fila" entra depois da etapa atual.
+async function addExtra(room, p) {
+  if (room.game.stageIndex < 0) throw new Error('Dê play no jogo antes de lançar uma rodada extra');
+  const modelo = C.EXTRA_MODELOS.find(m => m.id === p.modelo) || null;
+  const clean = (v, n) => String(v === undefined || v === null ? '' : v).replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, n);
+  const titulo = clean(p.titulo || (modelo && modelo.titulo), 60).replace(/[\\/:*?"<>|]+/g, ' ');
+  if (!titulo) throw new Error('Dê um título à rodada extra');
+  const alvos = (Array.isArray(p.alvos) ? p.alvos : C.AREA_KEYS).filter(k => C.AREA_KEYS.includes(k) && room.mesas[k].active);
+  if (!alvos.length) throw new Error('Escolha ao menos uma mesa');
+  const areas = {};
+  C.AREA_KEYS.forEach(k => { const v = clean(p.areas && p.areas[k], 600) || (modelo && modelo.areas[k]) || ''; if (v) areas[k] = v; });
+  order(room);
+  const n = room.extras.length + 1;
+  const extra = {
+    n, titulo, geral: clean(p.geral !== undefined ? p.geral : modelo && modelo.geral, 600), areas, todas: clean(p.todas || (modelo && modelo.todas), 600),
+    alvos: alvos.length === C.AREA_KEYS.filter(k => room.mesas[k].active).length ? [] : alvos,
+    min: Math.max(1, Math.min(20, Number(p.min) || (modelo && modelo.min) || 5)), registro: p.registro !== undefined ? !!p.registro : !!(modelo && modelo.registro),
+    conceito: modelo ? modelo.conceito : (clean(p.aprendizado, 400) ? { nome: 'Aprendizado da rodada extra', texto: clean(p.aprendizado, 400), pergunta: C.EXTRA_CONCEITO.pergunta } : C.EXTRA_CONCEITO),
+    modelo: modelo ? modelo.id : null, criadaEm: now(), rank: rankOfStage(room, room.game.stageIndex) + 0.3,
+  };
+  room.extras.push(extra);
+  // Insere depois da etapa atual e de rodadas extras já na fila.
+  const ord = order(room);
+  let pos = Math.min(room.game.stageIndex + 1, ord.length);
+  if (p.quando !== 'agora') while (pos < ord.length && /^ex\d+$/.test(ord[pos]) && !room.game.delivered[ord[pos]]) pos++;
+  ord.splice(pos, 0, `ex${n}`);
+  log(room, 'extra', `Rodada extra ${n} ${p.quando === 'agora' ? 'lançada agora' : 'na fila'}: ${titulo}`);
+  if (p.quando === 'agora') {
+    await scan(room, true);
+    if (stage(room)) snapshot(room, `Fim: ${stage(room).titulo}`);
+    if (room.game.status === 'ended' || room.game.status === 'paused') room.game.status = 'running';
+    setStage(room, pos);
+    await deliverCards(room);
+  }
+  store.save();
+  return { n, posicao: pos };
 }
 
 function setStage(room, idx) {
@@ -168,7 +257,7 @@ async function next(room) {
   if (!st) return start(room);
   await scan(room, true);
   snapshot(room, `Fim: ${st.titulo}`);
-  if (room.game.stageIndex >= C.STAGES.length - 1) { room.game.status = 'ended'; log(room, 'etapa', 'Jogo encerrado'); store.save(); return; }
+  if (room.game.stageIndex >= stagesOf(room).length - 1) { room.game.status = 'ended'; log(room, 'etapa', 'Jogo encerrado'); store.save(); return; }
   setStage(room, room.game.stageIndex + 1);
   if (room.game.status === 'paused') room.game.status = 'running';
   await deliverCards(room); store.save();
@@ -196,9 +285,9 @@ async function recordDecisions(room, rows) {
     room.decisions[r.pedido] = { decisao: r.decisao, margem: Number.isFinite(m) ? m : '' };
   }
   for (const [pedido, d] of Object.entries(room.decisions).sort()) clean.push(`${pedido};${d.decisao};${d.margem === '' ? '' : d.margem}`);
-  const st = stage(room);
-  const r1 = C.STAGES.findIndex(x => x.id === 'r1');
-  const rodada = st && /^R\d/.test(st.rodada) ? st.rodada : (room.game.stageIndex < r1 ? 'R1' : 'R3');
+  const list = stagesOf(room);
+  let rodada = 'R1';
+  for (let i = Math.min(room.game.stageIndex, list.length - 1); i >= 0; i--) { if (!list[i].extra && /^R\d/.test(list[i].rodada)) { rodada = list[i].rodada; break; } }
   const text = `# Registro | CEO | ${rodada}\nAta de decisões gravada pelo aplicativo do jogo.\n\n\`\`\`registro\n${C.CEO_AREA.colunas.join(';')}\n${clean.join('\n')}\n\`\`\`\n`;
   const p = makeProvider(room);
   await p.writeText(`${C.CEO_AREA.pasta}/${rodada} - Registro CEO.md`, text);
@@ -267,31 +356,33 @@ function publicState(room, role, area) {
     telaoCode: isOwner ? room.telaoCode : undefined,
     storage: { provider: room.storage.provider, connected: room.storage.connected, account: room.storage.account, root: room.storage.root, seeded: room.storage.seeded, error: isOwner ? room.storage.error : undefined, config: isOwner ? room.storage.config : undefined, hasGithubToken: isOwner ? !!room._secrets.githubToken : undefined },
     game: { status: room.game.status, stageIndex: room.game.stageIndex, remainingMs: remaining(room), stageMin: st ? st.min : null, spotlight: room.game.spotlight, spotlightAt: room.game.spotlightAt, planB: room.game.planB, delivered: Object.keys(room.game.delivered) },
-    stages: C.STAGES.map(s => ({ id: s.id, titulo: s.titulo, rodada: s.rodada, fase: s.fase, min: s.min, conceito: s.conceito })),
-    stage: st ? { id: st.id, titulo: st.titulo, rodada: st.rodada, fase: st.fase, min: st.min, conceito: st.conceito, ceo: st.ceo, cartas: st.cartas || [] } : null,
+    stages: stagesOf(room).map(s => ({ id: s.id, titulo: s.titulo, rodada: s.rodada, fase: s.fase, min: s.min, conceito: s.conceito, extra: !!s.extra })),
+    stage: st ? { id: st.id, titulo: st.titulo, rodada: st.rodada, fase: st.fase, min: st.min, conceito: st.conceito, ceo: st.ceo, cartas: st.cartas || [], extra: st.extra ? { n: st.extra.n, titulo: st.extra.titulo, geral: st.extra.geral, alvos: st.extra.alvos } : null } : null,
     brain: { lastScan: room.brain.lastScan, error: room.brain.error, scanning: room.brain.scanning, total: room.brain.files.length, porArea: Object.fromEntries([...C.AREA_KEYS, 'ceo'].map(k => [k, room.brain.files.filter(f => f.area === k && !['kit', 'carta'].includes(f.kind)).length])) },
     files: filesFor(room, role, area),
     checks: st ? room.derived.checks[st.id] : null,
     allChecks: room.derived.checks,
     kpis: room.derived.kpis, orders: room.derived.orders, snapshots: room.snapshots,
     learnings: room.derived.learnings, parseErrors: isOwner ? room.derived.parseErrors : (room.derived.parseErrors || []).filter(e => e.area === area),
-    timeline: room.timeline.slice(-60).filter(ev => role === 'owner' || ev.type !== 'erro').map(ev => (ev.type === 'carta' && role !== 'owner' && /Carta B/.test(ev.text) && area !== 'ops' && room.game.stageIndex <= C.STAGES.findIndex(s => s.id === 'r2a') ? { ...ev, text: 'Uma carta foi entregue a uma das mesas' } : ev)),
+    timeline: room.timeline.slice(-60).filter(ev => role === 'owner' || ev.type !== 'erro').map(ev => (ev.type === 'carta' && role !== 'owner' && /Carta B/.test(ev.text) && area !== 'ops' && room.game.stageIndex <= order(room).indexOf('r2a') ? { ...ev, text: 'Uma carta foi entregue a uma das mesas' } : ev)),
     decisions: room.decisions,
     llm: llm.info(), desafio: C.DESAFIO7, perguntas: C.PERGUNTAS_CEO, code: C.CODE,
     areas: Object.fromEntries(C.AREA_KEYS.map(k => [k, { ...C.AREAS[k] }])),
   };
   if (role === 'mesa' && area) {
     const a = C.AREAS[area];
-    base.mesa = { ...a, install: C.installPrompt(a), instr: st ? C.stageMesa(st, area) : null,
-      cartas: Object.keys(room.game.delivered).filter(id => C.CARTAS[id].para.includes(area)).map(id => ({ id, titulo: C.CARTAS[id].titulo, texto: C.CARTAS[id].texto, fala: C.CARTAS[id].fala || null })) };
+    base.mesa = { ...a, install: C.installPrompt(a), instr: mesaInstr(room, st, area),
+      cartas: Object.keys(room.game.delivered).filter(id => C.CARTAS[id] && C.CARTAS[id].para.includes(area)).map(id => ({ id, tipo: C.CARTAS[id].tipo, titulo: C.CARTAS[id].titulo, texto: C.CARTAS[id].texto, fala: C.CARTAS[id].fala || null })) };
   }
   if (isOwner) {
-    base.ownerView = { instr: st ? Object.fromEntries(C.AREA_KEYS.map(k => [k, C.stageMesa(st, k)])) : null,
-      cartas: Object.keys(C.CARTAS).map(id => ({ id, titulo: C.CARTAS[id].titulo, para: C.CARTAS[id].para, delivered: !!room.game.delivered[id], texto: C.CARTAS[id].texto, fala: C.CARTAS[id].fala || null })) };
+    base.ownerView = { instr: st ? Object.fromEntries(C.AREA_KEYS.map(k => [k, mesaInstr(room, st, k)])) : null,
+      modelos: C.EXTRA_MODELOS.map(m => ({ id: m.id, titulo: m.titulo, min: m.min, registro: m.registro, geral: m.geral, areas: m.areas, todas: m.todas || '' })),
+      extras: (room.extras || []).map(e => ({ n: e.n, titulo: e.titulo, min: e.min, alvos: e.alvos, iniciada: !!room.game.delivered[`ex${e.n}`] })),
+      cartas: Object.keys(C.CARTAS).map(id => ({ id, tipo: C.CARTAS[id].tipo, titulo: C.CARTAS[id].titulo, para: C.CARTAS[id].para, delivered: !!room.game.delivered[id], texto: C.CARTAS[id].texto, fala: C.CARTAS[id].fala || null })) };
   }
   if (room.game.spotlight) base.spotlightFiles = room.brain.files.filter(f => f.area === room.game.spotlight && !['kit', 'carta'].includes(f.kind)).map(f => f.name);
-  if (role === 'telao' && st && st.cartas) base.telaoCartas = st.cartas.filter(id => !C.CARTAS[id].silenciosa).map(id => ({ id, titulo: C.CARTAS[id].titulo, fala: C.CARTAS[id].fala || null }));
+  if (role === 'telao' && st && st.cartas) base.telaoCartas = st.cartas.filter(id => !C.CARTAS[id].silenciosa).map(id => ({ id, tipo: C.CARTAS[id].tipo, titulo: C.CARTAS[id].titulo, para: C.CARTAS[id].para, fala: C.CARTAS[id].fala || null }));
   return base;
 }
 
-module.exports = { connectStorage, seed, scan, start, next, prev, pause, resume, recordDecisions, planB, contextFor, ragQuery, publicState, log, stage };
+module.exports = { connectStorage, seed, scan, start, next, prev, pause, resume, recordDecisions, planB, contextFor, ragQuery, publicState, log, stage, stagesOf, addExtra };

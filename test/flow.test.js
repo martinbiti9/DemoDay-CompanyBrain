@@ -37,7 +37,8 @@ test('fluxo completo com pasta local: códigos, play, cartas, registros, CEO, RA
   await wait(300);
   assert.equal(st.stage.id, 'r1');
   assert.ok(fs.existsSync(path.join(root, '01_Comercial', 'Caixa de entrada', 'Carta A - E-mail do Instituto Horizonte.md')), 'carta A gravada na caixa de entrada');
-  assert.equal(so.mesa.cartas.length, 0, 'Operações não recebe a Carta A');
+  assert.deepEqual(so.mesa.cartas.map(c => c.id), ['BR1ops'], 'Operações recebe só o próprio briefing, não a Carta A');
+  assert.ok(fs.existsSync(path.join(root, '02_Operacoes', 'Caixa de entrada', 'Briefing - Inventário e fornecedor.md')));
 
   fs.writeFileSync(path.join(root, '01_Comercial', 'R1 - Registro Comercial.md'), '```registro\npedido;cliente;qtd;preco;desconto;prazo;status\nPED-001;Horizonte;200;150;10;10;Proposta\n```\naprendizado: a chave liga as áreas');
   fs.writeFileSync(path.join(root, '02_Operacoes', 'R1 - Registro Operações.md'), '```registro\npedido;estoque;compra;custo_compra;logistica;previsao;viabilidade;custo_real\nPED-001;120;80;100;1000;9;Viável;\n```');
@@ -56,7 +57,7 @@ test('fluxo completo com pasta local: códigos, play, cartas, registros, CEO, RA
 
   await emit(owner, 'admin:next'); await emit(owner, 'admin:next'); await wait(300);
   assert.equal(st.stage.id, 'r2a');
-  assert.equal(so.mesa.cartas[0].id, 'B', 'Carta B chega só para Operações');
+  assert.ok(so.mesa.cartas.some(c => c.id === 'B'), 'Carta B chega para Operações');
 
   const ctx = await emit(ops, 'ctx'); assert.match(ctx.text, /PED-001;Horizonte;200/);
   const rag = await emit(ops, 'rag', { q: 'margem mínima desconto' }); assert.ok(rag.hits.length > 0); assert.match(rag.prompt, /TRECHOS RECUPERADOS/);

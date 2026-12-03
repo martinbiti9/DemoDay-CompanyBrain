@@ -185,6 +185,7 @@ io.on('connection', socket => {
   socket.on('admin:decisions', ownerOnly(async (room, p) => { await game.recordDecisions(room, p.rows); }));
   socket.on('admin:spotlight', ownerOnly(async (room, p) => { room.game.spotlight = C.AREA_KEYS.includes(p.area) ? p.area : null; room.game.spotlightAt = Date.now(); store.save(); }));
   socket.on('admin:planB', ownerOnly(async (room, p) => { room.game.planB = !!p.on; store.save(); }));
+  socket.on('admin:extra', ownerOnly(async (room, p) => game.addExtra(room, p)));
 
   socket.on('mesa:scan', async (_, ack) => {
     const room = ctx(); if (!room) return;

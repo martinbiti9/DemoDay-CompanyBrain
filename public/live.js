@@ -8,7 +8,7 @@
     ['pontualidade', 'Entregas no prazo', '#56dfd2', v => percent.format(v)],
     ['satisfacao', 'Satisfação dos clientes', '#81abff', v => decimal.format(v) + ' / 10'],
   ];
-  const zones = [['com', 'Comercial'], ['ops', 'Operações'], ['ceo', 'Diretoria'], ['cs', 'Clientes'], ['fin', 'Financeiro']];
+  const zones = [['com', 'Comercial'], ['ops', 'Operações'], ['ceo', 'Diretoria'], ['cs', 'Pós-Vendas'], ['fin', 'Financeiro']];
   function mount(root, brand) {
     if (root.live) return;
     let rate = 1;
