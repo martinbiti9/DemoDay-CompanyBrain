@@ -60,7 +60,7 @@ for (const file of ['three.module.js', 'three.core.js']) {
 }
 app.get('/live', (_, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
 
-app.get('/api/config', (req, res) => res.json({ oauth: oauth.available(), llm: llm.info(), allowAbsolute: allowAbsolute(), localBase: LOCAL_BASE(), publicUrl: oauth.baseUrl() }));
+app.get('/api/config', (req, res) => res.json({ oauth: oauth.available(), llm: llm.info(), allowAbsolute: allowAbsolute(), localBase: LOCAL_BASE(), publicUrl: (process.env.PUBLIC_URL && !/^https?:\/\/localhost(?::\d+)?\/?$/i.test(process.env.PUBLIC_URL)) ? oauth.baseUrl() : '' }));
 
 app.post('/api/rooms', (req, res) => {
   const room = store.createRoom({ name: req.body.name, areas: req.body.areas });
@@ -224,6 +224,6 @@ setInterval(() => { for (const room of store.rooms.values()) if (room.game.statu
 
 const PORT = Number(process.env.PORT || 3000);
 if (require.main === module) {
-  server.listen(PORT, () => console.log(`Company Brain game em ${oauth.baseUrl()} (porta ${PORT})`));
+  server.listen(PORT, '0.0.0.0', () => console.log(`Company Brain game em ${oauth.baseUrl()} (porta ${PORT})`));
 }
 module.exports = { app, server, io };
