@@ -14,6 +14,11 @@
     x = cx;
     return `<g class="bch-dica"><rect x="${x - w / 2}" y="${y}" width="${w}" height="${h}" rx="4"/><path d="M${seta - 4} ${y + h} L${seta} ${y + h + 4} L${seta + 4} ${y + h} Z"/><text x="${x}" y="${y + 16}" text-anchor="middle">${esc(texto)}</text></g>`;
   }
+  // No celular o SVG é desenhado perto da largura real da tela; assim o texto do gráfico não encolhe.
+  function largura(w) {
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 0;
+    return vw && vw < 640 ? Math.min(w, Math.max(300, vw - 64)) : w;
+  }
   function ticksPara(min, max, n) {
     const passo = (max - min) / n; const out = [];
     for (let i = 0; i <= n; i++) out.push(min + passo * i);
@@ -24,7 +29,7 @@
   function barras(o) {
     const itens = (o.itens || []).filter(x => x.valor !== null && x.valor !== undefined && Number.isFinite(x.valor));
     if (!itens.length) return o.vazio || '';
-    const W = o.largura || 560, H = o.altura || 270, padL = 44, padR = 16, padT = 44, padB = 30;
+    const W = largura(o.largura || 560), H = o.altura || 270, padL = 44, padR = 16, padT = 44, padB = 30;
     const max = o.max || Math.max(...itens.map(x => x.valor), o.ref ? o.ref.valor : 0) * 1.15 || 1;
     const min = 0;
     const y = v => H - padB - ((Math.max(min, Math.min(max, v)) - min) / (max - min)) * (H - padT - padB);
@@ -38,6 +43,11 @@
     const ref = o.ref ? `<line class="bch-ref" x1="${padL}" x2="${W - padR}" y1="${y(o.ref.valor)}" y2="${y(o.ref.valor)}"/>` : '';
     // O mínimo fica no eixo, em vermelho, para não disputar espaço com os valores das barras.
     const refTx = o.ref ? `<text class="bch-ref-tx" x="${padL - 10}" y="${y(o.ref.valor) + 4}" text-anchor="end">${esc(o.ref.rotuloEixo || fmtEixo(o.ref.valor))}</text>` : '';
+    // Rótulos do eixo x: quando não cabem (celular), tira o prefixo comum, como "PED-", e mantém o número.
+    const maiorRotulo = Math.max(...itens.map(it => String(it.rotulo).length));
+    const prefixo = (() => { const r = itens.map(it => String(it.rotulo)); const m = r[0].match(/^[^\d]*-/); return m && r.every(x => x.startsWith(m[0])) ? m[0] : ''; })();
+    const curto = prefixo && maiorRotulo * 6.6 > step - 6;
+    const rotX = t => (curto ? String(t).slice(prefixo.length) : String(t));
     const dicas = [];
     const cols = itens.map((it, i) => {
       const cx = padL + step * i + step / 2; const x = cx - bw / 2;
@@ -45,7 +55,7 @@
       const cls = it.alerta ? 'alerta' : it.destaque ? 'destaque' : '';
       if (it.destaque) dicas.push(dica(cx, yb, it.dica || fmt(it.valor), [4, W - 4]));
       const valor = it.destaque ? '' : `<text class="bch-valor" x="${cx}" y="${yb - 8}" text-anchor="middle">${esc(fmt(it.valor))}</text>`;
-      return `<g class="bch-col ${cls}"><rect class="bch-trilho" x="${x}" y="${topo}" width="${bw}" height="${base - topo}" rx="12"/><rect class="bch-barra" x="${x}" y="${yb}" width="${bw}" height="${Math.max(0, base - yb)}" rx="12"/>${valor}<text class="bch-x${it.destaque || it.alerta ? ' forte' : ''}" x="${cx}" y="${H - 8}" text-anchor="middle">${esc(it.rotulo)}</text></g>`;
+      return `<g class="bch-col ${cls}"><rect class="bch-trilho" x="${x}" y="${topo}" width="${bw}" height="${base - topo}" rx="12"/><rect class="bch-barra" x="${x}" y="${yb}" width="${bw}" height="${Math.max(0, base - yb)}" rx="12"/>${valor}<text class="bch-x${it.destaque || it.alerta ? ' forte' : ''}" x="${cx}" y="${H - 8}" text-anchor="middle">${esc(rotX(it.rotulo))}</text></g>`;
     }).join('');
     return `<svg class="bch" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.aria || '')}">${eixo}${ref}${cols}${refTx}${dicas.join('')}</svg>`;
   }
@@ -54,7 +64,7 @@
   function linha(o) {
     const pts = (o.pontos || []).filter(p => p.valor !== null && p.valor !== undefined && Number.isFinite(p.valor));
     if (pts.length < 2) return o.vazio || '';
-    const W = o.largura || 560, H = o.altura || 250, padL = 48, padR = 20, padT = 44, padB = 30;
+    const W = largura(o.largura || 560), H = o.altura || 250, padL = 48, padR = 20, padT = 44, padB = 30;
     const min = o.min !== undefined ? o.min : Math.min(...pts.map(p => p.valor));
     const max = o.max !== undefined ? o.max : Math.max(...pts.map(p => p.valor));
     const x = i => padL + (pts.length === 1 ? 0 : (i / (pts.length - 1)) * (W - padL - padR));

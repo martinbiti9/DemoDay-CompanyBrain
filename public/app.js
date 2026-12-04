@@ -714,11 +714,11 @@
     const isLastStage = S.game.stageIndex >= S.stages.length - 1;
     const nextLabel = stageActionBusy === 'next' || S.game.stageBusy
       ? (isLastStage ? 'Encerrando…' : 'Avançando…')
-      : (isLastStage ? 'Encerrar jogo' : 'Próxima etapa');
+      : (isLastStage ? '<span class="rot-longo">Encerrar jogo</span><span class="rot-curto">Encerrar</span>' : '<span class="rot-longo">Próxima etapa</span><span class="rot-curto">Próxima</span>');
     patch('s-botoes', S.game.status === 'setup' || S.game.stageIndex < 0
       ? `<button class="btn primario" data-act="start" ${!S.storage.connected || stageBusy ? 'disabled' : ''} ${S.storage.connected ? '' : 'title="Conecte o Company Brain primeiro"'}>${stageActionBusy === 'start' ? 'Iniciando…' : 'Dar play no jogo'}</button>`
       : `<span class="relogio" data-relogio>--:--</span>
-         <button class="btn mini" data-act="prev" ${stageBusy ? 'disabled' : ''}>${stageActionBusy === 'prev' ? 'Voltando…' : 'Etapa anterior'}</button>
+         <button class="btn mini" data-act="prev" ${stageBusy ? 'disabled' : ''}>${stageActionBusy === 'prev' ? 'Voltando…' : '<span class="rot-longo">Etapa anterior</span><span class="rot-curto">Voltar</span>'}</button>
          ${running ? `<button class="btn mini" data-act="pause" ${stageBusy ? 'disabled' : ''}>Pausar</button>` : paused ? `<button class="btn mini" data-act="resume" ${stageBusy ? 'disabled' : ''}>Retomar</button>` : ''}
          <button class="btn primario" data-act="next" ${stageBusy ? 'disabled' : ''} aria-busy="${stageBusy}">${nextLabel}</button>`);
     patch('s-abas', [['setup', 'Preparação'], ['controle', 'Sala de controle'], ['cockpit', 'Cockpit'], ['brain', 'Company Brain'], ['graph', 'Grafo']].map(([k, l]) => `<button data-tab="${k}" class="${ownerTab === k ? 'ativa' : ''}">${l}</button>`).join(''));
@@ -876,7 +876,7 @@
       : '<p class="muted">Os pedidos aparecem aqui quando as mesas publicarem os registros.</p>';
     const b = S.brain;
     const hasSynth = AREAS.some(k => S.mesas[k] && (S.mesas[k].synthetic || !S.mesas[k].active || S.mesas[k].online <= 0));
-    return `<div class="grade-2" style="align-items:start;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)">
+    return `<div class="grade-2 grade-controle">
         <div>${agora}</div>
         <div><div class="painel"><h2>Mesas nesta etapa</h2>${mesas}</div>
           <div class="painel"><h2>Company Brain</h2><p class="small muted">${b.lastScan ? `Última leitura às ${hora(b.lastScan)}` : 'Ainda não lido'} · ${b.total} arquivo(s)${b.error ? ` · <span style="color:var(--alerta)">${esc(b.error)}</span>` : ''}</p>
@@ -2060,6 +2060,11 @@
     applyPageMeta(resolvePageMeta(route(), authState));
   }
   window.addEventListener('hashchange', () => { shell = ''; render(); });
+  let faixaTela = innerWidth < 640; let tResize = 0;
+  window.addEventListener('resize', () => {
+    clearTimeout(tResize);
+    tResize = setTimeout(() => { const f = innerWidth < 640; if (f !== faixaTela) { faixaTela = f; render(); } }, 180);
+  });
 
   let authSubscribed = false;
   function attachAuthListener() {

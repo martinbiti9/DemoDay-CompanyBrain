@@ -1,0 +1,155 @@
+/* Camada responsiva do Company Brain. Carregada por último: corrige transbordos e sobreposições
+   e remonta os componentes em celular (até 760px) e tablet (até 1100px) sem mexer no desktop. */
+
+/* ---------- Base: nada empurra a página para os lados ---------- */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { overflow-x: clip; }
+main, section, aside, .painel, .pagina { min-width: 0; }
+.grade-2 > *, .setup-ia > *, .round-flow > *, .cockpit > *, .telao > *, .layout-mesa > *, .demo-split > * { min-width: 0; }
+code, .setup-code, .setup-meta-line, .arquivos .nome, .rag-trecho, .rag-answer-body, .carta pre, .prompt pre { overflow-wrap: anywhere; }
+.abas, .trilha.horizontal { scrollbar-width: none; }
+.abas::-webkit-scrollbar, .trilha.horizontal::-webkit-scrollbar { display: none; }
+
+/* Painéis em grade sem colunas declaradas: a coluna implícita não pode crescer além do painel */
+.demo-pane { grid-template-columns: minmax(0, 1fr); }
+.demo-pane > *, .demo-pane-body > *, .demo-pane-head > * { min-width: 0; }
+.demo-topbar .marca { white-space: nowrap; }
+
+/* Grades que não podem exigir mais largura do que a tela tem */
+.grade-controle { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; }
+.mesas-status { grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); }
+.saved-grid { grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr)); }
+.downloads { grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); }
+.setup-roles { grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); }
+.provedores { grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); }
+
+/* Caixas do código da mesa: largura fluida, qualquer quantidade de dígitos */
+.codigo-caixas { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 3.1rem); gap: .45rem; max-width: 100%; }
+.codigo-caixas input { width: 100%; min-width: 0; }
+
+/* Rótulos curtos dos botões de comando (trocados no celular) */
+.rot-curto { display: none; }
+
+/* ---------- Telão em telas menores que um projetor ---------- */
+.telao { min-height: 100dvh; }
+.telao .cabeca { flex-wrap: wrap; }
+.colunas-mesa { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1100px) {
+  .colunas-mesa { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .telao .meio { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1000px) { .grade-controle { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1100px) { .tabela select, .tabela input { min-height: 38px; } }
+
+/* Cabeçalho: a marca nunca é espremida por baixo dos botões */
+.topo .marca-grupo { flex: 0 0 auto; }
+.topo .marca { white-space: nowrap; }
+.topo > .linha-acoes { min-width: 0; justify-content: flex-end; }
+
+/* ---------- Tablet e celular ---------- */
+@media (max-width: 900px) {
+  /* Cabeçalho: marca numa linha, ações numa faixa que desliza para o lado */
+  .topo { flex-wrap: wrap; row-gap: 10px; padding: 12px 16px; }
+  .topo > .marca-grupo, .topo > .marca { flex: 1 1 auto; min-width: 0; }
+  .topo .marca { white-space: nowrap; font-size: 1rem; }
+  .topo > .linha-acoes { order: 3; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; margin: 0 -16px; padding: 2px 16px; scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+  .topo > .linha-acoes::-webkit-scrollbar { display: none; }
+  .topo > .linha-acoes > * { flex: 0 0 auto; }
+  .topo > .linha-acoes > :last-child { margin-right: 16px; }
+  .topo > .btn { flex: 0 0 auto; }
+  .topo > .linha-acoes { justify-content: flex-start; }
+  .scene-label { font-size: .75rem; }
+  .demo-topbar { gap: .6rem .75rem; flex-wrap: wrap; }
+  .demo-topbar-actions { margin-left: auto; }
+  .demo-topbar .marca { font-size: 1rem; }
+}
+
+@media (max-width: 760px) {
+  /* Sala do mediador: nada fixo no topo; o comando do jogo vira uma barra no rodapé, ao alcance do polegar */
+  .sala-shell > .topo { position: static; }
+  .sala-fixo { box-shadow: none; }
+  .sala-fixo-inner { padding: 12px 16px 6px; }
+  .controle-topo { grid-template-columns: minmax(0, 1fr); gap: .35rem; margin-bottom: .35rem; }
+  #s-cabeca h1 { font-size: 1.45rem !important; line-height: 1.15; }
+  .sala-fixo .abas { margin: 0 -16px .5rem; padding: 0 16px;
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+  .sala-fixo .abas button { padding: 12px 0; min-height: 44px; }
+  .sala-trilha-painel { padding: .6rem .75rem .4rem; }
+  .sala-trilha-painel .trilha.horizontal li { min-width: 104px; }
+  #s-botoes:not(:empty) { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; flex-wrap: nowrap; gap: 8px; align-items: center;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--bg-white-0, #fff); border-top: 1px solid var(--stroke-soft-200, #e1e4ea);
+    box-shadow: 0 -10px 28px rgba(17, 13, 35, .1); }
+  #s-botoes .relogio { font-size: 1.3rem; line-height: 1; margin-right: auto; white-space: nowrap; }
+  #s-botoes .btn { flex: 0 0 auto; min-height: 44px; padding: 10px 12px; white-space: nowrap; }
+  #s-botoes .btn.primario { flex: 1 1 auto; justify-content: center; }
+  #s-botoes .rot-longo { display: none; }
+  #s-botoes .rot-curto { display: inline; }
+  .sala-scroll { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+  body:has(#s-botoes:not(:empty)) .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
+
+  /* Cartões e páginas com respiro proporcional à tela */
+  .pagina { padding: 16px 12px 32px; }
+  .painel { padding: 18px 16px; border-radius: 16px; }
+  .painel + .painel { margin-top: 12px; }
+  .grade-2 { gap: 12px; }
+  .cockpit { gap: 12px; }
+
+  /* Mesa: menos camadas de recuo para o texto ter largura */
+  .layout-mesa { padding: 12px; gap: 12px; }
+  .mesa-topo { padding: 14px 16px; }
+  .carta { padding: 14px; }
+  .carta .cab { flex-wrap: wrap; align-items: flex-start; }
+  .carta .letra { font-size: 1.8rem; }
+  .round-step .carta { margin-left: 0; margin-right: 0; }
+  .outras { grid-template-columns: minmax(0, 1fr); }
+  .setup-tool-tabs button { flex: 1 1 auto; }
+  .setup-step-top { align-items: flex-start; }
+
+  /* Tabelas: rolagem lateral com a primeira coluna legível */
+  .tabela { display: block; overflow-x: auto; overscroll-behavior-x: contain; }
+  .tabela th, .tabela td.n { white-space: nowrap; }
+  .tabela th:first-child, .tabela td:first-child { min-width: 8.5rem; }
+  .tabela select, .tabela input { min-height: 40px; }
+
+  /* Telão aberto num aparelho pequeno */
+  .telao { padding: 16px; gap: 1rem; }
+  .telao .cabeca { gap: .75rem; }
+  .telao-direita { justify-items: start; }
+  .holofote { grid-template-columns: minmax(0, 1fr); gap: .75rem; padding-left: 1rem; border-left-width: 8px; }
+  .aprendizado { grid-template-columns: minmax(0, 1fr); gap: .2rem; }
+
+  /* Formulários: 16px impede o zoom automático do iPhone ao tocar num campo */
+  html body input:not([type=checkbox]):not([type=radio]):not([type=range]), html body select, html body textarea { font-size: 16px; }
+  html body .codigo-caixas input:not([type=checkbox]):not([type=radio]):not([type=range]) { font-size: 1.5rem; }
+
+  /* Avisos curtos ocupam a largura e não cobrem a navegação */
+  .toast { left: 12px; right: 12px; transform: none; text-align: center; border-radius: 14px; bottom: calc(16px + env(safe-area-inset-bottom)); }
+
+  /* Grafo */
+  .network-tools label { flex: 1 1 140px; }
+  .network-tools select { width: 100%; }
+}
+
+/* ---------- Celular ---------- */
+@media (max-width: 560px) {
+  .codigo-caixas { grid-auto-columns: minmax(0, 1fr); width: 100%; gap: .35rem; }
+  .codigo-caixas input { height: 3.3rem; }
+  .codigo-form { display: grid; gap: .8rem; }
+  .colunas-mesa { grid-template-columns: minmax(0, 1fr); }
+
+  /* Indicadores: dois por linha sem quebrar valores no meio */
+  .kpis { gap: .6rem; }
+  .kpi { padding: 14px; gap: 6px; }
+  .kpi .l { font-size: 13px; line-height: 18px; }
+  .kpi .v { font-size: clamp(1.1rem, 5.6vw, 1.6rem); line-height: 1.15; white-space: nowrap; }
+  .kpi .sem { font-size: 1rem; line-height: 1.3; }
+  .kpi.destaque .v { font-size: clamp(2rem, 10vw, 2.6rem); }
+  .cockpit-cabeca .linha-acoes .btn { flex: 1 1 auto; justify-content: center; }
+}
+
+/* Toque: alvos com pelo menos 36px */
+@media (pointer: coarse) {
+  .btn.mini { min-height: 36px; }
+  .abas button { min-height: 44px; }
+}

@@ -258,7 +258,7 @@
     const guardar = () => { try { sessionStorage.setItem(chave, JSON.stringify({ idx, inicio })); } catch (e) { /* sem armazenamento */ } };
 
     root.innerHTML = `<div class="apr" role="region" aria-roledescription="apresentação" aria-label="Apresentação de abertura">
-      <header class="apr-topo">${opts.marca || ''}<div class="apr-topo-acoes"><button type="button" class="apr-btn" data-apr="tela" title="Tela cheia (F)">Tela cheia</button><button type="button" class="apr-btn fechar" data-apr="fechar" title="Fechar e voltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Fechar</button></div></header>
+      <header class="apr-topo">${opts.marca || ''}<div class="apr-topo-acoes"><button type="button" class="apr-btn" data-apr="tela" title="Tela cheia (F)">Tela cheia</button><button type="button" class="apr-btn fechar" data-apr="fechar" title="Fechar e voltar" aria-label="Fechar e voltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Fechar</button></div></header>
       <main class="apr-palco"><section class="apr-lamina" aria-live="polite"></section></main>
       <aside class="apr-notas" hidden><div class="apr-notas-cab"><strong>Notas do apresentador</strong><span data-apr-tempo-lamina></span></div><p data-apr-notas></p></aside>
       <footer class="apr-rodape">
@@ -281,6 +281,7 @@
       const l = LAMINAS[idx];
       lamina.className = `apr-lamina layout-${l.layout || 'dupla'}`;
       lamina.innerHTML = `<div class="apr-texto">${l.topo || ''}<p class="apr-olho">${l.olho}</p><h1 class="apr-titulo">${l.titulo}</h1>${l.corpo || ''}</div>${l.visual ? `<div class="apr-visual">${l.visual}</div>` : ''}`;
+      const palco = root.querySelector('.apr-palco'); if (palco) palco.scrollTop = 0;
       void lamina.offsetWidth; lamina.classList.add('entra');
       root.querySelectorAll('[data-apr-ir]').forEach((b, i) => { b.classList.toggle('feito', i < idx); b.classList.toggle('atual', i === idx); b.setAttribute('aria-selected', String(i === idx)); });
       root.querySelector('[data-apr-contador]').textContent = `${String(idx + 1).padStart(2, '0')} / ${LAMINAS.length}`;
@@ -332,7 +333,23 @@
       else if (k === 'n' || k === 'N') alternarNotas();
       else if (k === 'f' || k === 'F') telaCheia();
     }
+    // Toque: deslizar para o lado troca de lâmina (fora dos diagramas que rolam na horizontal).
+    let toque = null;
+    function onToqueIni(e) {
+      const t = e.touches && e.touches[0];
+      const rola = e.target.closest && e.target.closest('.apr-visual');
+      toque = t && !(rola && rola.scrollWidth > rola.clientWidth + 4) ? { x: t.clientX, y: t.clientY, em: Date.now() } : null;
+    }
+    function onToqueFim(e) {
+      if (!toque) return;
+      const t = e.changedTouches && e.changedTouches[0]; const ini = toque; toque = null;
+      if (!t || Date.now() - ini.em > 800) return;
+      const dx = t.clientX - ini.x, dy = t.clientY - ini.y;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6) ir(idx + (dx < 0 ? 1 : -1));
+    }
     root.addEventListener('click', onClick);
+    root.addEventListener('touchstart', onToqueIni, { passive: true });
+    root.addEventListener('touchend', onToqueFim, { passive: true });
     document.addEventListener('keydown', onKey);
     document.addEventListener('fullscreenchange', atualizarTelaCheia);
     const timer = setInterval(relogio, 1000);
@@ -340,7 +357,7 @@
 
     const api = {
       ir, total: LAMINAS.length, atual: () => idx,
-      dispose() { clearInterval(timer); root.removeEventListener('click', onClick); document.removeEventListener('keydown', onKey); document.removeEventListener('fullscreenchange', atualizarTelaCheia); delete root.apr; },
+      dispose() { clearInterval(timer); root.removeEventListener('click', onClick); root.removeEventListener('touchstart', onToqueIni); root.removeEventListener('touchend', onToqueFim); document.removeEventListener('keydown', onKey); document.removeEventListener('fullscreenchange', atualizarTelaCheia); delete root.apr; },
     };
     root.apr = api;
     return api;
