@@ -15,6 +15,7 @@ const { Server } = require('socket.io');
 const QRCode = require('qrcode');
 const store = require('./store');
 const game = require('./game');
+const agents = require('./agents');
 const oauth = require('./oauth');
 const llm = require('./llm');
 const C = require('./content');
@@ -41,6 +42,8 @@ function broadcast(room) {
   }, 150));
 }
 
+agents.init({ game, onChange: broadcast });
+
 // ---------------- API ----------------
 // Demo pública, determinística e sem escrita nas salas ou nos conectores.
 const live = require('./live');
@@ -63,7 +66,7 @@ app.get('/live', (_, res) => res.sendFile(path.join(__dirname, '..', 'public', '
 app.get('/api/config', (req, res) => res.json({ oauth: oauth.available(), llm: llm.info(), allowAbsolute: allowAbsolute(), localBase: LOCAL_BASE(), publicUrl: (process.env.PUBLIC_URL && !/^https?:\/\/localhost(?::\d+)?\/?$/i.test(process.env.PUBLIC_URL)) ? oauth.baseUrl() : '' }));
 
 app.post('/api/rooms', (req, res) => {
-  const room = store.createRoom({ name: req.body.name, areas: req.body.areas });
+  const room = store.createRoom({ name: req.body.name, areas: req.body.areas, agentes: req.body.agentes });
   game.log(room, 'sala', 'Sala criada');
   res.json({ id: room.id, ownerKey: room.ownerKey });
 });
@@ -171,7 +174,7 @@ io.on('connection', socket => {
   }));
   socket.on('admin:seed', ownerOnly(async room => { await game.seed(room); }));
   socket.on('admin:areas', ownerOnly(async (room, p) => {
-    C.AREA_KEYS.forEach(k => { if (typeof p[k] === 'boolean') room.mesas[k].active = p[k]; });
+    C.AREA_KEYS.forEach(k => { if (typeof p[k] === 'boolean') { room.mesas[k].active = p[k]; if (!p[k] && room.mesas[k].agente) agents.definirOperador(room, k, false); } });
     if (!C.AREA_KEYS.some(k => room.mesas[k].active)) room.mesas.com.active = true;
     store.save();
   }));
@@ -185,6 +188,8 @@ io.on('connection', socket => {
   socket.on('admin:decisions', ownerOnly(async (room, p) => { await game.recordDecisions(room, p.rows); }));
   socket.on('admin:spotlight', ownerOnly(async (room, p) => { room.game.spotlight = C.AREA_KEYS.includes(p.area) ? p.area : null; room.game.spotlightAt = Date.now(); store.save(); }));
   socket.on('admin:planB', ownerOnly(async (room, p) => { room.game.planB = !!p.on; store.save(); }));
+  socket.on('admin:operador', ownerOnly(async (room, p) => agents.definirOperador(room, p.area, !!p.agente)));
+  socket.on('admin:telaoGrafo', ownerOnly(async (room, p) => { room.game.telaoGrafo = !!p.on; store.save(); }));
   socket.on('admin:extra', ownerOnly(async (room, p) => game.addExtra(room, p)));
 
   socket.on('mesa:scan', async (_, ack) => {

@@ -149,16 +149,18 @@
         <div class="campo"><label for="nome">Nome da sessão</label><input id="nome" required maxlength="80" value="Sessão Company Brain"></div>
         <fieldset class="campo" style="border:0;padding:0"><legend style="font-weight:650;font-size:.9rem;margin-bottom:.4rem">Mesas que vão jogar (até 4)</legend>
           ${AREAS.map((k, i) => `<label style="display:flex;gap:.6rem;align-items:center;margin:.25rem 0"><input type="checkbox" name="area" value="${k}" checked> Mesa ${i + 1}: ${['Comercial', 'Operações', 'Financeiro', 'Pós-Vendas'][i]}</label>`).join('')}
-          <span class="dica">Com menos pessoas, desmarque mesas. Você pode jogar a área que ficar sem mesa.</span>
+          <span class="dica">Marque as mesas que terão pessoas. As desmarcadas podem ser jogadas por agentes de IA.</span>
         </fieldset>
+        <label class="campo" style="display:flex;gap:.6rem;align-items:flex-start;font-weight:600"><input type="checkbox" id="agentes" checked style="margin-top:.25rem"> <span>Completar as mesas sem pessoas com agentes de IA<br><span class="dica" style="font-weight:500">O agente lê a carta e as fontes, decide e salva os artefatos com dados sintéticos em cada etapa, para nenhum processo quebrar. Sem nenhuma mesa marcada, os quatro agentes jogam e você assiste como CEO.</span></span></label>
         <button class="btn primario" type="submit">Criar sala e gerar códigos</button>
       </form>
     </main>`);
     app.querySelector('#form-criar').addEventListener('submit', async e => {
       e.preventDefault();
       const name = app.querySelector('#nome').value; const areas = [...app.querySelectorAll('input[name=area]:checked')].map(x => x.value);
-      if (!areas.length) return toast('Escolha ao menos uma mesa');
-      const r = await (await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, areas }) })).json();
+      const agentes = app.querySelector('#agentes').checked;
+      if (!areas.length && !agentes) return toast('Escolha ao menos uma mesa ou ligue os agentes de IA');
+      const r = await (await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, areas, agentes }) })).json();
       owner.set({ id: r.id, key: r.ownerKey, name }); ownerTab = 'setup'; go('sala');
     });
   }
@@ -190,9 +192,21 @@
          <button class="btn primario" data-act="next">${S.game.stageIndex >= S.stages.length - 1 ? 'Encerrar jogo' : 'Próxima etapa'}</button>`);
     patch('s-abas', [['setup', 'Preparação'], ['controle', 'Sala de controle'], ['cockpit', 'Cockpit'], ['brain', 'Company Brain'], ['graph', 'Grafo']].map(([k, l]) => `<button data-tab="${k}" class="${ownerTab === k ? 'ativa' : ''}">${l}</button>`).join(''));
     patch('s-online', `${AREAS.filter(k => S.mesas[k].active).reduce((s, k) => s + S.mesas[k].online, 0)} aparelho(s) nas mesas`);
-    const corpo = ownerTab === 'setup' ? salaSetup() : ownerTab === 'controle' ? salaControle() : ownerTab === 'cockpit' ? cockpit({ owner: true }) : ownerTab === 'graph' ? '<div id="s-network"></div>' : salaBrain();
+    const nIA = (S.files || []).filter(f => f.agente && f.kind !== 'decisao').length;
+    const corpo = ownerTab === 'setup' ? salaSetup() : ownerTab === 'controle' ? salaControle() : ownerTab === 'cockpit' ? cockpit({ owner: true }) : ownerTab === 'graph' ? `<div class="linha-acoes" style="margin-bottom:.8rem"><button class="btn ${S.game.telaoGrafo ? 'primario' : ''}" data-act="telao-grafo">${S.game.telaoGrafo ? 'Grafo no telão agora (clique para tirar)' : 'Mostrar o Grafo no telão'}</button><span class="dica">${nIA ? `${nIA} arquivo(s) criados por agentes de IA aparecem com borda tracejada e o prefixo IA.` : 'Arquivos criados por agentes de IA aparecem com borda tracejada e o prefixo IA.'}</span></div><div id="s-network"></div>` : salaBrain();
     patch('s-corpo', corpo);
     if (ownerTab === 'graph') CompanyBrainGraph.mount(document.getElementById('s-network'), S);
+  }
+
+  // ---------- Agentes de IA ----------
+  function agenteSelo() { return '<span class="selo-ia" title="Mesa operada por agente de IA">Agente IA</span>'; }
+  const PASSO_IA = { Lendo: 'lendo', Analisando: 'analisando', Decidindo: 'decidindo', Salvando: 'salvando' };
+  function agenteFeed(k, n, escuro) {
+    const ag = (S.agentes || {})[k]; if (!ag) return '';
+    const st = S.stage; const daEtapa = st && ag.stage === st.id;
+    const estado = !daEtapa ? 'Aguardando a próxima etapa' : ag.estado === 'trabalhando' ? `${ag.passo === 'Começando' ? 'Começando' : ag.passo}...` : ag.estado === 'concluido' ? 'Concluiu a etapa' : ag.estado === 'parado' ? 'Parado: a mesa voltou para as pessoas' : ag.estado === 'erro' ? 'Com problema' : ag.passo;
+    const itens = daEtapa ? ag.atividade.slice(-n) : [];
+    return `<div class="agente-feed ${escuro ? 'escuro' : ''}"><div class="agente-estado ${daEtapa && ag.estado === 'trabalhando' ? 'ativo' : ''}"><span class="pulso" aria-hidden="true"></span>${esc(estado)}</div>${itens.length ? `<ol>${itens.map(x => `<li><span class="passo ${PASSO_IA[x.passo] || ''}">${esc(x.passo)}</span> ${esc(x.text)}</li>`).join('')}</ol>` : ''}</div>`;
   }
 
   function joinUrl(code) { return `${(config && config.publicUrl) || location.origin}/#/entrar?c=${code}`; }
@@ -236,6 +250,8 @@
           <p class="muted">Cada mesa entra com o seu código, em quantos aparelhos quiser. Quem abrir o link já entra direto.</p>
           <div class="codigos">${AREAS.map((k, i) => { const m = S.mesas[k]; const a = S.areas[k]; return `<div class="cod" style="--c:${COR[k]}">
             <label style="display:flex;gap:.5rem;align-items:center;font-weight:650"><input type="checkbox" data-area-toggle="${k}" ${m.active ? 'checked' : ''}> Mesa ${i + 1}: ${esc(a.nome)}</label>
+            ${m.active ? `<div class="operador" role="group" aria-label="Quem opera a Mesa ${i + 1}"><button class="btn mini ${m.agente ? 'fantasma' : 'escuro'}" data-operador="${k}" data-agente="0" aria-pressed="${!m.agente}">Pessoas</button><button class="btn mini ${m.agente ? 'escuro' : 'fantasma'}" data-operador="${k}" data-agente="1" aria-pressed="${!!m.agente}">Agente IA</button></div>` : ''}
+            ${m.active && m.agente ? `<p class="small" style="margin:.4rem 0">${agenteSelo()} joga esta mesa: lê a carta e as fontes, decide e salva os artefatos com dados sintéticos. O código continua valendo para quem quiser acompanhar.</p>` : ''}
             ${m.active ? `<div class="valor">${esc(m.code)}</div><img alt="QR code da Mesa ${i + 1}" src="/api/qr?t=${encodeURIComponent(joinUrl(m.code))}"><span class="small muted">${esc(a.ia)} sugerida · ${m.online} online</span>
             <div class="linha-acoes" style="margin-top:.4rem"><button class="btn mini" data-copy="${copyId(joinUrl(m.code))}">Copiar link</button><a class="btn mini fantasma" href="#/mesa?c=${m.code}" target="_blank" rel="noopener">Abrir mesa</a></div>` : '<p class="small muted">Mesa desligada</p>'}
           </div>`; }).join('')}</div>
@@ -266,9 +282,10 @@
       : `<div class="painel"><h2>O jogo ainda não começou</h2><p>Confira a preparação e dê play. A primeira foto do cockpit ("Antes") é tirada nesse momento.</p></div>`;
     const mesas = `<div class="mesas-status">${AREAS.filter(k => S.mesas[k].active).map(k => {
       const ck = (S.checks && S.checks[k]) || []; const ok = ck.filter(c => c.ok).length;
-      return `<div class="ms" style="--c:${COR[k]}"><h3>${esc(S.areas[k].nome)}</h3><div class="small muted">${S.mesas[k].online} aparelho(s) · ${S.brain.porArea[k] || 0} arquivo(s)</div>
+      return `<div class="ms" style="--c:${COR[k]}"><h3>${esc(S.areas[k].nome)} ${S.mesas[k].agente ? agenteSelo() : ''}</h3><div class="small muted">${S.mesas[k].agente ? 'operada por agente de IA' : `${S.mesas[k].online} aparelho(s)`} · ${S.brain.porArea[k] || 0} arquivo(s)</div>
+        ${S.mesas[k].agente ? agenteFeed(k, 3, false) : ''}
         ${ck.length ? `<div style="margin:.4rem 0"><span class="selo ${ok === ck.length ? 'ok' : ''}">${ok} de ${ck.length} entregas</span></div>${checksHtml(ck)}` : '<p class="small muted" style="margin-top:.4rem">Sem entregas nesta etapa.</p>'}
-        ${st ? `<p class="small" style="margin-top:.5rem"><strong>Decisão do time:</strong> ${((S.ownerView || {}).decisoesAgora || {})[k] ? esc(S.ownerView.decisoesAgora[k]) : '<span class="muted">ainda não registrada</span>'}</p>` : ''}
+        ${st ? `<p class="small" style="margin-top:.5rem"><strong>Decisão ${S.mesas[k].agente ? 'do agente' : 'do time'}:</strong> ${((S.ownerView || {}).decisoesAgora || {})[k] ? esc(S.ownerView.decisoesAgora[k]) : '<span class="muted">ainda não registrada</span>'}</p>` : ''}
         ${st && st.id === 'pitch' ? `<button class="btn mini ${S.game.spotlight === k ? 'primario' : ''}" style="margin-top:.5rem" data-spot="${k}">${S.game.spotlight === k ? 'No telão agora' : 'Chamar para o pitch'}</button>` : ''}
       </div>`; }).join('')}</div>`;
     const orders = S.orders || [];
@@ -367,6 +384,10 @@
 
   function mesaMain(a) {
     const st = S.stage;
+    const ia = S.mesas[a.key] && S.mesas[a.key].agente ? `<div class="painel agente-banner">${agenteSelo()} <strong>Esta mesa está sendo jogada por um agente de IA.</strong> Ele segue as mesmas orientações abaixo, decide e salva os artefatos com dados sintéticos. Se o time chegar, peça ao mediador para devolver a mesa às pessoas.${agenteFeed(a.key, 4, false)}</div>` : '';
+    return ia + mesaMainCorpo(a, st);
+  }
+  function mesaMainCorpo(a, st) {
     if (!st && S.game.status !== 'ended') {
       return `<div class="etapa-cabeca"><div class="rotulo">Antes de começar</div><h2>Aguardando o mediador dar play</h2></div>
         <div class="painel"><h3>Missão da mesa</h3><p>${esc(a.missao)}</p><h3>Enquanto isso</h3><ol class="passos"><li>Escolham os papéis: Líder, Piloto da IA, Guardião dos dados, Porta-voz e Auditor.</li><li>Abram a IA da mesa (${esc(a.ia)}) e confiram o acesso à pasta ${esc(a.pasta)} no Company Brain.</li><li>Deixem uma conversa nova e vazia aberta para a Prova 1.</li></ol></div>`;
@@ -413,7 +434,7 @@
     const st = S.stage;
     const ck = S.checks && S.checks[a.key];
     const meus = S.files.filter(f => f.area === a.key && f.kind !== 'kit');
-    const outras = AREAS.filter(k => k !== a.key && S.mesas[k].active).map(k => { const c = (S.checks && S.checks[k]) || []; const ok = c.filter(x => x.ok).length; return `<div class="m" style="--c:${COR[k]}"><strong>${esc(S.areas[k].nome)}</strong><br><span class="small">${c.length ? `${ok} de ${c.length} entregas` : 'sem entregas'}${(S.decididas || {})[k] ? ' · decidiu' : ''}</span></div>`; }).join('');
+    const outras = AREAS.filter(k => k !== a.key && S.mesas[k].active).map(k => { const c = (S.checks && S.checks[k]) || []; const ok = c.filter(x => x.ok).length; return `<div class="m" style="--c:${COR[k]}"><strong>${esc(S.areas[k].nome)}</strong>${S.mesas[k].agente ? ' <span class="small muted">· agente IA</span>' : ''}<br><span class="small">${c.length ? `${ok} de ${c.length} entregas` : 'sem entregas'}${(S.decididas || {})[k] ? ' · decidiu' : ''}</span></div>`; }).join('');
     const code = codeStore.get();
     return `<div class="painel"><h3>Salvar no Company Brain</h3>
         <p class="small">Pasta da mesa: <strong>${esc(a.pasta)}</strong>. Peça à IA para salvar lá; se ela não puder, o Guardião cria o arquivo com o texto da IA.</p>
@@ -450,7 +471,10 @@
     let meio = '';
     if (!st && S.game.status !== 'ended') {
       meio = `<div class="meio"><div class="conceito"><h3>Como entrar</h3><p>Abra <strong>${esc(((config && config.publicUrl) || location.origin).replace(/^https?:\/\//, ''))}</strong> e digite o código da sua mesa.</p><p class="pergunta">Se uma IA começasse amanhã na sua empresa, ela saberia como vocês trabalham?</p></div>
-        <div class="colunas-mesa">${AREAS.filter(k => S.mesas[k].active).map(k => `<div class="cm" style="--c:${COR[k]}"><h3>${esc(S.areas[k].nome)}</h3>${S.mesas[k].code ? `<div class="wide" style="font-size:2rem;font-weight:860;letter-spacing:.05em">${esc(S.mesas[k].code)}</div><img alt="" style="width:100%;max-width:140px;border-radius:6px;margin-top:.4rem" src="/api/qr?t=${encodeURIComponent(joinUrl(S.mesas[k].code))}">` : ''}<div class="estado">${S.mesas[k].online} aparelho(s)</div></div>`).join('')}</div></div>`;
+        <div class="colunas-mesa">${AREAS.filter(k => S.mesas[k].active).map(k => S.mesas[k].agente ? `<div class="cm ia" style="--c:${COR[k]}"><h3>${esc(S.areas[k].nome)}</h3>${agenteSelo()}<p class="estado" style="margin-top:.5rem">Um agente de IA joga esta mesa e salva os artefatos com dados sintéticos.</p></div>` : `<div class="cm" style="--c:${COR[k]}"><h3>${esc(S.areas[k].nome)}</h3>${S.mesas[k].code ? `<div class="wide" style="font-size:2rem;font-weight:860;letter-spacing:.05em">${esc(S.mesas[k].code)}</div><img alt="" style="width:100%;max-width:140px;border-radius:6px;margin-top:.4rem" src="/api/qr?t=${encodeURIComponent(joinUrl(S.mesas[k].code))}">` : ''}<div class="estado">${S.mesas[k].online} aparelho(s)</div></div>`).join('')}</div></div>`;
+    } else if (S.game.telaoGrafo) {
+      const nIA = (S.files || []).filter(f => f.agente && f.kind !== 'decisao').length;
+      meio = `<div><div class="conceito" style="margin-bottom:1rem"><h3>Grafo do Company Brain</h3><p>Cada nó é um arquivo salvo por uma mesa. Os de borda tracejada, com o prefixo IA, foram criados pelos agentes de IA nas mesas sem pessoas (${nIA} até agora).</p></div><div id="t-grafo"></div></div>`;
     } else if (S.game.status === 'ended' || st.id === 'cockpit') {
       meio = cockpit({ telao: true });
     } else if (st.id === 'pitch' && S.game.spotlight) {
@@ -461,9 +485,10 @@
     } else {
       const cartas = (S.telaoCartas || []).filter(c => c.fala);
       meio = `<div class="meio"><div class="conceito"><h3>${esc(st.conceito.nome)}</h3>${st.extra && st.extra.geral ? `<p class="pergunta" style="border:0;padding-top:0;margin-top:0;color:#fff">${esc(st.extra.geral)}</p>` : ''}<p>${esc(st.conceito.texto)}</p><p class="pergunta">${esc(st.conceito.pergunta)}</p>${cartas.map(c => `<p class="pergunta">${esc(c.fala)}</p>`).join('')}${st.rodada && /^R\d/.test(st.rodada) ? '<p class="small" style="color:#CFC8EA;margin-top:.6rem">Cada mesa recebeu a própria carta e trabalha sozinha. O que for salvo agora vira fonte da próxima rodada.</p>' : ''}</div>
-        <div class="colunas-mesa">${AREAS.filter(k => S.mesas[k].active).map(k => { const c = (S.checks && S.checks[k]) || []; return `<div class="cm" style="--c:${COR[k]}"><h3>${esc(S.areas[k].nome)}</h3><div class="estado">${S.mesas[k].online} aparelho(s)</div><div style="display:grid;gap:.3rem;margin-top:.5rem">${(S.decididas || {})[k] !== undefined ? `<span class="selo ${(S.decididas || {})[k] ? 'ok' : ''}">${(S.decididas || {})[k] ? 'Decisão registrada' : 'Decidindo'}</span>` : ''}${c.map(x => `<span class="selo ${x.ok ? 'ok' : ''}">${esc(x.nome.replace(/\.md$/, ''))}</span>`).join('') || '<span class="estado">sem entregas</span>'}</div></div>`; }).join('')}</div></div>`;
+        <div class="colunas-mesa">${AREAS.filter(k => S.mesas[k].active).map(k => { const c = (S.checks && S.checks[k]) || []; return `<div class="cm ${S.mesas[k].agente ? 'ia' : ''}" style="--c:${COR[k]}"><h3>${esc(S.areas[k].nome)}</h3>${S.mesas[k].agente ? `${agenteSelo()}${agenteFeed(k, 3, true)}` : `<div class="estado">${S.mesas[k].online} aparelho(s)</div>`}<div style="display:grid;gap:.3rem;margin-top:.5rem">${(S.decididas || {})[k] !== undefined ? `<span class="selo ${(S.decididas || {})[k] ? 'ok' : ''}">${(S.decididas || {})[k] ? 'Decisão registrada' : 'Decidindo'}</span>` : ''}${c.map(x => `<span class="selo ${x.ok ? 'ok' : ''}">${esc(x.nome.replace(/\.md$/, ''))}</span>`).join('') || '<span class="estado">sem entregas</span>'}</div></div>`; }).join('')}</div></div>`;
     }
     patch('t-meio', meio);
+    if (S.game.telaoGrafo && document.getElementById('t-grafo')) CompanyBrainGraph.mount(document.getElementById('t-grafo'), S);
     patch('t-pe', S.game.stageIndex >= 0 ? `<div style="background:var(--branco);border-radius:var(--r-l);padding:1rem 1.2rem;color:var(--tinta)">${trilha(true)}</div>` : '');
   }
 
@@ -508,7 +533,7 @@
     const areasPerf = AREAS.filter(a => S.mesas[a].active).map(a => {
       const all = Object.values(S.allChecks || {}).flatMap(x => x[a] || []); const ok = all.filter(x => x.ok).length;
       const fs = S.files.filter(f => f.area === a && !['kit', 'carta'].includes(f.kind)).length; const ls = (S.learnings || []).filter(l => l.area === a).length;
-      return `<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${COR[a]};margin-right:.4rem"></span>${esc(S.areas[a].nome)}</td><td class="n">${fs}</td><td class="n">${ok} de ${all.length}</td><td class="n">${ls}</td></tr>`; }).join('');
+      return `<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${COR[a]};margin-right:.4rem"></span>${esc(S.areas[a].nome)}${S.mesas[a].agente ? ' <span class="small muted">· agente IA</span>' : ''}</td><td class="n">${fs}</td><td class="n">${ok} de ${all.length}</td><td class="n">${ls}</td></tr>`; }).join('');
     const alerts = orders.filter(x => x.alertas.length);
     const learnBlocks = S.stages.map(st => {
       const vozes = (S.learnings || []).filter(l => stageOfLearning(l) === st.id);
@@ -517,7 +542,7 @@
     const decBlocks = S.stages.map(st => {
       const ds = (S.decisoesMesas || []).filter(d => d.stage === st.id);
       if (!ds.length) return '';
-      return `<div class="aprendizado"><div class="etq">${esc(st.titulo)}<div class="small muted" style="font-stretch:100%;font-weight:500">${esc(ds[0].pergunta && ds.every(x => x.pergunta === ds[0].pergunta) ? ds[0].pergunta : 'Pergunta de cada mesa')}</div></div><div>${ds.map(d => `<p class="voz" style="--c:${COR[d.area]}"><strong>${esc(areaNome(S, d.area))}:</strong> ${esc(d.resposta)}${ds.every(x => x.pergunta === ds[0].pergunta) ? '' : ` <span class="small muted">(${esc(d.pergunta)})</span>`}</p>`).join('')}</div></div>`;
+      return `<div class="aprendizado"><div class="etq">${esc(st.titulo)}<div class="small muted" style="font-stretch:100%;font-weight:500">${esc(ds[0].pergunta && ds.every(x => x.pergunta === ds[0].pergunta) ? ds[0].pergunta : 'Pergunta de cada mesa')}</div></div><div>${ds.map(d => `<p class="voz" style="--c:${COR[d.area]}"><strong>${esc(areaNome(S, d.area))}${d.agente ? ' (agente IA)' : ''}:</strong> ${esc(d.resposta)}${ds.every(x => x.pergunta === ds[0].pergunta) ? '' : ` <span class="small muted">(${esc(d.pergunta)})</span>`}</p>`).join('')}</div></div>`;
     }).join('');
     const sugest = (S.perguntas || []).map(p => `<button class="btn mini fantasma" data-ragq="${esc(p)}">${esc(p)}</button>`).join('');
     const r = rag.res;
@@ -622,7 +647,7 @@
 
   // ---------- Ações ----------
   document.addEventListener('click', async e => {
-    const t = e.target.closest('[data-act],[data-copy],[data-tab],[data-prov],[data-oauth],[data-spot],[data-ragq],[data-modelo]');
+    const t = e.target.closest('[data-act],[data-copy],[data-tab],[data-prov],[data-oauth],[data-spot],[data-ragq],[data-modelo],[data-operador]');
     if (!t) return;
     if (t.dataset.copy) { e.preventDefault(); e.stopPropagation(); return copy(COPY.get(t.dataset.copy) || ''); }
     if (t.dataset.tab) { ownerTab = t.dataset.tab; regions.clear(); return render(); }
@@ -633,6 +658,7 @@
     }
     if (t.dataset.spot) { const r = await emit('admin:spotlight', { area: S.game.spotlight === t.dataset.spot ? null : t.dataset.spot }); if (!r.ok) toast(r.erro); return; }
     if (t.dataset.ragq) { rag.q = t.dataset.ragq; return doRag(); }
+    if (t.dataset.operador) { const r = await emit('admin:operador', { area: t.dataset.operador, agente: t.dataset.agente === '1' }); if (!r.ok) toast(r.erro); else toast(t.dataset.agente === '1' ? 'O agente de IA assumiu a mesa' : 'A mesa voltou para as pessoas'); return; }
     if (t.dataset.modelo !== undefined) { loadModelo(t.dataset.modelo); regions.delete('s-corpo'); return render(); }
     const act = t.dataset.act; let r;
     switch (act) {
@@ -675,6 +701,7 @@
         Object.assign(decForm, { editando: true, opcao: d ? d.opcao : '', texto: d ? d.texto : '', porque: d ? d.porque : '' });
         regions.delete('m-main'); return render();
       }
+      case 'telao-grafo': r = await emit('admin:telaoGrafo', { on: !S.game.telaoGrafo }); break;
       case 'ctx': r = await emit('ctx'); if (r.ok) await copy(r.text); return;
       case 'mscan': r = await emit('mesa:scan'); toast('Leitura pedida ao Company Brain'); return;
       case 'planB': r = await emit('mesa:planB', { name: document.getElementById('pb-nome').value || document.getElementById('pb-nome').placeholder, text: document.getElementById('pb-texto').value }); if (r.ok) { document.getElementById('pb-texto').value = ''; toast('Salvo no Company Brain'); } break;
