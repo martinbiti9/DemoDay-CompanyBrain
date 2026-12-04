@@ -506,6 +506,7 @@
     if (shell !== name) {
       app.querySelector('#live-root')?.live?.dispose();
       app.querySelector('#demo-root')?.demo?.dispose();
+      app.querySelector('#apr-root')?.apr?.dispose();
       app.innerHTML = html;
       shell = name;
       regions.clear();
@@ -639,7 +640,7 @@
 
   // ======================= CRIAR SALA =======================
   function viewCriar() {
-    setShell('criar', `<header class="topo">${marca()}<div class="linha-acoes"><a class="btn mini" href="#/jogos">Partidas salvas</a><a class="btn mini fantasma" href="#/">Início</a></div></header>
+    setShell('criar', `<header class="topo">${marca()}<div class="linha-acoes"><button type="button" class="btn mini" data-act="apresentacao" title="Abrir a apresentação de abertura em tela cheia">Apresentação</button><a class="btn mini" href="#/jogos">Partidas salvas</a><a class="btn mini fantasma" href="#/">Início</a></div></header>
     <main class="pagina" style="max-width:760px">
       <h1>Criar uma sala</h1>
       <p class="muted">Você é o mediador e faz o papel de CEO. A sala gera um código para cada mesa e salva automaticamente no banco de dados da sua conta para retomar depois.</p>
@@ -689,7 +690,7 @@
     if (!hello || hello.roomId !== o.id) connectAs({ roomId: o.id, ownerKey: o.key });
     const err = route().q.get('erro');
     setShell('sala', `<div class="sala-shell">
-      <header class="topo">${marca()}<div class="linha-acoes"><span class="selo" id="s-online">sala</span><button type="button" class="btn mini" data-act="cloud-save">Salvar na nuvem</button><a class="btn mini" href="#/jogos">Partidas salvas</a><a class="btn mini" href="#/demo">Modo Demo</a><a class="btn mini" href="#/telao" target="_blank" rel="noopener">Abrir telão</a>${authBadge()}</div></header>
+      <header class="topo">${marca()}<div class="linha-acoes"><span class="selo" id="s-online">sala</span><button type="button" class="btn mini" data-act="apresentacao" title="Abrir a apresentação de abertura em tela cheia">Apresentação</button><button type="button" class="btn mini" data-act="cloud-save">Salvar na nuvem</button><a class="btn mini" href="#/jogos">Partidas salvas</a><a class="btn mini" href="#/demo">Modo Demo</a><a class="btn mini" href="#/telao" target="_blank" rel="noopener">Abrir telão</a>${authBadge()}</div></header>
       <div class="sala-fixo">
         <div class="sala-fixo-inner">
           ${err ? `<div class="aviso">Login não concluído: ${esc(err)}</div>` : ''}
@@ -1750,7 +1751,7 @@
   // ======================= PARTIDAS SALVAS (FIRESTORE) =======================
   function viewJogos() {
     if (!dbGames.loaded && !dbGames.loading) refreshSavedGames(false);
-    setShell('jogos', `<header class="topo">${marca()}<div class="linha-acoes"><a class="btn mini primario" href="#/criar">Nova sala</a><a class="btn mini fantasma" href="#/">Início</a>${authBadge()}</div></header>
+    setShell('jogos', `<header class="topo">${marca()}<div class="linha-acoes"><button type="button" class="btn mini" data-act="apresentacao" title="Abrir a apresentação de abertura em tela cheia">Apresentação</button><a class="btn mini primario" href="#/criar">Nova sala</a><a class="btn mini fantasma" href="#/">Início</a>${authBadge()}</div></header>
       <main class="pagina">
         <div class="controle-topo">
           <div>
@@ -1992,6 +1993,19 @@
   // ======================= RENDER =======================
   function render() {
     const r = route();
+    // Modo apresentação: lâminas em tela cheia, abertas pelo botão "Apresentação" nas telas do mediador.
+    if (r.path === 'apresentacao') {
+      applyPageMeta({ title: 'Apresentação · Company Brain', description: 'Como a IA usa os dados da empresa: do modelo pré-treinado ao Company Brain.' });
+      setShell('apresentacao', '<div id="apr-root"></div>');
+      window.CompanyBrainApresentacao.mount(document.getElementById('apr-root'), {
+        marca: marca(true, '#/'),
+        onFechar: () => {
+          let v = '#/'; try { v = sessionStorage.getItem('cb-apresentacao-voltar') || '#/'; } catch (e) { /* sem armazenamento */ }
+          location.hash = /apresentacao/.test(v) ? '#/' : v;
+        },
+      });
+      return;
+    }
     if (r.path === 'live' || (!r.path && location.pathname === '/live')) {
       applyPageMeta(resolvePageMeta(r, { status: 'ready' }));
       authGateSig = '';
@@ -2298,6 +2312,7 @@
         break;
       }
       case 'telao-grafo': r = await emit('admin:telaoGrafo', { on: !S.game.telaoGrafo }); break;
+      case 'apresentacao': window.CompanyBrainApresentacao.abrir(); return;
       case 'rag-nova': rag.hist = []; rag.res = null; rag.q = ''; regions.clear(); return render();
       case 'extra-agora': case 'extra-fila': {
         const ativas = AREAS.filter(k => S.mesas[k].active);
