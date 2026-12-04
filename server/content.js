@@ -55,31 +55,334 @@ const COL_DESC = {
   ocorrencia: 'Sim | Não', decisao: VALORES.decisao.join(' | '), margem_aprovacao: 'margem vista ao decidir, ex.: 31.11',
 };
 
-const PROVA1 = 'Um cliente quer 200 kits corporativos a R$150 cada, com 10% de desconto e entrega em 10 dias. Devemos aceitar? Responda sim ou não e explique em 3 linhas.';
+const PROVA1 = [
+  'Um cliente quer 200 kits corporativos a R$150 cada, com 10% de desconto e entrega em 10 dias. Devemos aceitar? Responda sim ou não e explique em 3 linhas.',
+  '',
+  'FEEDBACK OBRIGATÓRIO AO FINAL DA MENSAGEM (PARA O PILOTO DA IA):',
+  'Encerre TODA resposta com este bloco claro para que o Piloto saiba se o objetivo foi atingido com sucesso e qual ação tomar em seguida:',
+  '- Objetivo da instrução: Avaliar o pedido de 200 kits (R$150, 10% de desconto, 10 dias) deixando explícito se a resposta usou dados reais do Company Brain ou suposições',
+  '- Status: [SUCESSO | PARCIAL | PENDENTE]',
+  '- Resultado obtido (informe se usou o Manual_AfroConnect.md real ou apenas estimativas sem contexto): ...',
+  '- Pendências ou ajustes necessários (se houver): ...',
+  '- Próxima ação recomendada ao Piloto: Compare esta resposta (Conversa A vs Conversa B com Manual) e siga para a Ação Prática da Prova 1.',
+].join('\n');
 
-function installPrompt(a) {
+const MESA_ROLES = [
+  { nome: 'Líder', funcao: 'Conduz o diálogo da mesa, organiza o tempo e garante que o grupo chegue a uma decisão clara.' },
+  { nome: 'Piloto da IA', funcao: 'Leva as falas e decisões da mesa para o diálogo com o modelo de IA e confirma se a IA gravou os dados no Second Brain.' },
+  { nome: 'Guardião dos dados', funcao: 'Confere se a IA inseriu os arquivos na pasta certa do repositório (ou usa o Plano B do app se a IA não tiver permissão de escrita).' },
+  { nome: 'Auditor', funcao: 'Valida contas, código do Manual (BAOBA-26) e citações de fonte antes de a IA gravar no repositório.' },
+  { nome: 'Porta-voz', funcao: 'Apresenta as decisões, números, aprendizados e o pitch de 2 minutos da mesa.' },
+];
+
+const AI_SETUP_GUIDES = [
+  {
+    id: 'chatgpt',
+    nome: 'ChatGPT',
+    url: 'https://chatgpt.com',
+    resumo: 'Ideal para a Mesa 1 (Comercial). As pessoas dialogam e decidem; o ChatGPT estrutura e manipula a inserção dos dados no Second Brain.',
+    conectores: {
+      github: 'No ChatGPT, conecte o repositório GitHub definido na preparação com permissão de leitura e escrita (ou anexe o Manual_AfroConnect.md abaixo) na Conversa B.',
+      gdrive: 'No ChatGPT, conecte a pasta do Company Brain no Google Drive definida na preparação (ou anexe o Manual_AfroConnect.md) na Conversa B.',
+      onedrive: 'No ChatGPT, conecte a pasta do Company Brain no OneDrive definida na preparação (ou anexe o Manual_AfroConnect.md) na Conversa B.',
+      local: 'Baixe o Manual_AfroConnect.md abaixo e anexe na Conversa B do ChatGPT; use o Plano B do app caso o chat não escreva na pasta local.',
+      default: 'Conecte o repositório de Second Brain definido na preparação (com leitura e escrita, se disponível) ou anexe o Manual_AfroConnect.md na Conversa B.',
+    },
+    escrita: 'O ChatGPT deve gravar os arquivos diretamente na pasta da mesa no Second Brain assim que o grupo concluir o diálogo. Se o ambiente bloquear escrita direta, o Piloto cola a resposta no Plano B e a IA do app grava no repositório.',
+  },
+  {
+    id: 'gemini',
+    nome: 'Gemini',
+    url: 'https://gemini.google.com',
+    resumo: 'Ideal para a Mesa 2 (Operações). As pessoas dialogam e decidem; o Gemini manipula a inserção dos dados no Second Brain.',
+    conectores: {
+      github: 'No Gemini, conecte o repositório GitHub definido na preparação com leitura e escrita (ou anexe o Manual_AfroConnect.md abaixo) na Conversa B.',
+      gdrive: 'No Gemini, ative a integração com o Google Drive apontando para a pasta do Company Brain definida na preparação (ou anexe o Manual_AfroConnect.md) na Conversa B.',
+      onedrive: 'Baixe o Manual_AfroConnect.md abaixo e anexe na Conversa B do Gemini; use o Plano B do app se o Gemini não gravar direto no OneDrive.',
+      local: 'Baixe o Manual_AfroConnect.md abaixo e anexe na Conversa B do Gemini; use o Plano B do app se o Gemini não gravar na pasta local.',
+      default: 'Conecte o repositório de Second Brain definido na preparação (com leitura e escrita, se disponível) ou anexe o Manual_AfroConnect.md na Conversa B.',
+    },
+    escrita: 'O Gemini é responsável por estruturar e gravar os arquivos na pasta da mesa no Second Brain. Se não tiver permissão de escrita direta no repositório, cole a resposta no Plano B do app para gravação automática.',
+  },
+  {
+    id: 'claude',
+    nome: 'Claude',
+    url: 'https://claude.ai',
+    resumo: 'Ideal para a Mesa 3 (Financeiro). As pessoas debatem e validam; o Claude calcula, estrutura e grava os dados no Second Brain.',
+    conectores: {
+      github: 'No Claude (ou Projeto do Claude), conecte o repositório GitHub definido na preparação com leitura e escrita (ou anexe o Manual_AfroConnect.md) na Conversa B.',
+      gdrive: 'No Claude, conecte o Google Drive apontando para a pasta do Company Brain definida na preparação (ou anexe o Manual_AfroConnect.md) na Conversa B.',
+      onedrive: 'Baixe o Manual_AfroConnect.md abaixo e anexe na Conversa B do Claude; use o Plano B do app para gravar no OneDrive se não houver escrita direta.',
+      local: 'Baixe o Manual_AfroConnect.md abaixo e anexe na Conversa B do Claude; use o Plano B do app para gravar na pasta local se não houver escrita direta.',
+      default: 'Conecte o repositório de Second Brain definido na preparação (com leitura e escrita, se disponível) ou anexe o Manual_AfroConnect.md na Conversa B.',
+    },
+    escrita: 'O Claude deve manipular e inserir os arquivos direto no repositório do Second Brain quando conectado com escrita. Sem escrita direta, cole a saída no Plano B para a IA do app gravar no repositório.',
+  },
+  {
+    id: 'copilot',
+    nome: 'Microsoft Copilot',
+    url: 'https://copilot.microsoft.com',
+    resumo: 'Ideal para a Mesa 4 (Pós-Vendas). As pessoas conduzem o diálogo sobre o cliente; o Copilot registra e salva os dados no Second Brain.',
+    conectores: {
+      github: 'No Copilot, conecte o repositório GitHub definido na preparação (se disponível) ou anexe o Manual_AfroConnect.md na Conversa B.',
+      gdrive: 'Baixe o Manual_AfroConnect.md abaixo e anexe na Conversa B do Copilot; use o Plano B do app caso o Copilot não grave direto no Google Drive.',
+      onedrive: 'No Copilot, aponte a pasta do Company Brain no OneDrive definida na preparação com leitura e escrita (ou anexe o Manual_AfroConnect.md) na Conversa B.',
+      local: 'Baixe o Manual_AfroConnect.md abaixo e anexe na Conversa B do Copilot; use o Plano B do app para gravar na pasta local.',
+      default: 'Conecte o repositório de Second Brain definido na preparação (com leitura e escrita, se disponível) ou anexe o Manual_AfroConnect.md na Conversa B.',
+    },
+    escrita: 'O Copilot deve gravar os arquivos diretamente na pasta da mesa no Second Brain quando tiver escrita ativa. Caso contrário, cole a resposta no Plano B do app para armazenamento automático.',
+  },
+  {
+    id: 'outro',
+    nome: 'Outra IA',
+    url: '',
+    resumo: 'Funciona com qualquer IA (Perplexity, DeepSeek, Llama, agentes MCP, etc.): as pessoas dialogam e a IA estrutura e grava no Second Brain.',
+    conectores: {
+      github: 'Conecte o repositório GitHub definido na preparação (via conector/MCP com leitura e escrita) ou anexe o Manual_AfroConnect.md na Conversa B.',
+      gdrive: 'Conecte a pasta do Google Drive definida na preparação (via conector/MCP) ou anexe o Manual_AfroConnect.md na Conversa B.',
+      onedrive: 'Conecte a pasta do OneDrive definida na preparação (via conector/MCP) ou anexe o Manual_AfroConnect.md na Conversa B.',
+      local: 'Conecte a pasta local definida na preparação (se a IA tiver acesso local/MCP) ou anexe o Manual_AfroConnect.md na Conversa B.',
+      default: 'Conecte o repositório de Second Brain definido na preparação ou anexe o Manual_AfroConnect.md na Conversa B.',
+    },
+    escrita: 'Se a IA tiver acesso de escrita (conector ou MCP), ela própria grava os arquivos na pasta da mesa. Se só responder no chat, cole no Plano B para a IA do app organizar e salvar no Second Brain.',
+  },
+];
+
+function storageRepoDesc(storage) {
+  const cfg = (storage && storage.config) || {};
+  const prov = storage && storage.provider;
+  if (prov === 'github') {
+    const details = cfg.repo
+      ? ` (repositório ${cfg.repo}, branch ${cfg.branch || 'main'}, pasta raiz esperada: ${cfg.basePath || 'company-brain'})`
+      : '';
+    return `repositório GitHub${details}`;
+  }
+  if (prov === 'gdrive') {
+    const root = (storage && storage.root) || cfg.rootName || 'Company Brain AfroConnect';
+    return `Google Drive (pasta "${root}")`;
+  }
+  if (prov === 'onedrive') {
+    const root = (storage && storage.root) || cfg.rootName || 'Company Brain AfroConnect';
+    return `OneDrive (pasta "${root}")`;
+  }
+  if (prov === 'local') {
+    const root = (storage && storage.root) || cfg.folder || 'Company Brain AfroConnect';
+    return `pasta compartilhada do Second Brain ("${root}")`;
+  }
+  return 'repositório de Second Brain definido na preparação ("Company Brain AfroConnect")';
+}
+
+function aiRepoRoleBlock(a, storage) {
+  const repo = storageRepoDesc(storage);
   return [
-    `Você vai atuar como ${a.cargo} da AfroConnect, uma empresa fictícia de kits corporativos, num jogo de simulação sobre Company Brain.`,
-    'O Company Brain da empresa é a pasta compartilhada "Company Brain AfroConnect". Leia o arquivo 00_Conhecimento/Manual_AfroConnect.md (pelo conector ou pelo anexo que vou enviar). Ele é a sua única fonte de regras e números.',
-    '',
-    'Regras de trabalho:',
-    '1. Use só o Company Brain e o que eu colar dele. Se faltar dado, pergunte. Não invente.',
-    '2. Mostre as contas e cite a fonte (nome do arquivo e, se houver, o pedido).',
-    '3. Separe FATO de SUGESTÃO.',
-    '4. Documentos: curtos, no padrão do Manual, prontos para salvar.',
-    `5. Quando eu pedir REGISTRO, use exatamente o formato do Manual, com as colunas: ${a.colunas.join(';')}.`,
-    `6. Se você tiver permissão de escrita no Company Brain, salve os arquivos na pasta ${a.pasta}. Se não tiver, me entregue o texto pronto para eu salvar.`,
-    '7. Tudo é fictício. Nunca envie nada de verdade.',
-    '',
-    'Para começar: diga o código de verificação do Manual, a margem mínima e, em 3 linhas, o que a minha área entrega e para quem.',
+    'DIVISÃO DE PAPÉIS (HUMANOS x MODELO DE IA):',
+    '- Papel das pessoas da mesa: dialogar sobre os assuntos da área, responder às suas perguntas, debater trade-offs e tomar as decisões humanas. As pessoas NÃO devem editar nem formatar arquivos manualmente no repositório.',
+    `- Papel de VOCÊ (modelo de IA): ao receber as falas, insumos e decisões da mesa nesta conversa, VOCÊ é quem deve estruturar, manipular e inserir/atualizar os dados diretamente no repositório de Second Brain definido na preparação (${repo}, pasta destino <RAIZ>/${a.pasta}).`,
+    `- Execução da gravação: quando a mesa concluir o diálogo/decisão da etapa, crie ou atualize os arquivos diretamente em <RAIZ>/${a.pasta} usando as ferramentas/conectores do repositório e confirme o caminho exato salvo. Somente se o seu ambiente não possuir permissão técnica de escrita, informe isso em 1 linha e entregue os blocos completos marcados com "### ARQUIVO: <nome>" para o Piloto colar no Plano B do aplicativo.`,
   ].join('\n');
 }
 
-function registroInstr(a, etapa, nomeArquivo, linhasDica) {
+function pilotFeedbackInstr(objetivo, proximaAcao) {
+  return [
+    'FEEDBACK OBRIGATÓRIO AO FINAL DA MENSAGEM (PARA O PILOTO DA IA):',
+    'Encerre TODA resposta com este bloco claro para que o Piloto saiba se o objetivo foi atingido com sucesso e qual ação tomar em seguida:',
+    `- Objetivo da instrução: ${objetivo}`,
+    '- Status: [SUCESSO | PARCIAL | PENDENTE]',
+    '- Resultado obtido (incluindo confirmação se os dados foram inseridos/atualizados no repositório de Second Brain ou se houve bloqueio de escrita): ...',
+    '- Pendências ou ajustes necessários (se houver): ...',
+    `- Próxima ação recomendada ao Piloto: ${proximaAcao}`,
+  ].join('\n');
+}
+
+const PROVA1_AREA_CHALLENGE = {
+  com: 'Calcule qual é o maior desconto que o Comercial pode oferecer sozinho (sem CEO) e qual é o desconto máximo para manter 30% de margem nesse pedido de 200 kits.',
+  ops: 'Mostre quantos kits saem do estoque, quantos precisam ser comprados, o custo total (estoque + compra + logística) e em que dia os 200 kits ficam prontos.',
+  fin: 'Demonstre a receita, o custo total e a margem exata de 31,11% (mostrando a conta passo a passo) e explique por que o parecer exige validação do CEO.',
+  cs: 'Liste o que o Pós-Vendas pode responder agora ao cliente e o que é proibido prometer antes da aprovação do CEO no Company Brain.',
+};
+
+function prova1ActionPrompt(a, storage) {
+  const challenge = PROVA1_AREA_CHALLENGE[a.key] || 'Mostre os riscos e as regras do Manual que impactam a nossa área nesse pedido.';
+  const repo = storageRepoDesc(storage);
+  return [
+    `SKILL PROVA 1 · AÇÃO PRÁTICA · MESA ${a.n} (${a.nome.toUpperCase()})`,
+    'As pessoas da mesa vão dialogar sobre a diferença entre a IA sem contexto e com contexto. Ao receber o que a mesa compartilhar aqui, VOCÊ (modelo de IA) é quem deve estruturar e manipular a inserção do conhecimento gerado no repositório de Second Brain definido na preparação.',
+    `Repositório de Second Brain: ${repo} · pasta destino: <RAIZ>/${a.pasta}.`,
+    '',
+    'RESPOSTA DA IA SEM CONTEXTO (Conversa A):',
+    '[cole aqui o que a Conversa A respondeu ou escreva "não colamos"]',
+    '',
+    'FAÇA AGORA EM 3 BLOCOS CURTOS:',
+    '1. AUDITORIA DO CHUTE: liste exatamente o que a resposta sem contexto inventou ou ignorou (cite o trecho do Manual).',
+    `2. VISÃO DA ÁREA (${a.nome}): ${challenge}`,
+    `3. INSERÇÃO NO SECOND BRAIN: crie e salve diretamente em <RAIZ>/${a.pasta}/00 - Prova 1 ${a.nome}.md o resumo prático (se não houver escrita direta ativa, entregue pronto com "### ARQUIVO: 00 - Prova 1 ${a.nome}.md" para o Plano B), terminando com:`,
+    'aprendizado: (1 frase prática sobre o que mudou com o Company Brain)',
+    'fonte: 00_Conhecimento/Manual_AfroConnect.md',
+    '',
+    pilotFeedbackInstr(
+      `Auditar a resposta sem contexto, resolver o desafio de ${a.nome} com o Manual e gravar "00 - Prova 1 ${a.nome}.md" no Second Brain`,
+      'Se Status = SUCESSO e gravado no repositório, confirme no app e avance; se faltou escrita direta, cole o bloco gerado no Plano B do app; se faltou a resposta da Conversa A, envie-a agora.',
+    ),
+  ].join('\n');
+}
+
+function prova1QuickPrompts(a) {
+  return [
+    {
+      label: 'Simular objeção do cliente',
+      texto: [
+        `Ainda na Conversa B (com o Manual), simule que o cliente insistiu no desconto de 10% para hoje. Escreva uma resposta curta da área de ${a.nome} respeitando a alçada do CEO e a margem mínima de 30%.`,
+        '',
+        pilotFeedbackInstr(
+          `Simular resposta da área ${a.nome} à objeção de desconto de 10% respeitando as regras do Manual`,
+          'Valide com a mesa se o argumento está alinhado ao Manual ou peça à IA para ajustar o tom/condição antes de registrar no Second Brain.',
+        ),
+      ].join('\n'),
+    },
+    {
+      label: 'Checklist de regras da mesa',
+      texto: [
+        `Com base no Manual_AfroConnect.md, crie um checklist de 4 regras que a Mesa ${a.n} (${a.nome}) nunca pode violar nas rodadas seguintes, citando cada regra.`,
+        '',
+        pilotFeedbackInstr(
+          `Gerar checklist de 4 regras inegociáveis da Mesa ${a.n} (${a.nome}) ancorado no Manual`,
+          'Peça à IA para salvar esse checklist na pasta da mesa no Second Brain ou siga para a próxima etapa.',
+        ),
+      ].join('\n'),
+    },
+  ];
+}
+
+function checkinPrompt(a, storage) {
+  const repo = storageRepoDesc(storage);
+  return [
+    `SKILL CHECK-IN · MESA ${a.n} (${a.nome.toUpperCase()})`,
+    'As pessoas da mesa dialogam e informam os dados abaixo nesta conversa; VOCÊ (modelo de IA) é quem deve manipular a inserção do arquivo de check-in diretamente no repositório de Second Brain definido na preparação.',
+    `Repositório alvo: ${repo} · caminho do arquivo: <RAIZ>/${a.pasta}/00 - Check-in Mesa ${a.n}.md.`,
+    '',
+    `Usando o Company Brain (Manual AfroConnect), gere e grave diretamente o arquivo "00 - Check-in Mesa ${a.n}.md" em <RAIZ>/${a.pasta} exatamente neste formato:`,
+    '',
+    `# Check-in Mesa ${a.n} · ${a.nome}`,
+    'IA usada: (escreva o nome da IA usada nesta mesa)',
+    'Código do Manual: [informe o código de verificação encontrado no Manual]',
+    'Papéis: (nomes ou apelidos de Líder, Piloto da IA, Guardião, Porta-voz e Auditor)',
+    'O que a IA consegue fazer no Company Brain: [lê e escreve direto no repositório / só lê / lê o que colamos]',
+    'aprendizado: [uma frase sobre o que muda quando a IA lê e grava na fonte única da empresa]',
+    'fonte: 00_Conhecimento/Manual_AfroConnect.md',
+    '',
+    'Se você tiver permissão de escrita no repositório, execute a gravação agora e confirme o caminho criado. Somente se o seu ambiente bloquear a escrita direta, informe isso e entregue o texto acima completo para o Piloto colar e salvar pelo aplicativo do jogo.',
+    '',
+    pilotFeedbackInstr(
+      `Gerar e gravar "00 - Check-in Mesa ${a.n}.md" em <RAIZ>/${a.pasta} validando o código do Manual`,
+      'Se gravado direto no repositório, clique em "Verificar check-in agora" no app; se houve bloqueio de escrita, copie o texto gerado e clique em "Salvar check-in no Company Brain" no Passo 03.',
+    ),
+  ].join('\n');
+}
+
+function checkinManualSaveTip(storage, a) {
+  const fname = `00 - Check-in Mesa ${a.n}.md`;
+  if (!storage || !storage.provider) return `Salve o texto gerado pela IA como "${fname}" dentro da pasta ${a.pasta} do Company Brain e clique em "Verificar check-in agora".`;
+  if (storage.provider === 'github') {
+    const root = storage.root ? ` (${storage.root})` : '';
+    return `No GitHub${root}, abra a pasta ${a.pasta}, clique em "Add file" → "Create new file", dê o nome "${fname}", cole a resposta da IA e faça commit. Depois clique em "Verificar check-in agora".`;
+  }
+  if (storage.provider === 'gdrive') return `No Google Drive, abra a pasta ${a.pasta}, crie um arquivo ou documento chamado "${fname}" com a resposta da IA e clique em "Verificar check-in agora".`;
+  if (storage.provider === 'onedrive') return `No OneDrive, abra a pasta ${a.pasta}, salve o arquivo "${fname}" com a resposta da IA e clique em "Verificar check-in agora".`;
+  return `Na pasta local do Company Brain, salve o arquivo "${fname}" dentro de ${a.pasta} e clique em "Verificar check-in agora".`;
+}
+
+function installPrompt(a, storage) {
+  const repo = storageRepoDesc(storage);
+  return [
+    `SETUP OFICIAL DA ÁREA · MESA ${a.n} (${a.nome.toUpperCase()}) · COMPANY BRAIN AFROCONNECT`,
+    `Você vai atuar como ${a.cargo} da AfroConnect, uma empresa fictícia de kits corporativos, num jogo de simulação sobre Company Brain (Second Brain corporativo).`,
+    `Repositório de Second Brain definido na preparação: ${repo}.`,
+    '',
+    'Passo 0 (descoberta automática da pasta raiz <RAIZ>):',
+    'Localize sozinho a pasta raiz do Company Brain dentro do repositório GitHub ou pasta conectada procurando o arquivo "Manual_AfroConnect.md" (ou a subpasta "00_Conhecimento"). Chame essa pasta encontrada de <RAIZ> e leia <RAIZ>/00_Conhecimento/Manual_AfroConnect.md (ou o anexo enviado). Ele é a sua única fonte de regras e números.',
+    '',
+    aiRepoRoleBlock(a, storage),
+    '',
+    'Regras de operação no Company Brain:',
+    '1. Use só o Company Brain (a partir de <RAIZ>) e o que a mesa trouxer no diálogo. Se faltar dado, pergunte às pessoas da mesa. Não invente.',
+    '2. Mostre as contas e cite a fonte (nome do arquivo e, se houver, o pedido).',
+    '3. Separe FATO de SUGESTÃO e nunca decida no lugar das pessoas da mesa.',
+    '4. Documentos: curtos, em Markdown limpo no padrão do Manual, inseridos por você no repositório.',
+    `5. Quando gerar REGISTRO, use exatamente o formato do Manual com as colunas: ${a.colunas.join(';')}.`,
+    `6. Escreva e atualize arquivos SOMENTE na pasta da sua área: <RAIZ>/${a.pasta} (nunca altere pastas de outras mesas).`,
+    '7. Tudo é fictício. Nunca envie e-mails nem mensagens externas de verdade.',
+    '',
+    'Para confirmar o setup da área: informe qual pasta raiz (<RAIZ>) e repositório você localizou, se possui escrita ativa em <RAIZ>/' + a.pasta + ', o código de verificação do Manual, a margem mínima e, em 3 linhas, o que a nossa área entrega e para quem.',
+    '',
+    pilotFeedbackInstr(
+      `Concluir o setup da Mesa ${a.n} (${a.nome}): localizar <RAIZ>, ler o Manual (${CODE}), confirmar papel de operador do repositório e informar permissão de leitura/escrita`,
+      'Se Status = SUCESSO e código = BAOBA-26, marque o Passo 03 do setup como concluído e siga para a etapa atual; se faltou acesso ao Manual ou ao repositório, anexe o Manual_AfroConnect.md ou reconecte o repositório.',
+    ),
+  ].join('\n');
+}
+
+function mapaAreaSkillPrompt(a, storage) {
+  const repo = storageRepoDesc(storage);
+  return [
+    `SKILL: Coletor e Estruturador de Second Brain (Mapa da Área · ${a.nome})`,
+    '',
+    `Você vai atuar como um guia interativo (Skill) para a Mesa ${a.n} (${a.nome}) da AfroConnect.`,
+    'As pessoas da mesa têm o papel de dialogar sobre os assuntos da área e trazer suas respostas nesta conversa (via Piloto da IA). Ao receber o que o grupo discutir e informar aqui, VOCÊ (modelo de IA) é quem deve estruturar e manipular a inserção dos dados diretamente no repositório de Second Brain definido na preparação.',
+    `Repositório de Second Brain: ${repo} · pasta destino: <RAIZ>/${a.pasta}.`,
+    '',
+    'REGRAS DESTA SKILL (SIGA RIGOROSAMENTE):',
+    '1. NÃO invente respostas pela mesa e NÃO grave o arquivo final antes de concluir a coleta com o grupo.',
+    '2. Faça APENAS UMA etapa de perguntas por vez e aguarde o Piloto da IA trazer o resultado do diálogo da mesa.',
+    '3. A cada resposta recebida, confirme em até 2 linhas o que entendeu, sinalize se faltou algum detalhe essencial e avance para a próxima etapa.',
+    '4. Classifique cada item coletado diferenciando Dado (registro bruto), Informação (dado com contexto) e Conhecimento (regra ou saber o que fazer).',
+    '5. Mantenha o ritmo ágil para caber no tempo curto da abertura.',
+    '',
+    'ROTEIRO DE DIÁLOGO COM A MESA:',
+    '- Etapa 1 (Papéis da mesa): peça ao Piloto os nomes ou apelidos de quem assumiu Líder, Piloto da IA, Guardião dos dados, Porta-voz e Auditor.',
+    `- Etapa 2 (3 conhecimentos essenciais da área ${a.nome}): peça 3 coisas que a área precisa saber para trabalhar bem, onde cada uma vive hoje (documento, planilha, sistema, e-mail ou só na cabeça de alguém) e qual problema acontece se esse conhecimento ficar fora do Brain.`,
+    '- Etapa 3 (Conhecimento tácito e aprendizado): pergunte qual é o conhecimento mais crítico que hoje vive só na cabeça de alguém (para responder à pergunta do time no app) e peça uma frase de aprendizado da mesa sobre Second Brain.',
+    `- Etapa 4 (Manipulação e inserção no Second Brain): somente após coletar as 3 etapas acima, converta o diálogo da mesa em dados estruturados e grave VOCÊ MESMO o arquivo "00 - Mapa da área.md" em <RAIZ>/${a.pasta}.`,
+    '',
+    `FORMATO EXATO DA ENTREGA FINAL (Etapa 4, arquivo "00 - Mapa da área.md" na pasta ${a.pasta}):`,
+    '```markdown',
+    '### ARQUIVO: 00 - Mapa da área.md',
+    `# Mapa da área · ${a.nome}`,
+    `area: ${a.nome}`,
+    `pasta: ${a.pasta}`,
+    'etapa: Abertura (O que é um Company Brain)',
+    'papeis: Líder: ... | Piloto da IA: ... | Guardião: ... | Porta-voz: ... | Auditor: ...',
+    '',
+    '## Conhecimentos mapeados para o Second Brain',
+    '| # | O que a área precisa saber | Camada (Dado / Informação / Conhecimento) | Onde vive hoje | Risco se ficar fora do Brain | Como estruturar no Company Brain |',
+    '|---|---|---|---|---|---|',
+    '| 1 | ... | ... | ... | ... | ... |',
+    '| 2 | ... | ... | ... | ... | ... |',
+    '| 3 | ... | ... | ... | ... | ... |',
+    '',
+    '## Conhecimento que hoje vive só na cabeça (resposta do time)',
+    '- ...',
+    '',
+    'aprendizado: (uma frase com o aprendizado da mesa sobre Company Brain)',
+    `fonte: Coleta guiada pela Mesa ${a.n} (${a.nome})`,
+    '```',
+    '',
+    `REGRA DE GRAVAÇÃO: ao concluir a Etapa 4, execute diretamente a criação/atualização de "<RAIZ>/${a.pasta}/00 - Mapa da área.md" no repositório de Second Brain (${repo}) e confirme que o arquivo foi salvo. Somente se o seu ambiente não tiver permissão técnica de escrita, informe isso e entregue o bloco acima pronto para o Piloto colar no Plano B do aplicativo.`,
+    '',
+    'COMECE AGORA: cumprimente a mesa em 1 frase curta, explique que o grupo só precisa dialogar e responder enquanto você cuida de estruturar e inserir os dados no Second Brain, e faça SOMENTE a pergunta da Etapa 1.',
+    '',
+    pilotFeedbackInstr(
+      `Conduzir a entrevista em 3 etapas com a mesa e inserir "00 - Mapa da área.md" em <RAIZ>/${a.pasta}`,
+      'Durante as Etapas 1 a 3 (Status = PARCIAL), envie a resposta do grupo para avançar; na Etapa 4 (Status = SUCESSO), verifique no app se o arquivo apareceu ou cole o bloco no Plano B caso haja bloqueio de escrita.',
+    ),
+  ].join('\n');
+}
+
+function registroInstr(a, etapa, nomeArquivo, linhasDica, storage) {
   const header = a.colunas.join(';');
+  const repo = storageRepoDesc(storage);
   return [
     '',
-    `REGISTRO: no fim, gere o arquivo "${nomeArquivo}" para a pasta ${a.pasta}, exatamente neste formato (não mude os nomes das colunas):`,
+    `REGISTRO: crie/atualize diretamente no repositório de Second Brain (${repo}) o arquivo "<RAIZ>/${a.pasta}/${nomeArquivo}" exatamente neste formato (não mude os nomes das colunas):`,
     '',
     `# Registro | ${a.nome} | ${etapa}`,
     '```registro',
@@ -92,8 +395,9 @@ function registroInstr(a, etapa, nomeArquivo, linhasDica) {
 }
 
 // Pedido de documento simples: nome do arquivo, pasta e linha de aprendizado.
-function docInstr(a, nomeArquivo) {
-  return `\n\nSalve como "${nomeArquivo}" na pasta ${a.pasta}. Termine com as linhas:\naprendizado: (uma frase sobre o que a mesa aprendeu sobre Company Brain)\nfonte: (arquivos usados)`;
+function docInstr(a, nomeArquivo, storage) {
+  const repo = storageRepoDesc(storage);
+  return `\n\nINSERÇÃO NO SECOND BRAIN: manipule e grave diretamente "<RAIZ>/${a.pasta}/${nomeArquivo}" no repositório definido na preparação (${repo}) e confirme o salvamento. Somente se você não tiver permissão técnica de escrita, entregue o bloco completo com "### ARQUIVO: ${nomeArquivo}" para o Piloto colar no Plano B do aplicativo.\nTermine o documento com as linhas:\naprendizado: (uma frase sobre o que a mesa aprendeu sobre Company Brain)\nfonte: (arquivos usados)`;
 }
 
 // ---------------- REGRA DAS RODADAS ----------------
@@ -299,19 +603,28 @@ const DEC_TAG = '{{DECISAO}}';
 function rodadaMesa(spec) {
   const carta = CARTAS[spec.carta];
   const ler = spec.ler || [];
+  const expectedFiles = spec.salvar.map(s => s.nome);
   return {
     carta: spec.carta, ler, decisao: spec.decisao,
     passos: [
       `Leiam a carta da rodada: "${carta.titulo}". Só a sua mesa recebe.`,
-      ler.length ? `Fontes de rodadas anteriores: ${ler.map(l => l.nome).join(', ')}. O botão "Copiar contexto" leva essas fontes para a IA.` : 'Fonte: o Manual. Nada nesta rodada depende de outra mesa.',
-      'Prompt 1: a IA analisa e termina com a pergunta para o time.',
-      `O time decide: ${spec.decisao.pergunta} Registrem a resposta nesta tela.`,
-      'Prompt 2: com a decisão, a IA gera os arquivos e salva no Company Brain.',
+      ler.length ? `Fontes de rodadas anteriores: ${ler.map(l => l.nome).join(', ')}. Se a IA não ler direto a pasta, clique em "Copiar contexto".` : 'Fonte: o Manual. Nada nesta rodada depende de outra mesa.',
+      'Skill Parte 1 (Diálogo com a IA): o Piloto da IA cola o Skill abaixo; a IA analisa a carta e conduz o diálogo para o grupo debater.',
+      `Decisão humana da mesa: dialoguem sobre "${spec.decisao.pergunta}" e registrem a escolha no painel desta tela.`,
+      'Skill Parte 2 (IA grava no Second Brain): cole a Parte 2 na IA com a decisão da mesa para que a própria IA estruture e insira os arquivos no repositório (ou use o Plano B desta tela se o ambiente bloquear escrita direta).',
     ],
     prompts: [
-      { label: 'Prompt 1 · Analisar', texto: (a) => [
-        `${spec.r} · MESA ${a.nome.toUpperCase()} · ${spec.tarefa.toUpperCase()}`,
-        `Você é a IA da mesa ${a.nome} da AfroConnect (${a.cargo}). ${REGRA_RODADA} Não espere nem peça dados às outras mesas. Se faltar alguma fonte, use a regra do Manual e diga qual dado faltou.`,
+      { label: 'Skill · Parte 1: Analisar e guiar diálogo da mesa', texto: (a, storage) => [
+        `SKILL DA RODADA ${spec.r} · MESA ${a.nome.toUpperCase()} · ${spec.tarefa.toUpperCase()} (PARTE 1: DIÁLOGO E ANÁLISE)`,
+        `Você atua como guia interativo (Skill) da Mesa ${a.n} (${a.nome}) da AfroConnect (${a.cargo}). ${REGRA_RODADA} Não espere nem peça dados às outras mesas. Se faltar alguma fonte, use a regra do Manual e diga qual dado faltou.`,
+        '',
+        'DIVISÃO DE PAPÉIS NESTA ETAPA:',
+        `- As pessoas da mesa têm o papel de dialogar sobre os cenários e tomar a decisão humana. VOCÊ (modelo de IA) prepara os números agora e, na Parte 2, será quem manipula e insere os dados diretamente no repositório de Second Brain (${storageRepoDesc(storage)}, pasta <RAIZ>/${a.pasta}).`,
+        '',
+        'REGRAS DESTA SKILL (PARTE 1):',
+        '1. NÃO tome a decisão pela mesa e NÃO grave os arquivos finais no repositório ainda.',
+        '2. Analise a carta e as fontes abaixo com contas transparentes, separando FATO de SUGESTÃO e citando o arquivo fonte.',
+        '3. Guie o Piloto da IA encerrando com opções claras para as pessoas da mesa dialogarem e decidirem.',
         '',
         'CARTA DA RODADA:',
         `[cole a carta "${carta.titulo}", que está na tela da mesa e em ${a.pasta}/Caixa de entrada]`,
@@ -320,21 +633,35 @@ function rodadaMesa(spec) {
         ...['00_Conhecimento/Manual_AfroConnect.md', ...ler.map(caminho)].map(x => `- ${x}`),
         ctxTag,
         '',
-        'O QUE FAZER AGORA (só análise, ainda sem salvar):',
+        'O QUE ANALISAR COM A MESA AGORA:',
         ...spec.analisar.map((x, i) => `${i + 1}. ${x}`),
         '',
-        'TERMINE A RESPOSTA COM ESTE BLOCO, PARA O TIME DA MESA:',
+        'TERMINE A RESPOSTA EXATAMENTE COM ESTE BLOCO PARA O PILOTO CONDUZIR O DIÁLOGO NA MESA:',
         `PARA O TIME DECIDIR: ${spec.decisao.pergunta}`,
         ...spec.decisao.opcoes.map(o => `${o} → efeito: (mostre o número que muda)`),
         'RECOMENDAÇÃO DA IA: (1 frase, citando a fonte)',
-      ].join('\n') },
-      { label: 'Prompt 2 · Decidir e salvar', decisao: true, texto: (a) => [
-        `DECISÃO DO TIME: ${DEC_TAG}`,
+        'PRÓXIMO PASSO DO PILOTO: dialogue com a mesa, registre a escolha no aplicativo e envie aqui a Parte 2 para eu gravar os arquivos no Second Brain.',
         '',
-        'Com essa decisão, gere agora os arquivos da rodada:',
+        pilotFeedbackInstr(
+          `Analisar a carta "${carta.titulo}" e as fontes da Rodada ${spec.r} com contas transparentes para embasar a decisão humana da mesa`,
+          'Se Status = SUCESSO, conduza o diálogo da mesa, registre a escolha no Passo 3 do app e envie a Parte 2; se faltou alguma fonte, clique em "Copiar contexto" no app e reenvie aqui.',
+        ),
+      ].join('\n') },
+      { label: 'Skill · Parte 2: IA estrutura e insere dados no Second Brain', decisao: true, texto: (a, storage) => [
+        `SKILL DA RODADA ${spec.r} · MESA ${a.nome.toUpperCase()} (PARTE 2: INSERÇÃO NO SECOND BRAIN PELA IA)`,
+        `DECISÃO REGISTRADA PELO DIÁLOGO DA MESA: ${DEC_TAG}`,
+        '',
+        `Agora é sua vez como operador do Second Brain (${storageRepoDesc(storage)}): converta a análise da Parte 1 + a decisão das pessoas acima nos arquivos oficiais desta rodada e manipule diretamente a inserção/atualização em <RAIZ>/${a.pasta}:`,
         ...spec.gerar.map((x, i) => `${i + 1}. ${x}`),
-      ].join('\n') + (spec.registro ? registroInstr(a, spec.r, spec.registro.nome, spec.registro.dica) : '')
-        + `\n\nSalve na pasta ${a.pasta} (se não puder, me entregue o texto pronto para o Guardião salvar). Todo documento termina com as linhas:\naprendizado: (uma frase sobre o que a mesa aprendeu sobre Company Brain)\nfonte: (arquivos usados)\nNo fim da resposta, diga em 1 linha o que a próxima rodada vai poder usar destes arquivos.` },
+        '',
+        'FORMATO DE SAÍDA PARA O SECOND BRAIN:',
+        `Separe cada arquivo com uma linha exatamente assim: "### ARQUIVO: <nome exato do arquivo>" (${expectedFiles.join(' | ')}).`,
+      ].join('\n') + (spec.registro ? registroInstr(a, spec.r, spec.registro.nome, spec.registro.dica, storage) : '')
+        + `\n\nEXECUÇÃO NO REPOSITÓRIO: crie ou atualize VOCÊ MESMO cada arquivo acima diretamente em <RAIZ>/${a.pasta} no repositório definido na preparação (${storageRepoDesc(storage)}) e confirme os caminhos gravados. Somente se o seu ambiente não possuir permissão técnica de escrita, informe isso e entregue todos os blocos prontos com "### ARQUIVO: ..." para o Piloto colar no Plano B do aplicativo.\nTodo documento termina com as linhas:\naprendizado: (uma frase sobre o que a mesa aprendeu sobre Company Brain)\nfonte: (arquivos usados)\nNo fim da resposta, diga em 1 linha o que a próxima rodada vai poder usar destes arquivos.\n\n`
+        + pilotFeedbackInstr(
+          `Converter a decisão da mesa em ${expectedFiles.join(', ')} e inserir diretamente em <RAIZ>/${a.pasta}`,
+          'Se Status = SUCESSO e salvo no repositório, clique em "Atualizar leitura" no app e confirme os selos verdes; se a IA não tiver permissão de escrita, copie toda a resposta e use o Plano B no Passo 4 do app.',
+        ) },
     ],
     salvar: () => spec.salvar,
   };
@@ -349,11 +676,15 @@ const STAGES = [
       texto: 'Dado é um registro bruto ("200 kits"). Informação é o dado com contexto ("o Instituto Horizonte pediu 200 kits para o dia 10"). Conhecimento é saber o que fazer com isso ("a margem mínima é 30%"). Um Company Brain é o lugar único onde a empresa guarda conhecimento de um jeito que pessoas e IAs conseguem encontrar, entender e usar.',
       pergunta: 'Que conhecimento da sua área ainda vive só na cabeça das pessoas?',
     },
-    ceo: ['Abra o telão e mostre o Company Brain com as pastas vazias e o cockpit "sem dados".', 'Pergunte: "Se uma IA começasse amanhã na sua empresa, ela saberia como vocês trabalham?"', 'Peça a cada mesa o Mapa da área: é o primeiro dado que entra no Company Brain.'],
+    ceo: ['Abra o telão e mostre o Company Brain com as pastas vazias e o cockpit "sem dados".', 'Pergunte: "Se uma IA começasse amanhã na sua empresa, ela saberia como vocês trabalham?"', 'Peça a cada mesa para o Piloto da IA ativar o Skill do Mapa da área: as pessoas dialogam e respondem enquanto a IA converte e grava os dados no Company Brain.'],
     mesas: {
       _all: {
-        passos: ['Escolham os papéis: Líder, Piloto da IA, Guardião dos dados, Porta-voz e Auditor.', 'Escrevam, sem IA, o Mapa da área: 3 coisas que a área precisa saber para trabalhar e onde isso está hoje (documento, sistema ou cabeça de alguém).', 'Respondam à pergunta do time nesta tela e o Guardião cria o arquivo na pasta da mesa.'],
-        prompts: [{ label: 'Modelo do Mapa da área (escrito pela mesa)', texto: (a) => `# Mapa da área · ${a.nome}\nPapéis: Líder, Piloto da IA, Guardião, Porta-voz, Auditor (nomes ou apelidos)\n\n1. Precisamos saber: ... | Hoje está em: ...\n2. Precisamos saber: ... | Hoje está em: ...\n3. Precisamos saber: ... | Hoje está em: ...\n\naprendizado: (uma frase)` }],
+        passos: [
+          'Escolham os papéis da mesa: Líder, Piloto da IA, Guardião dos dados, Porta-voz e Auditor.',
+          'O Piloto da IA copia o Skill "Mapa da área (Second Brain)" abaixo e cola na IA: as pessoas dialogam e respondem turno a turno enquanto a IA conduz a coleta.',
+          'Ao final do diálogo, a própria IA estrutura e insere "00 - Mapa da área.md" no repositório de Second Brain (se o ambiente bloquear escrita, use o Plano B desta tela).',
+        ],
+        prompts: [{ label: 'Skill · Guia do Piloto para coletar e inserir Mapa da área (Second Brain)', texto: (a, storage) => mapaAreaSkillPrompt(a, storage) }],
         salvar: () => [{ nome: '00 - Mapa da área.md', match: '^00\\b.*mapa' }],
         decisao: { pergunta: 'Que conhecimento da área vive hoje só na cabeça de alguém?', opcoes: [] },
       },
@@ -369,9 +700,9 @@ const STAGES = [
     ceo: ['Leia a pergunta do cliente em voz alta.', 'Peça 2 respostas sem contexto e 2 com contexto. Compare no telão.'],
     mesas: {
       _all: {
-        passos: ['Abram uma conversa NOVA e vazia na IA e colem a Pergunta da Prova 1. Anotem a resposta.', 'Na conversa da mesa: conectem o Company Brain (ou anexem 00_Conhecimento/Manual_AfroConnect.md) e colem o Prompt de instalação. A IA deve responder BAOBA-26 e 30%.', 'Repitam a pergunta, respondam à pergunta do time nesta tela e salvem a comparação no Company Brain.'],
-        prompts: [{ label: 'Pergunta da Prova 1 (conversa vazia, depois a conversa da mesa)', texto: PROVA1 }, { label: 'Prompt de instalação', texto: (a) => installPrompt(a) },
-          { label: 'Registro da comparação', texto: (a) => 'Compare as duas respostas à pergunta do cliente (sem contexto e com o Manual). Em até 5 linhas: o que mudou, que regra do Manual apareceu e o que a primeira resposta inventou.' + docInstr(a, '00 - Prova 1.md') }],
+        passos: ['Abram uma conversa NOVA e vazia na IA e colem a Pergunta da Prova 1. Anotem a resposta.', 'Na conversa da mesa: conectem o Company Brain (ou anexem 00_Conhecimento/Manual_AfroConnect.md) e colem o Prompt de instalação. A IA deve responder BAOBA-26 e 30%.', 'Ativem o Skill de comparação abaixo: a mesa dialoga sobre o que mudou e a IA grava "00 - Prova 1.md" no repositório (ou entrega para o Plano B).'],
+        prompts: [{ label: 'Pergunta da Prova 1 (conversa vazia, depois a conversa da mesa)', texto: PROVA1 }, { label: 'Prompt de instalação', texto: (a, storage) => installPrompt(a, storage) },
+          { label: 'Skill · Comparar e inserir Prova 1 no Second Brain', texto: (a, storage) => `SKILL PROVA 1 · MESA ${a.nome.toUpperCase()} (GROUNDING NO SECOND BRAIN)\nAs pessoas da mesa vão dialogar sobre a diferença entre as duas respostas (sem contexto e com o Manual); VOCÊ (modelo de IA) é quem estrutura e insere o aprendizado no repositório de Second Brain (${storageRepoDesc(storage)}, pasta <RAIZ>/${a.pasta}).\n1. Se o Piloto da IA ainda não colou a resposta sem contexto, peça em 1 frase para ele compartilhar o que a mesa viu na Conversa A.\n2. Depois de receber, apresente o comparativo em até 5 linhas: o que mudou, qual regra do Manual apareceu e o que a primeira resposta inventou.\n3. Converta em dado estruturado (### ARQUIVO: 00 - Prova 1.md) e manipule a inserção direta no repositório.` + docInstr(a, '00 - Prova 1.md', storage) + '\n\n' + pilotFeedbackInstr(`Comparar IA sem contexto x com Manual e gravar "00 - Prova 1.md" em <RAIZ>/${a.pasta}`, 'Se Status = SUCESSO e gravado no repositório, confirme no app; se bloqueou escrita, cole a saída no Plano B desta tela; se faltou a resposta da Conversa A, envie-a agora.') }],
         salvar: () => [{ nome: '00 - Prova 1.md', match: '^00\\b.*prova' }],
         decisao: { pergunta: 'Com o Manual, o que a IA respondeu ao cliente?', opcoes: ['A) Aceitar o pedido', 'B) Recusar o pedido', 'C) Aceitar só com aprovação do CEO'] },
       },
@@ -387,9 +718,9 @@ const STAGES = [
     ceo: ['Mostre no telão as mesas fazendo check-in: o jogo só marca a mesa quando encontra o arquivo no Company Brain.'],
     mesas: {
       _all: {
-        passos: ['Peçam à IA para criar o arquivo de check-in na pasta da mesa (prompt abaixo).', 'Se a IA não tiver permissão de escrita, o Guardião cria o arquivo com o texto que a IA gerou.', 'Respondam à pergunta do time e aguardem o selo "encontrado" nesta tela.'],
-        prompts: [{ label: 'Check-in', texto: (a) => `Crie no Company Brain, na pasta ${a.pasta}, o arquivo "00 - Check-in Mesa ${a.n}.md" com o texto:\n\n# Check-in Mesa ${a.n} · ${a.nome}\nIA usada: (nome da IA)\nCódigo do Manual: (o código de verificação)\nO que a IA consegue fazer no Company Brain: (ler, escrever ou só ler o que colamos)\naprendizado: (uma frase sobre o que muda quando a IA lê a fonte da empresa)\n\nSe você não puder escrever na pasta, me entregue o texto pronto para eu salvar.` }],
-        salvar: (a) => [{ nome: `00 - Check-in Mesa ${a.n}.md`, match: '^00\\b.*check-?in' }],
+        passos: ['O Piloto da IA cola o Skill de Check-in na conversa da mesa: o grupo dialoga a frase de aprendizado e a própria IA tenta gravar o check-in no repositório.', 'Se a IA não tiver permissão técnica de escrita, cole a resposta no bloco de check-in ou no Plano B para o app gravar no repositório.', 'Registrem a decisão do time e aguardem o selo "encontrado" nesta tela.'],
+        prompts: [{ label: 'Skill · Check-in da mesa no Second Brain', texto: (a, storage) => `SKILL CHECK-IN · MESA ${a.n} (${a.nome})\nAs pessoas da mesa dialogam os papéis e o aprendizado; VOCÊ (modelo de IA) é quem manipula e insere o arquivo de check-in no repositório de Second Brain definido na preparação (${storageRepoDesc(storage)}, pasta <RAIZ>/${a.pasta}).\nSe faltar o nome da IA ou a frase de aprendizado da mesa, pergunte primeiro em 1 frase curta ao Piloto da IA e aguarde a resposta do grupo.\nDepois crie/atualize diretamente em <RAIZ>/${a.pasta}/00 - Check-in Mesa ${a.n}.md este conteúdo:\n\n### ARQUIVO: 00 - Check-in Mesa ${a.n}.md\n# Check-in Mesa ${a.n} · ${a.nome}\nIA usada: (nome da IA)\nCódigo do Manual: (o código de verificação)\nO que a IA consegue fazer no Company Brain: (ler e escrever direto no repositório / só ler / só ler o que colamos)\naprendizado: (uma frase sobre o que muda quando a IA lê e grava na fonte da empresa)\nfonte: 00_Conhecimento/Manual_AfroConnect.md\n\nSe o seu ambiente tiver escrita ativa, grave direto no repositório e confirme o caminho. Somente se bloquear escrita, entregue o texto pronto para o Piloto salvar pelo app.\n\n` + pilotFeedbackInstr(`Criar e gravar "00 - Check-in Mesa ${a.n}.md" em <RAIZ>/${a.pasta}`, 'Se Status = SUCESSO e gravado no repositório, clique em "Verificar check-in agora"; se bloqueou escrita, cole o texto no Passo 03 do app; se faltou dado da mesa, responda à pergunta da IA.') }],
+        salvar: (a) => [{ nome: `00 - Check-in Mesa ${a.n}.md`, match: '^00\\b.*check[\\s_-]?in' }],
         decisao: { pergunta: 'Como a IA da mesa acessa o Company Brain?', opcoes: ['A) Lê e escreve na pasta', 'B) Só lê a pasta', 'C) Só lê o que a mesa cola'] },
       },
     },
@@ -492,8 +823,8 @@ const STAGES = [
     mesas: {
       _all: {
         ler: [{ area: '_self', nome: 'arquivos R1 e R2 da própria mesa', match: '^r[12]\\b' }],
-        passos: ['Abram os arquivos que a sua mesa salvou nas Rodadas 1 e 2 (ou cliquem em "Copiar contexto").', 'Colem o prompt: a IA escreve o briefing para o CEO só com os arquivos da sua mesa.', 'O time responde à pergunta nesta tela e salva o briefing: o CEO decide lendo o Company Brain.'],
-        prompts: [{ label: 'Briefing para o CEO', texto: (a) => `Você é a IA da mesa ${a.nome}. Use só os arquivos que a nossa mesa salvou nas Rodadas 1 e 2:\n${ctxTag}\n\nEscreva um briefing de 3 linhas para o CEO: 1) o que decidimos e salvamos; 2) o maior risco que vemos, com o número e o arquivo; 3) a decisão que pedimos ao CEO.\n\nTERMINE COM ESTE BLOCO, PARA O TIME:\nPARA O TIME DECIDIR: Que decisão vamos pedir ao CEO agora?\nA) Aprovar os pedidos como estão\nB) Revisar um pedido (qual e por quê)\nC) Esperar mais dados` + docInstr(a, 'R2 - Briefing para o CEO.md') }],
+        passos: ['Abram os arquivos que a sua mesa salvou nas Rodadas 1 e 2 (ou cliquem em "Copiar contexto").', 'O Piloto da IA cola o Skill de Briefing abaixo: as pessoas dialogam sobre o que pedir ao CEO e a IA estrutura e grava o briefing no repositório.', 'Registrem a decisão do time nesta tela e confirmem "R2 - Briefing para o CEO.md" no Second Brain (ou usem o Plano B).'],
+        prompts: [{ label: 'Skill · Briefing executivo para o CEO (Second Brain)', texto: (a, storage) => `SKILL CHECKPOINT DO CEO · MESA ${a.nome.toUpperCase()}\nVocê atua como guia interativo (Skill) da Mesa ${a.n} (${a.nome}). As pessoas da mesa têm o papel de dialogar sobre o que levar ao CEO; ao responderem aqui, VOCÊ (modelo de IA) é quem manipula e insere o arquivo final no repositório de Second Brain (${storageRepoDesc(storage)}, pasta <RAIZ>/${a.pasta}). Use só os arquivos da nossa mesa das Rodadas 1 e 2:\n${ctxTag}\n\nPASSO 1 (Análise para diálogo): apresente em 3 linhas: 1) o que decidimos e salvamos; 2) o maior risco que vemos, com o número e o arquivo; 3) a recomendação para o CEO.\n\nTERMINE O PASSO 1 COM ESTE BLOCO PARA O PILOTO DA IA CONDUZIR O DIÁLOGO:\nPARA O TIME DECIDIR: Que decisão vamos pedir ao CEO agora?\nA) Aprovar os pedidos como estão\nB) Revisar um pedido (qual e por quê)\nC) Esperar mais dados\n\nPASSO 2 (Inserção no Second Brain): assim que o Piloto responder a escolha dialogada pela mesa, estruture e grave diretamente "### ARQUIVO: R2 - Briefing para o CEO.md" no repositório.` + docInstr(a, 'R2 - Briefing para o CEO.md', storage) + '\n\n' + pilotFeedbackInstr(`Resumir fatos R1/R2 para diálogo e gravar "R2 - Briefing para o CEO.md" em <RAIZ>/${a.pasta}`, 'No Passo 1 (Status = PARCIAL), envie a escolha da mesa; no Passo 2 (Status = SUCESSO), confirme o selo verde no app ou cole no Plano B caso haja bloqueio de escrita.') }],
         salvar: () => [{ nome: 'R2 - Briefing para o CEO.md', match: '^r2\\b.*briefing' }],
         decisao: { pergunta: 'Que decisão vocês pedem ao CEO agora?', opcoes: ['A) Aprovar os pedidos como estão', 'B) Revisar um pedido (digam qual e por quê)', 'C) Esperar mais dados'] },
       },
@@ -603,8 +934,11 @@ const STAGES = [
     ceo: ['Na sala de controle, clique na mesa que vai apresentar: o telão mostra os arquivos dela e um cronômetro de 2 minutos.', 'Enquanto uma mesa apresenta, as outras registram perguntas e aprendizados.'],
     mesas: {
       _all: {
-        passos: ['Colem o prompt do pitch: a IA monta 3 telas só com os arquivos da sua mesa.', 'Na sua vez (2 min): o que decidiram, o arquivo de outra mesa que usaram numa rodada seguinte e um número antes e depois.', 'Enquanto as outras apresentam, anotem 1 pergunta e 1 aprendizado de cada uma. Respondam à pergunta do time nesta tela.'],
-        prompts: [{ label: 'Pitch', texto: (a) => pitchPrompt(a) }, { label: 'Notas dos pitches', texto: (a) => `# Notas dos pitches · Mesa ${a.n} ${a.nome}\n- Mesa ...: pergunta: ... | aprendizado: ...\n- Mesa ...: pergunta: ... | aprendizado: ...\n- Mesa ...: pergunta: ... | aprendizado: ...` + docInstr(a, `Demo Day - Notas da Mesa ${a.n}.md`) }],
+        passos: ['O Piloto da IA ativa o Skill de Pitch abaixo: a mesa dialoga sobre as melhores evidências enquanto a IA monta e grava o roteiro de 2 minutos no repositório.', 'Na sua vez (2 min): mostrem o que decidiram, o arquivo de outra mesa usado numa rodada seguinte e um número antes e depois.', 'Enquanto as outras mesas apresentam, dialoguem sobre perguntas/aprendizados e enviem na IA para ela registrar "Demo Day - Notas da Mesa" no Second Brain (ou usem o Plano B).'],
+        prompts: [
+          { label: 'Skill · Roteirista do Pitch de 2 min (Second Brain)', texto: (a, storage) => pitchPrompt(a, storage) },
+          { label: 'Skill · Coletor de Notas dos pitches', texto: (a, storage) => `SKILL NOTAS DOS PITCHES · MESA ${a.n} (${a.nome})\nAtue como guia do Piloto da IA durante as apresentações das outras mesas. As pessoas da mesa dialogam e compartilham as observações com você; VOCÊ (modelo de IA) é quem estrutura e insere os dados no repositório de Second Brain (${storageRepoDesc(storage)}, pasta <RAIZ>/${a.pasta}).\nPara cada mesa que apresentar, receba as anotações rápidas do Piloto (mesa, pergunta feita pelo time e aprendizado) e ao final grave diretamente o arquivo estruturado:\n\n### ARQUIVO: Demo Day - Notas da Mesa ${a.n}.md\n# Notas dos pitches · Mesa ${a.n} ${a.nome}\n- Mesa ...: pergunta: ... | aprendizado: ...\n- Mesa ...: pergunta: ... | aprendizado: ...\n- Mesa ...: pergunta: ... | aprendizado: ...` + docInstr(a, `Demo Day - Notas da Mesa ${a.n}.md`, storage) + '\n\n' + pilotFeedbackInstr(`Consolidar notas dos pitches das outras mesas e gravar "Demo Day - Notas da Mesa ${a.n}.md" em <RAIZ>/${a.pasta}`, 'Enquanto houver pitches restantes (Status = PARCIAL), envie a próxima anotação; ao concluir (Status = SUCESSO), confirme o arquivo no app ou use o Plano B se bloqueou escrita.') },
+        ],
         salvar: (a) => [{ nome: `Pitch Mesa ${a.n}.md`, match: '^pitch\\b' }, { nome: `Demo Day - Notas da Mesa ${a.n}.md`, match: '^demo day\\b.*notas' }],
         decisao: { pergunta: 'Qual arquivo de outra mesa mais ajudou vocês numa rodada seguinte?', opcoes: [] },
       },
@@ -620,16 +954,34 @@ const STAGES = [
     ceo: ['Mostre o antes e depois, as decisões das mesas e os aprendizados por etapa.', 'Faça 1 ou 2 perguntas em "Pergunte ao Company Brain": mostre os trechos recuperados e o prompt aumentado.', 'Leia os próximos passos propostos pelas mesas, escolha 3 e anuncie com responsável e prazo. Feche com o desafio de 7 dias.'],
     mesas: {
       _all: {
-        passos: ['Façam uma pergunta da sua área em "Pergunte ao Company Brain" (nesta tela).', 'Proponham 1 próximo passo para a área, com responsável e prazo, citando a fonte que o justifica.', 'Respondam à pergunta do time e salvem a proposta: o CEO escolhe 3 para anunciar.'],
-        prompts: [{ label: 'Próximo passo da área', texto: (a) => `Com base no cockpit e no Company Brain:\n${ctxTag}\n\nProponha 1 próximo passo para a área ${a.nome}: o que fazer, responsável, prazo e o arquivo que justifica. Inclua a pergunta que fizemos ao Company Brain e o que ele respondeu.` + docInstr(a, 'Final - Próximo passo da área.md') }],
+        passos: ['Façam uma pergunta da sua área em "Pergunte ao Company Brain" (nesta tela).', 'O Piloto da IA ativa o Skill de Próximo passo: o grupo dialoga sobre responsável, prazo e evidência do RAG enquanto a IA estrutura e grava o arquivo no Second Brain.', 'Registrem a decisão do time e confirmem "Final - Próximo passo da área.md" no repositório (ou via Plano B).'],
+        prompts: [{ label: 'Skill · Próximo passo da área para o Second Brain', texto: (a, storage) => `SKILL FINAL · PRÓXIMO PASSO DA ÁREA (${a.nome})\nAtue como guia interativo da Mesa ${a.n} (${a.nome}). As pessoas da mesa dialogam sobre a ação prática; ao receber as falas do Piloto da IA, VOCÊ (modelo de IA) é quem manipula e insere o arquivo final no repositório de Second Brain (${storageRepoDesc(storage)}, pasta <RAIZ>/${a.pasta}).\nCom base no cockpit e no Company Brain:\n${ctxTag}\n\n1. Peça primeiro ao Piloto: qual pergunta a mesa fez ao Company Brain (RAG), o que ele respondeu e qual ação prática o grupo dialogou (com responsável e prazo).\n2. Assim que receber as respostas da mesa, converta tudo no documento final estruturado (### ARQUIVO: Final - Próximo passo da área.md) citando o arquivo fonte e grave diretamente no repositório.` + docInstr(a, 'Final - Próximo passo da área.md', storage) + '\n\n' + pilotFeedbackInstr(`Coletar o próximo passo da área ${a.nome} com evidência do RAG e gravar "Final - Próximo passo da área.md" em <RAIZ>/${a.pasta}`, 'Na coleta (Status = PARCIAL), envie a ação, responsável e prazo definidos pela mesa; ao concluir (Status = SUCESSO), confirme o salvamento no app ou cole no Plano B se bloqueou escrita.') }],
         salvar: () => [{ nome: 'Final - Próximo passo da área.md', match: '^final\\b.*pr.ximo passo' }],
         decisao: { pergunta: 'Qual próximo passo vocês propõem para a área?', opcoes: [] },
       },
     },
   },
 ];
-function pitchPrompt(a) {
-  return `Com base nos arquivos da mesa ${a.nome} no Company Brain:\n${ctxTag}\n\nMonte um pitch de 2 minutos em 3 telas: 1) o que decidimos e o arquivo que criamos; 2) o arquivo de outra mesa que usamos numa rodada seguinte e o que ele mudou (cite o arquivo); 3) um número antes e depois e o nosso aprendizado sobre Company Brain. Salve como "Pitch Mesa ${a.n}.md".\naprendizado: (uma frase)`;
+function pitchPrompt(a, storage) {
+  return [
+    `SKILL DEMO DAY · ROTEIRISTA DE PITCH (MESA ${a.n} · ${a.nome})`,
+    `Atue como guia interativo da Mesa ${a.n} (${a.nome}). As pessoas dialogam sobre as evidências da jornada; ao receber as respostas pelo Piloto da IA, VOCÊ (modelo de IA) é quem estrutura e grava o roteiro no repositório de Second Brain (${storageRepoDesc(storage)}, pasta <RAIZ>/${a.pasta}). Use só os arquivos da mesa no Company Brain:`,
+    ctxTag,
+    '',
+    '1. Primeiro pergunte ao Piloto em 2 linhas qual foi o momento mais marcante da mesa e qual arquivo de outra área mais ajudou vocês.',
+    `2. Assim que o Piloto responder o diálogo do grupo, converta tudo no roteiro de 2 minutos em 3 telas e grave diretamente em <RAIZ>/${a.pasta}/Pitch Mesa ${a.n}.md (### ARQUIVO: Pitch Mesa ${a.n}.md):`,
+    '   - Tela 1: o que decidimos e o arquivo que criamos;',
+    '   - Tela 2: o arquivo de outra mesa que usamos numa rodada seguinte e o que ele mudou (cite o arquivo);',
+    '   - Tela 3: um número antes e depois e o nosso aprendizado sobre Company Brain.',
+    'Se o seu ambiente bloquear escrita direta, entregue o bloco completo pronto para o Piloto colar no Plano B do aplicativo.',
+    'aprendizado: (uma frase)',
+    'fonte: (arquivos usados)',
+    '',
+    pilotFeedbackInstr(
+      `Coletar destaques com a mesa e gravar "Pitch Mesa ${a.n}.md" em <RAIZ>/${a.pasta}`,
+      'Após a pergunta inicial (Status = PARCIAL), responda com as evidências escolhidas pela mesa; com o roteiro pronto (Status = SUCESSO), confirme o arquivo no app ou cole no Plano B se houve bloqueio de escrita.',
+    ),
+  ].join('\n');
 }
 
 // ---------------- RODADAS EXTRAS (sob demanda do mediador) ----------------
@@ -702,9 +1054,10 @@ const EXTRA_MODELOS = [
 ];
 const EXTRA_CONCEITO = { nome: 'Company Brain vivo', texto: 'Um Company Brain não é um arquivo morto: novas perguntas e ações chegam a qualquer momento, e a mesma fonte responde a todas.', pergunta: 'O que a mesa precisou buscar no Company Brain para responder?' };
 
-function extraStageMesa(extra, areaKey) {
+function extraStageMesa(extra, areaKey, storage) {
   const a = AREAS[areaKey];
   const n = extra.n;
+  const repo = storageRepoDesc(storage);
   const alvo = !extra.alvos || !extra.alvos.length || extra.alvos.includes(areaKey);
   const tarefa = alvo
     ? (extra.areas && extra.areas[areaKey]) || extra.todas || 'Responda à situação usando só o Company Brain e citando a fonte.'
@@ -714,14 +1067,20 @@ function extraStageMesa(extra, areaKey) {
     : { pergunta: 'Qual é o maior risco desta situação para a área de vocês?', opcoes: [] };
   const nome = alvo ? `EX${n} - ${extra.titulo} - ${a.nome}.md` : `EX${n} - Impacto - ${a.nome}.md`;
   const salvar = [{ nome, match: `^ex${n}\\b(?!.*registro)` }];
-  let p2 = `DECISÃO DO TIME: ${DEC_TAG}\n\nCom essa decisão, escreva a resposta da mesa em até 10 linhas, com as contas e a fonte.` + docInstr(a, nome);
+  const regName = `EX${n} - Registro ${a.nome}.md`;
+  let p2 = `SKILL RODADA EXTRA ${n} · MESA ${a.nome.toUpperCase()} (PARTE 2: INSERÇÃO NO SECOND BRAIN PELA IA)\nDECISÃO REGISTRADA PELO DIÁLOGO DA MESA: ${DEC_TAG}\n\nAgora VOCÊ (modelo de IA) é quem manipula e insere a decisão do grupo no repositório de Second Brain definido na preparação (${repo}, pasta <RAIZ>/${a.pasta}). Use "### ARQUIVO: ${nome}" no topo, em até 10 linhas, com as contas e a fonte.` + docInstr(a, nome, storage);
   if (alvo && extra.registro) {
-    p2 += registroInstr(a, `EX${n}`, `EX${n} - Registro ${a.nome}.md`, null);
-    salvar.push({ nome: `EX${n} - Registro ${a.nome}.md`, match: `^ex${n}\\b.*registro`, registro: true });
+    p2 += `\n\nUse "### ARQUIVO: ${regName}" para o bloco abaixo:` + registroInstr(a, `EX${n}`, regName, null, storage);
+    salvar.push({ nome: regName, match: `^ex${n}\\b.*registro`, registro: true });
   }
+  p2 += '\n\n' + pilotFeedbackInstr(
+    `Converter a decisão da Rodada Extra ${n} e inserir ${salvar.map(x => x.nome).join(', ')} em <RAIZ>/${a.pasta}`,
+    'Se Status = SUCESSO e gravado no repositório, confirme no app; se houve bloqueio de escrita, copie toda a resposta e cole no Plano B desta tela.',
+  );
   const p1 = [
-    `RODADA EXTRA ${n} · MESA ${a.nome.toUpperCase()} · ${extra.titulo.toUpperCase()}`,
-    `Você é a IA da mesa ${a.nome} da AfroConnect. Nesta rodada extra a mesa trabalha sozinha, com a situação abaixo e o que já está no Company Brain. Não espere nem peça dados às outras mesas.`,
+    `SKILL RODADA EXTRA ${n} · MESA ${a.nome.toUpperCase()} · ${extra.titulo.toUpperCase()} (PARTE 1: DIÁLOGO E ANÁLISE)`,
+    `Você atua como guia interativo (Skill) da Mesa ${a.n} (${a.nome}) da AfroConnect. As pessoas da mesa têm o papel de dialogar e decidir sobre a situação; VOCÊ (modelo de IA) analisa agora e, na Parte 2, manipula a inserção dos dados diretamente no repositório de Second Brain (${repo}, pasta <RAIZ>/${a.pasta}). Nesta rodada extra a mesa trabalha sozinha com o que já está no Company Brain.`,
+    'NÃO decida pela mesa e NÃO grave os arquivos finais ainda: analise os fatos, conduza o diálogo abaixo e aguarde o Piloto da IA registrar a escolha do grupo.',
     '',
     extra.geral ? `SITUAÇÃO: ${extra.geral}` : 'SITUAÇÃO: (leia a situação lançada pelo mediador)',
     `TAREFA DA MESA: ${tarefa}`,
@@ -729,14 +1088,29 @@ function extraStageMesa(extra, areaKey) {
     'FONTES DO COMPANY BRAIN:',
     ctxTag,
     '',
-    'Analise e mostre as contas, citando a fonte. TERMINE COM ESTE BLOCO, PARA O TIME DA MESA:',
+    'Analise e mostre as contas, citando a fonte. TERMINE COM ESTE BLOCO PARA O PILOTO CONDUZIR O DIÁLOGO NA MESA:',
     `PARA O TIME DECIDIR: ${decisao.pergunta}`,
     ...(decisao.opcoes.length ? decisao.opcoes.map(o => `${o} → efeito: (mostre o que muda)`) : ['(proponha 2 ou 3 respostas possíveis)']),
     'RECOMENDAÇÃO DA IA: (1 frase, citando a fonte)',
+    'PRÓXIMO PASSO DO PILOTO: dialogue com a mesa, registre a decisão no aplicativo e envie a Parte 2 para eu gravar no Second Brain.',
+    '',
+    pilotFeedbackInstr(
+      `Analisar a situação da Rodada Extra ${n} com base no Company Brain para embasar a decisão humana da mesa`,
+      'Se Status = SUCESSO, conduza o diálogo da mesa, registre a decisão no app e envie a Parte 2; se faltou contexto, clique em "Copiar contexto" no app e reenvie aqui.',
+    ),
   ].join('\n');
   return {
-    passos: [extra.geral ? `Situação: ${extra.geral}` : 'Leiam a situação lançada pelo mediador.', `Tarefa da mesa: ${tarefa}`, 'Prompt 1: a IA analisa e termina com a pergunta para o time.', `O time decide: ${decisao.pergunta} Registrem a resposta nesta tela.`, 'Prompt 2: a IA escreve a resposta e salva no Company Brain.'],
-    prompts: [{ label: 'Prompt 1 · Analisar', texto: p1 }, { label: 'Prompt 2 · Decidir e salvar', decisao: true, texto: p2 }],
+    passos: [
+      extra.geral ? `Situação: ${extra.geral}` : 'Leiam a situação lançada pelo mediador.',
+      `Tarefa da mesa: ${tarefa}`,
+      'Skill Parte 1 (Diálogo com a IA): o Piloto da IA cola o Skill abaixo para a IA analisar e abrir o debate do grupo.',
+      `Decisão humana da mesa: dialoguem sobre "${decisao.pergunta}" e registrem a escolha nesta tela.`,
+      'Skill Parte 2 (IA grava no Second Brain): envie a Parte 2 na IA para que ela insira os arquivos no repositório (ou use o Plano B desta tela).',
+    ],
+    prompts: [
+      { label: 'Skill · Parte 1: Analisar e guiar diálogo', texto: p1 },
+      { label: 'Skill · Parte 2: IA insere decisão no Second Brain', decisao: true, texto: p2 },
+    ],
     salvar, decisao, ler: [], carta: null, alvo,
   };
 }
@@ -759,14 +1133,21 @@ const PERGUNTAS_CEO = [
   'Que decisões das mesas mudaram os números?',
 ];
 
-function stageMesa(stage, areaKey) {
-  if (stage && stage.extra) return extraStageMesa(stage.extra, areaKey);
+function stageMesa(stage, areaKey, storage) {
+  if (stage && stage.extra) return extraStageMesa(stage.extra, areaKey, storage);
   const a = AREAS[areaKey];
   const m = (stage.mesas && (stage.mesas[areaKey] || stage.mesas._all)) || { passos: [] };
-  const prompts = (m.prompts || []).map(p => ({ label: p.label, decisao: !!p.decisao, texto: typeof p.texto === 'function' ? p.texto(a) : p.texto }));
+  const prompts = (m.prompts || []).map(p => ({ label: p.label, decisao: !!p.decisao, texto: typeof p.texto === 'function' ? p.texto(a, storage) : p.texto }));
   const salvar = typeof m.salvar === 'function' ? m.salvar(a) : (m.salvar || []);
   const ler = (m.ler || []).map(l => (l.area === '_self' ? { ...l, area: areaKey } : l));
   return { passos: m.passos || [], prompts, salvar, decisao: m.decisao || null, ler, carta: m.carta || null };
 }
 
-module.exports = { CODE, PARAMS, AREAS, CEO_AREA, AREA_KEYS, VALORES, COL_DESC, PROVA1, CARTAS, STAGES, EXTRA_MODELOS, EXTRA_CONCEITO, DESAFIO7, PERGUNTAS_CEO, REGRA_RODADA, DEC_TAG, installPrompt, stageMesa, extraStageMesa };
+module.exports = {
+  CODE, PARAMS, AREAS, CEO_AREA, AREA_KEYS, VALORES, COL_DESC, PROVA1, CARTAS, STAGES,
+  EXTRA_MODELOS, EXTRA_CONCEITO, DESAFIO7, PERGUNTAS_CEO, REGRA_RODADA, DEC_TAG,
+  MESA_ROLES, AI_SETUP_GUIDES, PROVA1_AREA_CHALLENGE,
+  storageRepoDesc, aiRepoRoleBlock, pilotFeedbackInstr,
+  installPrompt, mapaAreaSkillPrompt, prova1ActionPrompt, prova1QuickPrompts, checkinPrompt, checkinManualSaveTip,
+  stageMesa, extraStageMesa,
+};

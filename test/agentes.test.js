@@ -28,7 +28,8 @@ async function sala(name, body) {
   assert.ok((await emit(owner, 'admin:seed')).ok);
   return { room, owner, r: store.rooms.get(room.id), root: path.join(BRAINS, name), state: () => st };
 }
-const agentesProntos = (r, ks) => () => { const st = r.game.order[r.game.stageIndex]; return ks.every(k => r.agentDone && r.agentDone[st] && r.agentDone[st][k]); };
+const sid_ = r => { const st = require('../server/game').stage(r); return st ? st.id : null; };
+const agentesProntos = (r, ks) => () => { const st = sid_(r); return ks.every(k => r.agentDone && r.agentDone[st] && r.agentDone[st][k]); };
 
 test('partida só com agentes: todas as etapas, telão e Grafo, com os números do jogo', async () => {
   const { room, owner, r, root, state } = await sala('so-agentes', { areas: [] });
@@ -38,7 +39,7 @@ test('partida só com agentes: todas as etapas, telão e Grafo, com os números 
   assert.ok((await emit(owner, 'admin:start')).ok);
   const visitados = [];
   while (r.game.status !== 'ended') {
-    const sid = r.game.order[r.game.stageIndex]; visitados.push(sid);
+    const sid = sid_(r); visitados.push(sid);
     await until(agentesProntos(r, C.AREA_KEYS), 8000, `agentes em ${sid}`);
     await game().scan(r, true); await wait(200);
     for (const k of C.AREA_KEYS) assert.ok(state().checks[k].every(c => c.ok), `${sid}/${k}: o agente entregou tudo`);
@@ -57,6 +58,7 @@ test('partida só com agentes: todas as etapas, telão e Grafo, com os números 
       assert.equal(o1.margem.toFixed(4), '0.3000', 'o agente Comercial revisou o contrato lendo o registro de Operações');
       assert.ok((await emit(owner, 'admin:decisions', { rows: [{ pedido: 'PED-001', decisao: 'Aprovado', margem: '30' }] })).ok);
     }
+    assert.deepEqual(r.derived.parseErrors, [], `${sid}: os registros dos agentes são lidos sem erro`);
     assert.ok((await emit(owner, 'admin:next')).ok);
     await wait(60);
   }
@@ -103,6 +105,8 @@ test('partida mista: os agentes trabalham com o que a mesa humana salvou e com f
 
 test('fonte ausente: o agente segue com a regra do Manual e registra a lacuna', async () => {
   const { owner, r, root } = await sala('ausente', { areas: ['com'] });
+  // O Comercial tem gente e aparelho conectado, mas não salva nada: a fonte do Comercial fica ausente.
+  const com = client(url); assert.equal((await emit(com, 'hello', { code: r.mesas.com.code })).area, 'com');
   assert.ok((await emit(owner, 'admin:start')).ok);
   for (let i = 0; i < 4; i++) { await until(agentesProntos(r, ['ops', 'fin', 'cs'])); await emit(owner, 'admin:next'); }
   await until(agentesProntos(r, ['ops', 'fin', 'cs']));
@@ -110,12 +114,16 @@ test('fonte ausente: o agente segue com a regra do Manual e registra a lacuna', 
   assert.match(atividade, /Fonte ausente: R1 - Registro Comercial\.md; segue com a regra do Manual/);
   assert.match(fs.readFileSync(path.join(root, '02_Operacoes', 'R2 - Plano de produção.md'), 'utf8'), /Fonte ausente: R1 - Registro Comercial/);
   assert.ok(fs.existsSync(path.join(root, '02_Operacoes', 'R2 - Registro Operações.md')), 'o registro existe, mesmo vazio');
+  com.close();
   owner.close();
 });
 
 test('o mediador troca pessoas e agente no meio da etapa; a pausa segura os agentes', async () => {
   const { owner, r, root } = await sala('troca', { areas: ['com', 'ops', 'fin', 'cs'] });
   assert.ok(C.AREA_KEYS.every(k => !r.mesas[k].agente));
+  // Mesas com pessoas e aparelho conectado: nem o agente nem os dados sintéticos automáticos escrevem por elas.
+  const aparelhos = [];
+  for (const k of C.AREA_KEYS) { const c = client(url); aparelhos.push(c); assert.equal((await emit(c, 'hello', { code: r.mesas[k].code })).area, k); }
   assert.ok((await emit(owner, 'admin:start')).ok);
   await wait(150);
   assert.ok(!fs.existsSync(path.join(root, '04_PosVendas', '00 - Mapa da área.md')), 'sem agente, ninguém escreve pela mesa');
@@ -136,6 +144,7 @@ test('o mediador troca pessoas e agente no meio da etapa; a pausa segura os agen
   await wait(300);
   assert.ok(!fs.existsSync(path.join(root, '04_PosVendas', '00 - Check-in Mesa 4.md')), 'a mesa voltou para as pessoas');
   assert.equal(r.agentes.cs.estado, 'parado');
+  aparelhos.forEach(c => c.close());
   owner.close();
 });
 
@@ -165,7 +174,9 @@ test('com IA configurada, o agente pede o texto dos documentos à IA; os registr
     assert.match(reg, /gerador sintético/, 'o registro de pedidos não vem da IA');
     assert.match(reg, /PED-001;Instituto Horizonte \(educação\);200;150;10;10;Proposta/);
     assert.ok(pedidos.length >= 8 && pedidos.every(p => p.model === 'mock'));
-    assert.match(pedidos[0].messages[0].content, /CONTEXTO DO COMPANY BRAIN/);
+    const doAgente = pedidos.filter(p => p.messages.some(m => /CONTEXTO DO COMPANY BRAIN/.test(m.content)));
+    assert.ok(doAgente.length >= 8, 'os pedidos do agente levam o contexto do Company Brain');
+    assert.match(doAgente[0].messages[0].content, /agente de IA que opera uma mesa/);
     assert.ok(Object.values(r.agentFiles).some(f => f.ia));
     owner.close();
   } finally {

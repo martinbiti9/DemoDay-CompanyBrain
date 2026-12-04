@@ -60,9 +60,10 @@ Ao criar a sala, marque as mesas que terão pessoas. Com a opção **Completar a
 
 - **Mesma regra das pessoas:** em cada etapa o agente lê a própria carta e as fontes que existiam no Company Brain no início dela, analisa, responde à pergunta do time e salva os artefatos na pasta da mesa. Nada do que outra mesa faz na mesma rodada entra no trabalho dele.
 - **Dados sintéticos coerentes:** os registros de pedidos são calculados a partir das fontes (as propostas que a mesa humana salvou, o custo registrado por Operações, as decisões do CEO), para que o processo siga e o cockpit feche certo. Fonte ausente não trava: o agente segue com a regra do Manual e registra a lacuna.
-- **Com IA configurada** (`LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`), o agente pede à IA o texto dos documentos, com os prompts da mesa e o contexto do Company Brain. Sem IA, usa um gerador sintético. Os registros de pedidos nunca vêm da IA.
+- **Com IA configurada** (`GEMINI_API_KEY`, ou `LLM_PROVIDER`, `LLM_API_KEY` e `LLM_MODEL`), o agente pede à IA o texto dos documentos, com os prompts da mesa e o contexto do Company Brain. Sem IA, usa um gerador sintético. Os registros de pedidos nunca vêm da IA.
 - **Onde ver:** no telão, cada mesa com agente mostra o selo "Agente IA", o que está fazendo (lendo, analisando, decidindo, salvando) e as últimas ações; na sala de controle, a mesma atividade e a decisão do agente; no **Grafo**, os arquivos dos agentes aparecem com borda tracejada e o prefixo IA, com filtro por autor. O botão **Mostrar o Grafo no telão** leva o Grafo para o projetor.
 - **Troca a qualquer momento:** na Preparação, cada mesa tem os botões **Pessoas** e **Agente IA**. Ligar o agente no meio da etapa faz ele assumir a etapa atual; devolver às pessoas interrompe o agente. Com o jogo pausado, os agentes esperam.
+- **Dados sintéticos automáticos:** mesa marcada sem aparelho conectado, ou desmarcada com a opção de agentes desligada, recebe os arquivos sintéticos da AfroConnect na hora, sem passos no telão. No fim de cada etapa, o jogo também completa o que um agente não chegou a entregar. Esses arquivos aparecem no Grafo com a mesma marca de IA.
 - `AGENT_STEP_MS` controla o ritmo de cada passo do agente (padrão: 7000 ms).
 
 ![Agentes no telão](docs/agentes-telao.jpg)

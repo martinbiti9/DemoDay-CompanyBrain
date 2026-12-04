@@ -28,11 +28,15 @@ const autor = (k, via) => `autor: agente IA da Mesa ${A(k).n} ${A(k).nome} (${vi
 function docTxt(k, titulo, corpo, ap, fonte, via) {
   return [`# ${titulo}`, autor(k, via), '', ...corpo, '', `aprendizado: ${ap}`, `fonte: ${fonte}`, ''].join('\n');
 }
+// Célula sem dado fica vazia (nunca "undefined"), para o registro continuar legível pelo leitor do jogo.
+const celula = c => (c === 'undefined' || c === 'null' || c === 'NaN' ? '' : c);
 function regTxt(k, titulo, rows, ap, fonte) {
-  return docTxt(k, titulo, ['```registro', A(k).colunas.join(';'), ...rows, '```'], ap, fonte);
+  const limpas = rows.map(r => String(r).split(';').map(celula).join(';'));
+  return docTxt(k, titulo, ['```registro', A(k).colunas.join(';'), ...limpas, '```'], ap, fonte);
 }
 function pedidosBase(room) {
-  const b = room.game.baseOrders && room.game.baseOrders.length ? room.game.baseOrders : [];
+  const ini = room.game.stageStart;
+  const b = ini && Array.isArray(ini.orders) ? ini.orders : [];
   return [...b].filter(o => o && o.pedido).sort(ordemNum);
 }
 function planoOps(o, custoAncora) {
@@ -249,7 +253,7 @@ function planejar(room, st, k, ins) {
       out.decisao.porque = 'atende o cliente sem prometer o que Operações não confirmou';
       add(nomeDe(/atendimento/i), docTxt(k, 'Atendimento PED-004 · embalagem sem plástico', ['Resposta: "Podemos oferecer embalagem sem plástico como opcional. Operações confirma custo e prazo na próxima etapa."', 'Solicitação registrada para Operações: embalagem sem plástico no PED-004'], 'pedido especial registrado chega a Operações pela fonte', fonte));
       add(nomeDe(/aviso/i), docTxt(k, 'Avisos de expedição · Rodada 3', ap.map(o => `${o.pedido}: "Seu pedido tem entrega prevista para o dia ${o.previsao} (registro de Operações)."`).concat(ap.length ? [] : ['Nenhum pedido aprovado pelo CEO no início da rodada.']), 'o aviso usa a previsão salva por Operações na rodada anterior', fonte));
-      add(regNome, regTxt(k, 'Registro Pós-Vendas · Rodada 3', ap.map(o => `${o.pedido};${o.pedido === 'PED-004' ? 'Aviso de expedição enviado; pedido de embalagem sem plástico registrado' : 'Aviso de expedição enviado'};;;;Não`), 'cada aviso enviado fica registrado com a chave', fonte));
+      add(regNome, regTxt(k, 'Registro Pós-Vendas · Rodada 3', ap.map(o => `${o.pedido};${o.pedido === 'PED-004' ? 'Aviso de expedição enviado, pedido de embalagem sem plástico registrado' : 'Aviso de expedição enviado'};;;;Não`), 'cada aviso enviado fica registrado com a chave', fonte));
       return out;
     }
   }
@@ -306,12 +310,18 @@ function planejar(room, st, k, ins) {
 }
 
 // Texto do documento pela IA configurada (opcional). O registro de pedidos nunca vem da IA: é calculado.
+const SISTEMA_AGENTE = [
+  'Você é um agente de IA que opera uma mesa do business game The AI First Company (empresa fictícia AfroConnect) quando a mesa não tem pessoas.',
+  'Escreva em português do Brasil, em markdown limpo, só o conteúdo do arquivo pedido.',
+  'Use dados sintéticos coerentes com o Manual e com o contexto do Company Brain enviado; não contradiga números que já estão nas fontes.',
+  'Não use travessão longo.',
+].join('\n');
 async function textoPorIA(room, k, st, ins, decisaoTxt, arq) {
   if (!llm.enabled() || /registro/i.test(arq.nome)) return null;
   const prompts = ins.prompts.map(p => p.texto.split(C.DEC_TAG).join(decisaoTxt)).join('\n\n');
   const pedido = `${prompts}\n\nCONTEXTO DO COMPANY BRAIN:\n${game.contextFor(room, k).slice(0, 9000)}\n\nVocê é o agente de IA que opera a mesa ${A(k).nome}, sem pessoas. Escreva somente o conteúdo do arquivo "${arq.nome}" em markdown, em português, até 20 linhas, com dados sintéticos coerentes com as fontes. Sem travessão longo. Termine com as linhas "aprendizado:" e "fonte:".`;
   try {
-    const t = await llm.ask(pedido);
+    const t = await llm.ask(pedido, { systemInstruction: SISTEMA_AGENTE, maxTokens: 900 });
     if (!t || t.length < 40) return null;
     return [`# ${arq.nome.replace(/\.md$/, '')}`, autor(k, `IA ${llm.info()}`), '', t.replace(/—/g, ',')].join('\n') + '\n';
   } catch (e) { return null; }
@@ -343,7 +353,7 @@ async function trabalhar(room, k, token, stageId, atraso) {
   const base = stepMs();
   if (!(await esperar(room, k, token, stageId, atraso))) return;
   // 1. Ler
-  const fontes = game.fontesStatus(room, ins);
+  const fontes = game.fontesStatus(room, st, k);
   const carta = ins.carta ? C.CARTAS[ins.carta] : null;
   const faltam = fontes.filter(f => !f.ok);
   registrar(room, k, 'Lendo', [carta ? `leu a carta "${carta.titulo}"` : st.extra ? `leu a situação "${st.extra.titulo}"` : 'leu as orientações da etapa',
@@ -367,8 +377,17 @@ async function trabalhar(room, k, token, stageId, atraso) {
   const decTxt = [plano.decisao.opcao, plano.decisao.texto].filter(Boolean).join(' · ') + (plano.decisao.porque ? `. Por quê: ${plano.decisao.porque}` : '');
   const salvos = [];
   room.agentFiles = room.agentFiles || {};
+  const jaExiste = nome => {
+    const regra = (ins.salvar || []).find(sv => new RegExp(sv.match, 'i').test(nome));
+    if (!regra) return null;
+    const re = new RegExp(regra.match, 'i');
+    return (room.brain.files || []).find(f => f.area === k && !['kit', 'carta', 'decisao'].includes(f.kind) && re.test(f.name) && !room.agentFiles[f.path]) || null;
+  };
+  const mantidos = [];
   for (const arq of plano.arquivos) {
     if (!ativo(room, k, token, stageId)) return;
+    const existente = jaExiste(arq.nome);
+    if (existente) { mantidos.push(existente.name); continue; }
     const viaIA = await textoPorIA(room, k, st, ins, decTxt, arq);
     const caminho = `${A(k).pasta}/${arq.nome}`;
     try {
@@ -377,8 +396,8 @@ async function trabalhar(room, k, token, stageId, atraso) {
       salvos.push(arq.nome);
     } catch (e) { registrar(room, k, 'Erro', `não conseguiu salvar ${arq.nome}: ${e.message}`); }
   }
-  await game.scan(room, true);
-  registrar(room, k, 'Salvando', `salvou no Company Brain: ${salvos.join(', ') || 'nenhum arquivo'}.`);
+  await game.scan(room, true, { skipAi: true });
+  registrar(room, k, 'Salvando', `salvou no Company Brain: ${salvos.join(', ') || 'nenhum arquivo'}${mantidos.length ? `; manteve o que já estava salvo: ${mantidos.join(', ')}` : ''}.`);
   const ag = estado(room, k);
   if (ag && ag.token === token) {
     ag.estado = 'concluido';

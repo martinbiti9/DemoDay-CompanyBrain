@@ -28,18 +28,26 @@ function save() {
   clearTimeout(timer);
   timer = setTimeout(() => {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    const arr = [...rooms.values()].map(r => { const { _texts, _index, _oauth, ...rest } = r; return rest; });
+    const arr = [...rooms.values()].map(r => {
+      const { _texts, _index, _oauth, ...rest } = r;
+      if (rest._secrets && rest._secrets.gdrive && rest._secrets.gdrive.clientManaged) {
+        const { gdrive, ...otherSecrets } = rest._secrets;
+        return { ...rest, _secrets: otherSecrets };
+      }
+      return rest;
+    });
     fs.writeFileSync(FILE, JSON.stringify(arr), { encoding: 'utf8', mode: 0o600 });
   }, 400);
 }
 
-function createRoom({ name, areas, agentes }) {
+function createRoom({ name, areas, agentes, planB }) {
   const id = crypto.randomBytes(5).toString('hex');
   // Mesas sem pessoas viram agentes de IA (a não ser que o mediador desligue a opção): nenhum processo fica sem dono.
   // Sem nenhuma mesa humana e com agentes, os quatro agentes jogam e o mediador assiste como CEO.
+  // Com a opção desligada, as mesas desmarcadas ficam inativas e recebem os dados sintéticos automáticos.
   const completar = agentes !== false;
   const lista = Array.isArray(areas) ? areas.filter(a => C.AREA_KEYS.includes(a)) : C.AREA_KEYS;
-  const active = lista.length || completar ? lista : C.AREA_KEYS;
+  const active = lista;
   const mesas = {};
   C.AREA_KEYS.forEach(k => { const humana = active.includes(k); mesas[k] = { code: uniqueCode(), active: humana || completar, agente: !humana && completar }; });
   const room = {
@@ -47,15 +55,118 @@ function createRoom({ name, areas, agentes }) {
     ownerKey: crypto.randomBytes(18).toString('hex'), telaoCode: uniqueCode(), mesas,
     storage: { provider: null, config: {}, connected: false, account: null, root: null, seeded: false, error: null, state: {} },
     _secrets: {},
-    game: { status: 'setup', stageIndex: -1, stageStartedAt: null, remainingMs: null, delivered: {}, spotlight: null, spotlightAt: null, planB: false },
+    game: { status: 'setup', stageIndex: -1, stageStartedAt: null, remainingMs: null, delivered: {}, spotlight: null, spotlightAt: null, planB: Boolean(planB), extrasCount: 0, extras: [], stageStart: null },
     brain: { files: [], lastScan: null, scanning: false, error: null, seen: {} },
     derived: { orders: [], kpis: null, learnings: [], checks: {}, registros: [], parseErrors: [] },
-    snapshots: [], timeline: [], decisions: {},
+    snapshots: [], timeline: [], decisions: {}, teamDecisions: [],
     _texts: {},
   };
   rooms.set(id, room); save();
   return room;
 }
+
+function restoreRoom(snap) {
+  if (!snap || typeof snap !== 'object') throw new Error('Dados da partida inválidos');
+  const id = String(snap.id || '').trim();
+  const ownerKey = String(snap.ownerKey || '').trim();
+  if (!/^[a-zA-Z0-9_-]{4,128}$/.test(id) || ownerKey.length < 12) {
+    throw new Error('Identificador ou chave da sala inválidos');
+  }
+  const existing = rooms.get(id);
+  if (existing && existing.ownerKey === ownerKey) {
+    return { room: existing, alreadyLoaded: true };
+  }
+  const mesas = {};
+  C.AREA_KEYS.forEach(k => {
+    const src = snap.mesas && snap.mesas[k];
+    const desiredCode = src && typeof src.code === 'string' && /^[A-Z0-9]{6}$/.test(src.code.toUpperCase())
+      ? src.code.toUpperCase()
+      : uniqueCode();
+    const conflict = findByCode(desiredCode);
+    mesas[k] = {
+      code: conflict && conflict.room.id !== id ? uniqueCode() : desiredCode,
+      active: src && typeof src.active === 'boolean' ? src.active : true,
+      agente: !!(src && src.agente === true),
+    };
+  });
+  const desiredTelao = typeof snap.telaoCode === 'string' && /^[A-Z0-9]{6}$/.test(snap.telaoCode.toUpperCase())
+    ? snap.telaoCode.toUpperCase()
+    : uniqueCode();
+  const telaoConflict = findByCode(desiredTelao);
+  const telaoCode = telaoConflict && telaoConflict.room.id !== id ? uniqueCode() : desiredTelao;
+
+  const st = snap.storage && typeof snap.storage === 'object' ? snap.storage : {};
+  const g = snap.game && typeof snap.game === 'object' ? snap.game : {};
+  const validStatus = ['setup', 'running', 'paused', 'ended'].includes(g.status) ? g.status : (['setup', 'running', 'paused', 'ended'].includes(snap.status) ? snap.status : 'setup');
+  const files = Array.isArray(snap.filesSummary)
+    ? snap.filesSummary.slice(0, 200).map(f => ({
+      path: String(f.path || ''),
+      name: String(f.name || ''),
+      area: String(f.area || 'outro'),
+      kind: String(f.kind || 'documento'),
+      size: Number(f.size) || 0,
+      modified: f.modified || new Date().toISOString(),
+      seenAt: Date.parse(f.modified || '') || Date.now(),
+      seq: Date.parse(f.modified || '') || Date.now(),
+    }))
+    : [];
+
+  const room = {
+    id,
+    name: String(snap.name || 'Sessão Company Brain').slice(0, 80),
+    createdAt: Number(snap.createdAtMs) || Date.now(),
+    ownerKey,
+    telaoCode,
+    mesas,
+    storage: {
+      provider: ['local', 'github', 'gdrive', 'onedrive'].includes(st.provider) ? st.provider : null,
+      config: st.config && typeof st.config === 'object' ? { ...st.config } : {},
+      connected: false,
+      account: st.account || null,
+      root: st.root || null,
+      seeded: !!st.seeded,
+      error: null,
+      state: {},
+    },
+    _secrets: {},
+    game: {
+      status: validStatus,
+      stageIndex: Number.isInteger(g.stageIndex) ? g.stageIndex : (Number.isInteger(snap.stageIndex) ? snap.stageIndex : -1),
+      stageStartedAt: typeof g.stageStartedAt === 'number' ? g.stageStartedAt : Date.now(),
+      remainingMs: typeof g.remainingMs === 'number' ? g.remainingMs : null,
+      delivered: g.delivered && typeof g.delivered === 'object' ? { ...g.delivered } : {},
+      spotlight: C.AREA_KEYS.includes(g.spotlight) ? g.spotlight : null,
+      spotlightAt: typeof g.spotlightAt === 'number' ? g.spotlightAt : null,
+      planB: !!g.planB,
+      extrasCount: Number.isInteger(g.extrasCount) ? g.extrasCount : 0,
+      extras: Array.isArray(g.extras) ? g.extras.slice(0, 20) : [],
+      stageStart: g.stageStart && typeof g.stageStart === 'object' ? g.stageStart : null,
+    },
+    brain: {
+      files,
+      lastScan: typeof snap.lastScan === 'number' ? snap.lastScan : null,
+      scanning: false,
+      error: null,
+      seen: {},
+    },
+    derived: {
+      orders: Array.isArray(snap.orders) ? snap.orders.slice(0, 100) : [],
+      kpis: snap.kpis && typeof snap.kpis === 'object' ? { ...snap.kpis } : null,
+      learnings: Array.isArray(snap.learnings) ? snap.learnings.slice(0, 120) : [],
+      checks: snap.checks && typeof snap.checks === 'object' ? { ...snap.checks } : {},
+      registros: [],
+      parseErrors: [],
+    },
+    snapshots: Array.isArray(snap.snapshots) ? snap.snapshots.slice(0, 40) : [],
+    timeline: Array.isArray(snap.timeline) ? snap.timeline.slice(0, 150) : [],
+    decisions: snap.decisions && typeof snap.decisions === 'object' ? { ...snap.decisions } : {},
+    teamDecisions: Array.isArray(snap.teamDecisions) ? snap.teamDecisions.slice(0, 120) : [],
+    _texts: {},
+  };
+  rooms.set(id, room); save();
+  return { room, alreadyLoaded: false };
+}
+
 function findByCode(c) {
   const v = String(c || '').trim().toUpperCase();
   if (!v) return null;
@@ -67,4 +178,4 @@ function findByCode(c) {
 }
 function findByOwner(id, key) { const r = rooms.get(id); return r && key && r.ownerKey === key ? r : null; }
 
-module.exports = { rooms, load, save, createRoom, findByCode, findByOwner, DATA_DIR };
+module.exports = { rooms, load, save, createRoom, restoreRoom, findByCode, findByOwner, DATA_DIR };

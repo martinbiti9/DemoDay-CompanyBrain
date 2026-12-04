@@ -62,8 +62,11 @@ A AfroConnect é uma empresa fictícia que vende kits corporativos personalizado
 - Se uma fonte da rodada anterior não existir, a área segue com a regra deste Manual e registra a lacuna. Ninguém fica parado esperando.
 - Em cada etapa, o time de cada área responde a uma pergunta de decisão no aplicativo do jogo. A decisão fica salva na subpasta "Decisões do time" da área.
 
-## 7. Fonte única
-- Só vale o que está no Company Brain. Conversa com a IA é rascunho.
+## 7. Fonte única e divisão de papéis (Humanos x IA)
+- Só vale o que está no Company Brain. Conversa com a IA sem gravação é rascunho.
+- As pessoas da mesa têm o papel de dialogar sobre os assuntos, validar os números e tomar as decisões humanas.
+- O modelo de IA conectado à mesa é o operador responsável por estruturar, manipular e inserir/atualizar os arquivos diretamente na pasta da área no repositório de Second Brain definido na preparação (e encerrar toda resposta com feedback de status para o Piloto).
+- Somente se o ambiente da IA não possuir permissão técnica de escrita, o Piloto cola a resposta no Plano B do aplicativo para que a IA do app faça a gravação automática.
 - Cada área escreve só na sua pasta.
 - Entre áreas, ninguém repassa números de boca: avise "atualizei o PED-001" e a outra área lê na fonte.
 - Nome dos arquivos: rodada + tipo + pedido. Ex.: "R1 - Proposta PED-001.md", "R2 - Registro Operações.md". Rodadas: R1, R2, R3 e R4. Rodadas extras do mediador: EX1, EX2...
@@ -121,13 +124,13 @@ O jogo lê esta pasta para montar o cockpit. Ele só enxerga o que for salvo aqu
 1. Cada mesa escreve só na sua pasta.
 2. Arquivos com "Registro" no nome alimentam os números do cockpit. Use o formato do Manual.
 3. Demais arquivos (propostas, e-mails, atas) são o conhecimento qualitativo: a IA do CEO lê tudo no final.
-4. Se a sua IA puder escrever aqui pelo conector, peça a ela para salvar. Se não puder, o Guardião da mesa cria o arquivo com o texto que a IA gerou.
+4. As pessoas da mesa focam no diálogo e nas decisões; o modelo de IA conectado é quem manipula e insere os dados diretamente na pasta da mesa neste repositório. Se o ambiente da IA bloquear escrita direta, o Piloto cola o texto no Plano B do aplicativo para gravação automática.
 5. Dentro de uma rodada, cada mesa trabalha sozinha com a própria carta e com o que já estava aqui no início dela. O que ela salvar vira fonte das outras mesas na rodada seguinte.
 6. Rodadas extras do mediador usam o prefixo EX (ex.: "EX1 - Pedido urgente - Comercial.md").
 `;
 }
 
-function kitMesa(a) {
+function kitMesa(a, storage) {
   return `# Kit da Mesa ${a.n} · ${a.nome}
 IA sugerida: ${a.ia} · Pasta: ${a.pasta}
 
@@ -136,7 +139,7 @@ IA sugerida: ${a.ia} · Pasta: ${a.pasta}
 ## Prompt de instalação
 Cole na conversa da mesa (com o Company Brain conectado ou o Manual anexado):
 
-${C.installPrompt(a)}
+${C.installPrompt(a, storage)}
 
 ## Formato do seu registro
 \`\`\`registro
@@ -158,13 +161,13 @@ No final, o cockpit executivo mostra os números, as fotos de cada etapa, os apr
 `;
 }
 
-function seedFiles(roomName) {
+function seedFiles(roomName, storage) {
   const files = [
     { path: 'LEIA-ME.md', content: leiame(roomName) },
     { path: '00_Conhecimento/Manual_AfroConnect.md', content: manual() },
     { path: `${C.CEO_AREA.pasta}/_Kit_CEO.md`, content: kitCEO() },
   ];
-  C.AREA_KEYS.forEach(k => files.push({ path: `${C.AREAS[k].pasta}/_Kit_Mesa${C.AREAS[k].n}.md`, content: kitMesa(C.AREAS[k]) }));
+  C.AREA_KEYS.forEach(k => files.push({ path: `${C.AREAS[k].pasta}/_Kit_Mesa${C.AREAS[k].n}.md`, content: kitMesa(C.AREAS[k], storage) }));
   return files;
 }
 

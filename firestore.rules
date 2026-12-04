@@ -1,0 +1,378 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------- Hardened Primitives ----------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'martin@biti9.com.br';
+    }
+
+    function isPublicEmailDomain(domain) {
+      return domain in [
+        'gmail.com',
+        'googlemail.com',
+        'hotmail.com',
+        'hotmail.com.br',
+        'outlook.com',
+        'outlook.com.br',
+        'live.com',
+        'live.com.br',
+        'msn.com',
+        'yahoo.com',
+        'yahoo.com.br',
+        'ymail.com',
+        'rocketmail.com',
+        'icloud.com',
+        'me.com',
+        'mac.com',
+        'aol.com',
+        'proton.me',
+        'protonmail.com',
+        'tutanota.com',
+        'tuta.io',
+        'zoho.com',
+        'yandex.com',
+        'gmx.com',
+        'gmx.net',
+        'mail.com',
+        'fastmail.com',
+        'uol.com.br',
+        'bol.com.br',
+        'terra.com.br',
+        'ig.com.br',
+        'globo.com',
+        'globomail.com',
+        'r7.com',
+        'zipmail.com.br',
+        'mailinator.com',
+        'guerrillamail.com',
+        'tempmail.com',
+        '10minutemail.com',
+        'yopmail.com'
+      ];
+    }
+
+    function isValidEmailParts(email, domain) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 254
+        && email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}$')
+        && domain is string
+        && domain.size() >= 4
+        && domain.size() <= 120
+        && domain.matches('^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}$')
+        && email.lower().split('@').size() == 2
+        && email.lower().split('@')[1] == domain;
+    }
+
+    function isValidLead(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'authEmail',
+          'authProviderDomain',
+          'corporateEmail',
+          'corporateDomain',
+          'fullName',
+          'company',
+          'role',
+          'onboardingCompleted',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'authEmail',
+          'authProviderDomain',
+          'corporateEmail',
+          'corporateDomain',
+          'fullName',
+          'company',
+          'role',
+          'phone',
+          'onboardingCompleted',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.authEmail is string
+        && data.authEmail.size() >= 5
+        && data.authEmail.size() <= 254
+        && request.auth.token.email is string
+        && data.authEmail.lower() == request.auth.token.email.lower()
+        && isValidEmailParts(data.authEmail, data.authProviderDomain)
+        && isValidEmailParts(data.corporateEmail, data.corporateDomain)
+        && !isPublicEmailDomain(data.corporateDomain)
+        && data.fullName is string
+        && data.fullName.size() >= 2
+        && data.fullName.size() <= 120
+        && data.company is string
+        && data.company.size() >= 2
+        && data.company.size() <= 120
+        && data.role is string
+        && data.role.size() >= 2
+        && data.role.size() <= 80
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && data.onboardingCompleted is bool
+        && data.onboardingCompleted == true
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isBoundedMapList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || arr[0] is map);
+    }
+
+    function isValidGame(data, gameId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'ownerEmail',
+          'ownerName',
+          'ownerKey',
+          'name',
+          'createdAtMs',
+          'status',
+          'stageIndex',
+          'stageId',
+          'stageTitle',
+          'stageRodada',
+          'telaoCode',
+          'mesas',
+          'storage',
+          'game',
+          'decisions',
+          'teamDecisions',
+          'orders',
+          'snapshots',
+          'learnings',
+          'timeline',
+          'filesSummary',
+          'brainTotal',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'ownerEmail',
+          'ownerName',
+          'ownerKey',
+          'name',
+          'createdAtMs',
+          'status',
+          'stageIndex',
+          'stageId',
+          'stageTitle',
+          'stageRodada',
+          'telaoCode',
+          'mesas',
+          'storage',
+          'game',
+          'decisions',
+          'teamDecisions',
+          'kpis',
+          'orders',
+          'snapshots',
+          'learnings',
+          'timeline',
+          'filesSummary',
+          'brainTotal',
+          'lastScan',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string
+        && data.id.size() >= 4
+        && isValidId(data.id)
+        && data.id == gameId
+        && data.ownerUid is string
+        && isValidId(data.ownerUid)
+        && (data.ownerUid == request.auth.uid || isAdmin())
+        && data.ownerEmail is string
+        && data.ownerEmail.size() >= 5
+        && data.ownerEmail.size() <= 254
+        && data.ownerName is string
+        && data.ownerName.size() <= 120
+        && data.ownerKey is string
+        && data.ownerKey.size() >= 12
+        && data.ownerKey.size() <= 128
+        && data.ownerKey.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.createdAtMs is int
+        && data.createdAtMs >= 0
+        && data.status is string
+        && data.status in ['setup', 'running', 'paused', 'ended']
+        && data.stageIndex is int
+        && data.stageIndex >= -1
+        && data.stageIndex <= 50
+        && data.stageId is string
+        && data.stageId.size() <= 40
+        && data.stageTitle is string
+        && data.stageTitle.size() <= 120
+        && data.stageRodada is string
+        && data.stageRodada.size() <= 40
+        && data.telaoCode is string
+        && data.telaoCode.size() <= 16
+        && data.mesas is map
+        && data.mesas.size() <= 6
+        && data.storage is map
+        && data.storage.size() <= 10
+        && !('token' in data.storage)
+        && !('githubToken' in data.storage)
+        && data.game is map
+        && data.game.size() <= 16
+        && data.decisions is map
+        && data.decisions.size() <= 100
+        && isBoundedMapList(data.teamDecisions, 120)
+        && (!('kpis' in data) || data.kpis == null || (data.kpis is map && data.kpis.size() <= 40))
+        && isBoundedMapList(data.orders, 80)
+        && isBoundedMapList(data.snapshots, 40)
+        && isBoundedMapList(data.learnings, 100)
+        && isBoundedMapList(data.timeline, 120)
+        && isBoundedMapList(data.filesSummary, 200)
+        && data.brainTotal is int
+        && data.brainTotal >= 0
+        && data.brainTotal <= 5000
+        && (!('lastScan' in data) || data.lastScan == null || (data.lastScan is int && data.lastScan >= 0))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------- Leads Collection (PII isolated to owner + verified admin) ----------------
+    match /leads/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidLead(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidLead(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().authEmail == existing().authEmail
+        && incoming().authProviderDomain == existing().authProviderDomain
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName',
+          'company',
+          'role',
+          'phone',
+          'corporateEmail',
+          'corporateDomain',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // ---------------- Games Collection (Persisted sessions isolated to owning mediator + verified admin) ----------------
+    match /games/{gameId} {
+      allow get: if isSignedIn()
+        && isVerified()
+        && isValidId(gameId)
+        && (resource == null || isOwner(existing().ownerUid) || isAdmin());
+      allow list: if isSignedIn()
+        && isVerified()
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && isVerified()
+        && isValidId(gameId)
+        && isValidGame(incoming(), gameId)
+        && incoming().ownerUid == request.auth.uid
+        && request.auth.token.email is string
+        && incoming().ownerEmail.lower() == request.auth.token.email.lower()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isVerified()
+        && isValidId(gameId)
+        && isValidGame(incoming(), gameId)
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().ownerEmail == existing().ownerEmail
+        && incoming().ownerKey == existing().ownerKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdAtMs == existing().createdAtMs
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(existing().ownerUid)
+            && existing().status != 'ended'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'ownerName',
+              'status',
+              'stageIndex',
+              'stageId',
+              'stageTitle',
+              'stageRodada',
+              'telaoCode',
+              'mesas',
+              'storage',
+              'game',
+              'decisions',
+              'teamDecisions',
+              'kpis',
+              'orders',
+              'snapshots',
+              'learnings',
+              'timeline',
+              'filesSummary',
+              'brainTotal',
+              'lastScan',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isSignedIn()
+        && isVerified()
+        && isValidId(gameId)
+        && (isOwner(existing().ownerUid) || isAdmin());
+    }
+  }
+}
