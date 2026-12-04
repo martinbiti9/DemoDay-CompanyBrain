@@ -90,13 +90,13 @@
   // ---------- Lâminas ----------
   const LAMINAS = [
     {
-      tempo: 30, olho: 'AfroConnect <span>/ abertura do jogo</span>', titulo: 'Como a IA usa os dados da empresa',
+      tempo: 25, olho: 'AfroConnect <span>/ abertura do jogo</span>', titulo: 'Como a IA usa os dados da empresa',
       corpo: '<p class="apr-lead">Do modelo pré-treinado ao Company Brain, em 10 minutos.</p><p class="apr-sub">Antes de operar a AfroConnect com quatro IAs, vamos entender de onde vem o que uma IA sabe e como fazer ela saber o que a sua empresa sabe.</p>',
       visual: constelacao(), layout: 'capa',
       notas: 'Boas-vindas. Hoje cada mesa vai operar uma área de uma empresa fictícia com uma IA diferente. Nestes 10 minutos, o objetivo é um só: entender por que a IA erra sobre a empresa e o que muda quando ela tem uma fonte de dados.',
     },
     {
-      tempo: 40, olho: 'A pergunta do dia', titulo: 'Se uma IA começasse amanhã na sua empresa, ela saberia como vocês trabalham?',
+      tempo: 35, olho: 'A pergunta do dia', titulo: 'Se uma IA começasse amanhã na sua empresa, ela saberia como vocês trabalham?',
       visual: `<div class="apr-duas">
         <div class="apr-card apr-anim" style="--o:1"><h3>O que ela já sabe</h3><ul class="apr-lista ok"><li>${icone('ok')}Escrever, resumir, traduzir e calcular</li><li>${icone('ok')}Boas práticas de vendas, compras e finanças</li><li>${icone('ok')}O que estava público até a data em que foi treinada</li></ul></div>
         <div class="apr-card alerta apr-anim" style="--o:2"><h3>O que ela não sabe</h3><ul class="apr-lista nao"><li>${icone('nao')}Quem são os seus clientes e o que eles pediram</li><li>${icone('nao')}O preço que o fornecedor mudou ontem</li><li>${icone('nao')}A regra que só existe na cabeça de alguém</li></ul></div>
@@ -104,18 +104,18 @@
       notas: 'Peça para a sala responder levantando a mão. A maioria diz que não. O ponto: a IA é muito capaz, mas chega sem o contexto da empresa. Todo o resto da apresentação é sobre como entregar esse contexto.',
     },
     {
-      tempo: 50, olho: '1 · Modelo pré-treinado', titulo: 'Leu muito, mas não leu você',
+      tempo: 45, olho: '1 · Modelo pré-treinado', titulo: 'Leu muito, mas não leu você',
       corpo: '<ul class="apr-pontos"><li>Aprende padrões de linguagem lendo um volume enorme de textos públicos.</li><li>Responde prevendo, palavra por palavra, a continuação mais provável.</li><li>O conhecimento fica congelado na data do treino.</li></ul>',
       visual: `<div class="apr-fluxo">
         <div class="apr-caixa apr-anim" style="--o:1">${icone('doc')}<strong>Textos públicos</strong><span>livros, sites, código</span></div>${seta}
         <div class="apr-caixa apr-anim" style="--o:2">${icone('ferramenta')}<strong>Treinamento</strong><span>semanas de computação</span></div>${seta}
-        <div class="apr-caixa destaque apr-anim" style="--o:3"><b class="apr-modelo">IA</b><strong>Modelo</strong><span>bilhões de parâmetros</span></div>${seta}
+        <div class="apr-caixa destaque apr-anim" style="--o:3"><b class="apr-modelo">IA</b><strong>Modelo</strong><span>bilhões de pesos aprendidos</span></div>${seta}
         <div class="apr-caixa apr-anim" style="--o:4">${icone('expressar')}<strong>Resposta</strong><span>a próxima palavra provável</span></div>
       </div><p class="apr-analogia apr-anim" style="--o:5">É como um recém-formado brilhante no primeiro dia: sabe muito sobre o mundo e nada sobre a casa.</p>`,
-      notas: 'Modelo pré-treinado é a base: ChatGPT, Gemini, Claude e Copilot começam assim. Ele não consulta nada quando responde; usa o que aprendeu no treino. Por isso pode responder com segurança algo desatualizado ou inventado.',
+      notas: 'Modelo pré-treinado é a base: ChatGPT, Gemini, Claude e Copilot começam assim. O que ele aprendeu fica guardado nos pesos, bilhões de números ajustados no treino. Ele não consulta nada quando responde; usa só esses pesos. Por isso pode responder com segurança algo desatualizado ou inventado.',
     },
     {
-      tempo: 45, olho: '2 · Modelo treinado para uma tarefa', titulo: 'O ajuste fino muda o jeito, não a memória do dia a dia',
+      tempo: 40, olho: '2 · Modelo treinado para uma tarefa', titulo: 'O ajuste fino muda o jeito, não a memória do dia a dia',
       corpo: '<ul class="apr-pontos"><li>Instruções e exemplos ensinam o modelo a conversar, seguir regras e usar um formato.</li><li>Dá para ajustar com dados da empresa: funciona para estilo e tarefas repetidas.</li><li>Para fatos que mudam toda semana, treinar de novo é lento, caro e a resposta não mostra de onde veio.</li></ul>',
       visual: `<div class="apr-fluxo curto">
         <div class="apr-caixa apr-anim" style="--o:1"><b class="apr-modelo">IA</b><strong>Pré-treinado</strong><span>sabe o mundo</span></div>
@@ -126,8 +126,8 @@
       notas: 'Ajuste fino, ou fine-tuning, é útil para comportamento: tom de voz, formato de relatório, uma classificação que se repete. Mas não é o melhor lugar para guardar o que muda: cliente novo, preço novo, decisão nova. Para isso existe a terceira forma.',
     },
     {
-      tempo: 45, olho: '3 · Modelo ancorado em dados', titulo: 'Em vez de treinar de novo, entregue o dado certo na hora da pergunta',
-      corpo: '<p class="apr-sub">O modelo responde com o que está na mesa de trabalho dele, a janela de contexto. Ancorar é colocar ali a informação da empresa, com a fonte, antes de ele responder.</p>',
+      tempo: 40, olho: '3 · Modelo ancorado em dados', titulo: 'Em vez de treinar de novo, entregue o dado certo na hora da pergunta',
+      corpo: '<p class="apr-sub"><b>Treinar muda os pesos:</b> o que o modelo aprendeu e carrega para sempre. <b>Ancorar muda o contexto:</b> o que ele lê agora, na mesa de trabalho dele, com a fonte, antes de responder.</p>',
       visual: `<table class="apr-tabela apr-anim" style="--o:1"><thead><tr><th></th><th>Pré-treinado</th><th>Ajustado</th><th class="foco">Ancorado em dados</th></tr></thead><tbody>
         ${linhaTabela('Conhece o mundo e a linguagem', [1, 1, 1])}
         ${linhaTabela('Fala do jeito da empresa', [0, 1, 1])}
@@ -135,16 +135,16 @@
         ${linhaTabela('Mostra de onde veio a resposta', [0, 0, 1])}
         ${linhaTabela('Atualiza sem treinar de novo', [0, 0, 1])}
       </tbody></table>`, layout: 'largo-texto',
-      notas: 'Esta é a virada da apresentação. Não precisamos mudar o modelo para ele saber da empresa: basta buscar a informação certa e entregar junto com a pergunta. As próximas lâminas mostram as formas de fazer isso.',
+      notas: 'Esta é a virada da apresentação. Não precisamos mudar o modelo para ele saber da empresa: basta buscar a informação certa e entregar junto com a pergunta. No jogo nenhuma IA é retreinada; cada uma é especializada por instruções e fontes. As próximas lâminas mostram as formas de fazer isso.',
     },
     {
-      tempo: 50, olho: 'Como a IA acha o dado certo', titulo: 'Embeddings: o significado vira coordenada',
+      tempo: 40, olho: 'Como a IA acha o dado certo', titulo: 'Embeddings: o significado vira coordenada',
       corpo: '<ul class="apr-pontos"><li>Cada trecho de documento vira uma lista de números que representa o sentido.</li><li>Textos parecidos ficam perto, mesmo com palavras diferentes.</li><li>A pergunta "por que o custo subiu?" cai perto do registro do reajuste do fornecedor.</li></ul><p class="apr-vetor apr-anim" style="--o:8">"reajuste do fornecedor" → [0,12 · −0,83 · 0,41 · … ]</p>',
       visual: mapaEmbeddings(),
       notas: 'Embedding é a forma de a máquina comparar sentidos. É a base da busca semântica. No jogo, para ficar simples e transparente, a busca é por palavras (BM25); numa empresa, usamos embeddings para achar pelo significado.',
     },
     {
-      tempo: 50, olho: 'RAG · Recuperar, aumentar, gerar', titulo: 'A IA consulta antes de responder',
+      tempo: 40, olho: 'RAG · Recuperar, aumentar, gerar', titulo: 'A IA consulta antes de responder',
       visual: `<ol class="apr-passos">
         <li class="apr-anim" style="--o:1"><b>1</b><strong>Indexar</strong><span>os documentos viram trechos com embeddings</span></li>
         <li class="apr-anim" style="--o:2"><b>2</b><strong>Recuperar</strong><span>buscamos os trechos mais próximos da pergunta</span></li>
@@ -155,7 +155,7 @@
       notas: 'RAG é o que o botão Pergunte ao Company Brain faz no cockpit do jogo. Benefícios: resposta com fonte, atualizada sem retreinar e com menos invenção, porque a IA trabalha em cima do que foi recuperado.',
     },
     {
-      tempo: 60, olho: 'Outras formas de dar contexto', titulo: 'Memória, ferramentas e conectores',
+      tempo: 45, olho: 'Outras formas de dar contexto', titulo: 'Memória, ferramentas e conectores',
       visual: `<div class="apr-quatro">
         <div class="apr-card apr-anim" style="--o:1">${icone('memoria')}<h3>Memória</h3><p>Guarda fatos e preferências entre conversas: quem você é e o que já foi decidido.</p></div>
         <div class="apr-card apr-anim" style="--o:2">${icone('ferramenta')}<h3>Ferramentas</h3><p>A IA chama funções: calcula, busca, lê e salva arquivos, consulta um sistema.</p></div>
@@ -166,7 +166,7 @@
       notas: 'RAG não é a única forma. Memória lembra o que importa sobre você. Ferramentas deixam a IA agir e consultar. MCP, Model Context Protocol, é como um USB-C para IAs: um jeito padrão de conectar fontes e ferramentas. Hoje vocês vão usar conectores para a IA ler e escrever no Company Brain.',
     },
     {
-      tempo: 50, olho: 'A mesma pergunta, duas respostas', titulo: '200 kits a R$ 150, 10% de desconto, entrega em 10 dias. Aceitamos?',
+      tempo: 40, olho: 'A mesma pergunta, duas respostas', titulo: '200 kits a R$ 150, 10% de desconto, entrega em 10 dias. Aceitamos?',
       visual: `<div class="apr-duas">
         <div class="apr-bolha generica apr-anim" style="--o:1"><span class="apr-quem">IA sem contexto</span>Depende do seu mercado. Descontos de 10% para volume são comuns. Verifique seus custos e sua capacidade de produção antes de aceitar.</div>
         <div class="apr-bolha resposta apr-anim" style="--o:2"><span class="apr-quem">IA com Company Brain</span>Sim, com aprovação do CEO. A margem fica em 31,11%, acima do mínimo de 30%, e a entrega sai no dia 9. Mas 10% passa da alçada de 5% do Comercial. <em class="apr-fonte">Manual AfroConnect · regras 1 e 2</em></div>
@@ -175,49 +175,73 @@
       notas: 'Essa é a Prova 1 do jogo: cada mesa vai fazer essa pergunta numa conversa vazia e numa conversa com o Manual da empresa. A diferença não está no modelo, está no contexto.',
     },
     {
-      tempo: 40, olho: 'Second Brain', titulo: 'Um segundo cérebro fora da cabeça',
-      corpo: '<p class="apr-sub">Ideia popularizada por Tiago Forte: guardar o que importa num sistema confiável, para pensar com ele em vez de depender só da memória.</p>',
-      visual: `<ol class="apr-code">
-        <li class="apr-anim" style="--o:1">${icone('capturar')}<strong>Capturar</strong><span>o que é útil, quando acontece</span></li>
-        <li class="apr-anim" style="--o:2">${icone('organizar')}<strong>Organizar</strong><span>pelo que você vai usar</span></li>
-        <li class="apr-anim" style="--o:3">${icone('destilar')}<strong>Destilar</strong><span>o essencial de cada nota</span></li>
-        <li class="apr-anim" style="--o:4">${icone('expressar')}<strong>Expressar</strong><span>transformar em decisão e entrega</span></li>
-      </ol>`, layout: 'largo-texto',
-      notas: 'Second Brain é uma prática pessoal. Com IA, ele vira algo novo: a IA passa a ler esse segundo cérebro e a responder com base nele. A pergunta seguinte é natural: e se a empresa inteira tivesse um?',
+      tempo: 45, olho: 'Second Brain', titulo: 'Um segundo cérebro fora da cabeça',
+      corpo: '<p class="apr-sub">Ideia popularizada por Tiago Forte: guardar o que importa num sistema confiável, para pensar com ele em vez de depender só da memória. O CODE diz como o conhecimento anda; o PARA diz onde ele fica.</p>',
+      visual: `<p class="apr-rotulo apr-anim" style="--o:1"><b>CODE</b> como o conhecimento anda</p>
+      <ol class="apr-code compacto">
+        <li class="apr-anim" style="--o:1">${icone('capturar')}<strong>Capturar</strong><span>os dados que surgem na conversa da mesa</span></li>
+        <li class="apr-anim" style="--o:2">${icone('organizar')}<strong>Organizar</strong><span>com nomes e chaves combinados, a ontologia</span></li>
+        <li class="apr-anim" style="--o:3">${icone('destilar')}<strong>Destilar</strong><span>em métricas e insights</span></li>
+        <li class="apr-anim" style="--o:4">${icone('expressar')}<strong>Expressar</strong><span>em decisões e entregas</span></li>
+      </ol>
+      <p class="apr-rotulo apr-anim" style="--o:5"><b>PARA</b> onde cada coisa fica no jogo</p>
+      <div class="apr-para apr-anim" style="--o:5">
+        <div class="inbox"><strong>Inbox</strong><span>rascunho da IA, fora da fonte oficial até a mesa validar</span></div>
+        <div><strong>Projetos</strong><span>pedidos em andamento, com prazo: PED-001 a PED-006</span></div>
+        <div><strong>Áreas</strong><span>a responsabilidade contínua de cada mesa</span></div>
+        <div><strong>Recursos</strong><span>conhecimento de consulta: o Manual AfroConnect</span></div>
+        <div><strong>Arquivo</strong><span>pedidos entregues e rodadas encerradas</span></div>
+      </div>`, layout: 'largo-texto',
+      notas: 'Second Brain é uma prática pessoal: o CODE é o caminho (capturar, organizar, destilar, expressar) e o PARA é o endereço (projetos, áreas, recursos, arquivo). A Inbox é a porta de entrada: tudo o que a IA responde começa como rascunho e só vira fato quando a mesa valida e publica. A pergunta seguinte é natural: e se a empresa inteira tivesse um?',
     },
     {
-      tempo: 50, olho: 'Company Brain', titulo: 'O segundo cérebro da empresa inteira',
+      tempo: 40, olho: 'Company Brain', titulo: 'O segundo cérebro da empresa inteira',
       corpo: '<ul class="apr-pontos"><li>Uma fonte única: cada área escreve a sua parte, no formato combinado, com chave e fonte.</li><li>Qualquer IA lê: ChatGPT, Gemini, Claude ou Copilot, pelo conector ou pelo contexto copiado.</li><li>O conhecimento fica quando as pessoas saem e vira resposta por inferência.</li></ul>',
       visual: `${constelacao()}<p class="apr-legenda-visual">As áreas <b>escrevem</b> no Company Brain. As quatro IAs <b>leem</b> a mesma fonte.</p>`,
       notas: 'Company Brain é o Second Brain no plural: conhecimento coletivo, consolidado e persistente. As áreas escrevem, as IAs leem. O CEO decide olhando a mesma fonte que todos usam.',
     },
     {
-      tempo: 40, olho: 'O ciclo que se retroalimenta', titulo: 'Cada resposta melhor gera um registro melhor',
+      tempo: 30, olho: 'O ciclo que se retroalimenta', titulo: 'Cada resposta melhor gera um registro melhor',
       corpo: '<p class="apr-sub">Quem decide registra. O registro consolidado alimenta a próxima resposta. A cada rodada a base fica mais rica e as respostas, mais ancoradas.</p>',
       visual: ciclo(),
       notas: 'Esse é o coração do jogo: cada rodada usa o que a rodada anterior deixou no Company Brain. Se uma área não registra, a outra decide no escuro. Se registra com chave e fonte, todo mundo, pessoas e IAs, decide melhor.',
     },
     {
-      tempo: 60, olho: 'Hoje, no jogo', titulo: 'Multi-IA, multi-áreas, multi-pessoas',
+      tempo: 45, olho: 'SIPOC · gestão dos dados', titulo: 'Dado confiável tem dono do começo ao fim',
+      corpo: '<p class="apr-sub">O ciclo só melhora a base se cada etapa cuidar da qualidade. O SIPOC mostra quem responde por quê.</p>',
+      visual: `<ol class="apr-sipoc">
+        <li class="apr-anim" style="--o:1"><b>S</b><strong>Fornecedor</strong><span>Confie em quem fornece o dado e garanta a qualidade na origem.</span><em>No jogo: a mesa que publica o registro.</em></li>
+        <li class="apr-anim" style="--o:2"><b>I</b><strong>Entrada</strong><span>Conheça a estrutura do que entra: campos, chave e formato.</span><em>No jogo: a carta da rodada e a linha PED-001.</em></li>
+        <li class="apr-anim" style="--o:3"><b>P</b><strong>Processo</strong><span>Tenha claras as regras que transformam o dado.</span><em>No jogo: o Manual, com margem mínima de 30% e alçada de 5%.</em></li>
+        <li class="apr-anim" style="--o:4"><b>O</b><strong>Saída</strong><span>Só publique informação confiável e íntegra.</span><em>No jogo: o registro validado na fonte, com identidade e origem.</em></li>
+        <li class="apr-anim" style="--o:5"><b>C</b><strong>Cliente</strong><span>Saiba o que entregar e para quem.</span><em>No jogo: a mesa da rodada seguinte e o CEO no cockpit.</em></li>
+      </ol>`, layout: 'largo-texto',
+      notas: 'SIPOC é um framework clássico de processos usado aqui para gestão de dados. Cada mesa é cliente de quem publicou antes e fornecedora de quem vem depois. Se o fornecedor publica errado, todas as IAs repetem o erro com confiança. Por isso a qualidade se garante na origem, não na resposta.',
+    },
+    {
+      tempo: 50, olho: 'Hoje, no jogo', titulo: 'Multi-IA, multi-áreas, multi-pessoas',
       visual: `<div class="apr-tres">
         <div class="apr-card apr-anim" style="--o:1"><h3>Multi-IA</h3><p>Quatro IAs diferentes lendo e escrevendo na mesma fonte.</p><div class="apr-chips">${IAS.map(n => `<span>${n}</span>`).join('')}</div></div>
         <div class="apr-card apr-anim" style="--o:2"><h3>Multi-áreas</h3><p>Quatro mesas, cada uma com a sua carta, os seus registros e as suas decisões.</p><div class="apr-chips">${['com', 'ops', 'fin', 'cs'].map(k => `<span style="--c:${AREA[k][1]}" class="cor">${AREA[k][0]}</span>`).join('')}</div></div>
         <div class="apr-card apr-anim" style="--o:3"><h3>Multi-pessoas</h3><p>Líder, Piloto da IA, Guardião dos dados, Auditor e Porta-voz em cada mesa, o CEO e agentes de IA nas mesas sem pessoas.</p></div>
       </div>
-      <div class="apr-mapa apr-anim" style="--o:4">
-        <span><b>Prova 1</b>pré-treinado x ancorado</span><span><b>Manual</b>base de conhecimento</span><span><b>Registros</b>dados com chave</span><span><b>Conectores e Plano B</b>ferramentas e MCP</span><span><b>Pergunte ao Company Brain</b>RAG</span><span><b>Cockpit</b>inferência sobre a base</span>
-      </div>`, layout: 'largo',
-      notas: 'Mostre onde cada conceito aparece no jogo. Diga que dentro de uma rodada nenhuma mesa depende de outra: a integração acontece pela fonte, entre as rodadas.',
+      <ol class="apr-jornada apr-anim" style="--o:4">
+        <li><b>Nivelar</b><strong>Agora, nesta abertura</strong><span>IA genérica e IA com contexto; pesos e contexto.</span></li>
+        <li><b>Conscientizar</b><strong>Prova 1</strong><span>Sem base, a IA não sabe o que a empresa deve fazer. Com o Manual, aplica as regras certas.</span></li>
+        <li><b>Expandir</b><strong>Provas 2 e 3, nas rodadas</strong><span>Outra IA acha o dado pela chave e pela origem. O cockpit muda, a liderança pergunta e decide.</span></li>
+      </ol>
+    </div>`, layout: 'largo',
+      notas: 'Mostre o caminho do dia e o que observar em cada prova. Dentro de uma rodada nenhuma mesa depende de outra: a integração acontece pela fonte, entre as rodadas. Combinados: tudo é fictício, ninguém é avaliado pela habilidade técnica, não comparamos marcas de IA entre si e toda pergunta é bem-vinda. A IA é instrumento; o protagonista é quem está na mesa.',
     },
     {
       tempo: 30, olho: 'Para jogar bem', titulo: 'Três regras para o Company Brain funcionar',
       visual: `<ol class="apr-regras">
-        <li class="apr-anim" style="--o:1"><b>1</b>Se não está no Company Brain, não aconteceu.</li>
-        <li class="apr-anim" style="--o:2"><b>2</b>Todo registro tem chave, como PED-001, e fonte.</li>
-        <li class="apr-anim" style="--o:3"><b>3</b>Pergunte à fonte, não à memória de alguém.</li>
+        <li class="apr-anim" style="--o:1"><b>1</b><span>Se não está no Company Brain, não aconteceu.<small>Rascunho da IA não é fato: vale o que a mesa publicou.</small></span></li>
+        <li class="apr-anim" style="--o:2"><b>2</b><span>Todo registro tem identidade e origem.<small>Identidade é a chave, como PED-001. Origem é quem publicou, em que arquivo e rodada.</small></span></li>
+        <li class="apr-anim" style="--o:3"><b>3</b><span>Pergunte à fonte do dado, não à memória de alguém.<small>Vale a versão mais recente publicada, não o número que alguém lembra.</small></span></li>
       </ol>
       <div class="apr-fim apr-anim" style="--o:4"><button type="button" class="btn primario grande" data-apr="fechar">Começar o jogo</button><span>Company Brain · uma experiência <img src="/brand/biti9-logo-completa-branco.svg" alt="BITi9" width="54" height="26"></span></div>`, layout: 'largo',
-      notas: 'Feche com as três regras e chame o play. Total previsto: cerca de 10 minutos.',
+      notas: 'Feche com as três regras e chame o play. Elas são o SIPOC na prática: a regra 1 cuida da saída, a regra 2 do fornecedor e da entrada, a regra 3 do cliente. Total previsto: cerca de 10 minutos.',
     },
   ];
 
