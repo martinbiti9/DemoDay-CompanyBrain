@@ -165,7 +165,7 @@ Cada área só altera as próprias colunas. Vale a versão mais recente (rodadas
 
 ## IA do jogo (Gemini 4)
 
-Sem configuração, "Pergunte ao Company Brain" recupera os trechos mais relevantes (BM25) e monta o **prompt aumentado** para colar em qualquer IA. Com `GEMINI_API_KEY`, o jogo usa o **Gemini 4 Argon** (`gemini-4-argon`), o modelo principal de raciocínio da geração Gemini 4. Se a chave não tiver acesso a ele, cada chamada tenta uma vez o modelo reserva `GEMINI_FALLBACK_MODEL` (padrão: `gemini-3.8-flash`). Para trocar o modelo, use `GEMINI_MODEL`; para usar Anthropic ou OpenAI, defina `LLM_PROVIDER`, `LLM_API_KEY` e `LLM_MODEL`.
+Sem configuração, "Pergunte ao Company Brain" recupera os trechos mais relevantes (BM25) e monta o **prompt aumentado** para colar em qualquer IA. Com `GEMINI_API_KEY`, o jogo usa o **Gemini 4 Hydrogen** (`gemini-4-hydrogen`), com perfis de `thinkingLevel` por função. Se o modelo principal estiver indisponível ou atingir limite de cota, a chamada tenta o modelo reserva `GEMINI_FALLBACK_MODEL` (padrão: `gemini-3.1-flash-lite`). Para trocar o modelo, use `GEMINI_MODEL`; para usar Anthropic ou OpenAI, defina `LLM_PROVIDER`, `LLM_API_KEY` e `LLM_MODEL`.
 
 Cada chamada de IA tem instrução e nível de raciocínio de acordo com a função (no Gemini 4 a temperatura é ignorada; quem regula qualidade, tempo e custo é o nível de raciocínio):
 

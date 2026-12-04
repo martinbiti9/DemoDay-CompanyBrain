@@ -3,20 +3,35 @@
 // mantendo compatibilidade opcional com Anthropic e OpenAI via LLM_PROVIDER.
 const { GoogleGenAI, ThinkingLevel } = require('@google/genai');
 
-// Gemini 4 Argon: o modelo principal de raciocínio da geração Gemini 4 na Gemini API.
-// Se a chave não tiver acesso a ele, o jogo tenta uma vez o modelo reserva (GEMINI_FALLBACK_MODEL).
-const DEFAULT_GEMINI_MODEL = 'gemini-4-argon';
-const DEFAULT_FALLBACK_MODEL = 'gemini-3.8-flash';
-// O Gemini 4 usa parte do limite de saída para pensar; o guia de migração pede pelo menos 32K.
-const GEMINI_MAX_OUTPUT = 32768;
+// Gemini 4 Hydrogen: modelo padrão da geração Gemini 4 na Gemini API (rápido, alta qualidade e compatível com chaves gratuitas e pagas).
+// Se o modelo principal estiver indisponível ou atingir limite de cota, a chamada tenta o modelo reserva (GEMINI_FALLBACK_MODEL).
+const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+const DEFAULT_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
+const DEPRECATED_GEMINI_MODELS = new Set([
+  'gemini-1.5-flash',
+  'gemini-1.5-pro',
+  'gemini-pro',
+  'gemini-2.0-flash',
+  'gemini-2.0-pro',
+  'gemini-2.0-flash-thinking',
+  'gemini-3.8-flash',
+]);
 
-// Cada chamada de IA tem um perfil de acordo com a função. No Gemini 4, a temperatura é ignorada:
-// quem controla qualidade, tempo e custo é o nível de raciocínio.
+function normalizeGeminiModel(raw) {
+  const cleaned = String(raw || '').trim().replace(/^models\//i, '');
+  if (!cleaned) return '';
+  if (!/^gemini-[a-z0-9]+(?:[._-][a-z0-9]+)*$/i.test(cleaned)) return '';
+  if (DEPRECATED_GEMINI_MODELS.has(cleaned.toLowerCase())) return '';
+  return cleaned;
+}
+
+// Cada chamada de IA tem um perfil de acordo com a função. No Gemini 4, não enviamos temperatura nem maxOutputTokens fixo
+// (o tamanho da resposta é orientado na systemInstruction): quem controla qualidade, tempo e custo é o nível de raciocínio.
 const PERFIS = {
-  analista: { thinking: 'high', maxTokens: 4000, timeoutMs: 180000 }, // Pergunte ao Company Brain: leitura profunda e resposta natural
-  extracao: { thinking: 'medium', maxTokens: 6000, timeoutMs: 150000 }, // inferência estruturada de indicadores (JSON fiel aos documentos)
-  arquivista: { thinking: 'medium', maxTokens: 6000, timeoutMs: 120000 }, // Plano B: organizar o texto colado sem inventar nada
-  agente: { thinking: 'low', maxTokens: 1500, timeoutMs: 90000 }, // agentes das mesas sem pessoas: textos de trabalho curtos e rápidos
+  analista: { thinking: 'medium', maxTokens: 4000, timeoutMs: 120000 }, // Pergunte ao Company Brain: leitura profunda com boa velocidade
+  extracao: { thinking: 'low', maxTokens: 6000, timeoutMs: 120000 }, // inferência estruturada de indicadores (JSON fiel aos documentos)
+  arquivista: { thinking: 'low', maxTokens: 6000, timeoutMs: 90000 }, // Plano B: organizar o texto colado sem inventar nada
+  agente: { thinking: 'low', maxTokens: 1500, timeoutMs: 60000 }, // agentes das mesas sem pessoas: textos de trabalho curtos e rápidos
 };
 const NIVEL = { low: ThinkingLevel.LOW, medium: ThinkingLevel.MEDIUM, high: ThinkingLevel.HIGH };
 const perfilDe = options => PERFIS[(options && options.perfil) || 'analista'] || PERFIS.analista;
@@ -38,7 +53,7 @@ function getGeminiClient(apiKey) {
       apiKey,
       httpOptions: {
         headers: { 'User-Agent': 'aistudio-build' },
-        timeout: 180000,
+        timeout: 120000,
       },
     });
   }
@@ -56,7 +71,9 @@ function cfg() {
 
   const geminiKey = (process.env.GEMINI_API_KEY || (explicitProvider === 'gemini' ? explicitKey : '')).trim();
   if (geminiKey) {
-    const model = (process.env.GEMINI_MODEL || (explicitProvider === 'gemini' ? explicitModel : '') || DEFAULT_GEMINI_MODEL).trim();
+    const model = normalizeGeminiModel(process.env.GEMINI_MODEL)
+      || (explicitProvider === 'gemini' ? normalizeGeminiModel(explicitModel) : '')
+      || DEFAULT_GEMINI_MODEL;
     return { provider: 'gemini', key: geminiKey, model };
   }
 
@@ -84,8 +101,8 @@ function isRetryableError(err) {
 
 function formatError(err) {
   const msg = String((err && err.message) || 'Erro desconhecido ao consultar a IA');
-  if (/API_KEY_INVALID|API key not valid|401|403/i.test(msg)) {
-    return 'Chave da API Gemini inválida ou sem permissão no servidor.';
+  if (/API_KEY_INVALID|API key not valid|401|403|PERMISSION_DENIED/i.test(msg)) {
+    return 'Chave da API Gemini inválida ou sem permissão no servidor. Verifique a chave em Settings > Secrets.';
   }
   if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
     return 'Limite temporário da API Gemini atingido. Tente novamente em alguns segundos.';
@@ -99,24 +116,39 @@ function formatError(err) {
 function isModelUnavailable(err) {
   const status = Number(err && (err.status || err.statusCode || (err.error && err.error.code)));
   const msg = String((err && err.message) || '');
-  return status === 404 || /NOT_FOUND|is not found|not supported for generateContent|model.*(unavailable|not available)/i.test(msg);
+  return status === 404
+    || status === 403
+    || /NOT_FOUND|is not found|not supported for generateContent|model.*(unavailable|not available)|PERMISSION_DENIED|invalid model parameter/i.test(msg);
+}
+function isQuotaError(err) {
+  const status = Number(err && (err.status || err.statusCode || (err.error && err.error.code)));
+  const msg = String((err && err.message) || '');
+  return status === 429 || /\b429\b|RESOURCE_EXHAUSTED|quota/i.test(msg);
 }
 function isThinkingConfigError(err) {
-  return /thinking/i.test(String((err && err.message) || '')) && /INVALID_ARGUMENT|400|not supported|unsupported/i.test(String((err && err.message) || ''));
+  const msg = String((err && err.message) || '');
+  return /thinking/i.test(msg) && /INVALID_ARGUMENT|400|not supported|unsupported/i.test(msg);
+}
+function isMaxTokensError(err) {
+  const msg = String((err && err.message) || '');
+  return /max_?output_?tokens|maxOutputTokens/i.test(msg) && /INVALID_ARGUMENT|400|exceeds|limit/i.test(msg);
 }
 
 async function askGemini(c, prompt, options = {}) {
   const ai = getGeminiClient(c.key);
   const perfil = perfilDe(options);
   const systemInstruction = options.systemInstruction || DEFAULT_SYSTEM_INSTRUCTION;
-  const level = NIVEL[options.thinkingLevel || perfil.thinking] || ThinkingLevel.MEDIUM;
-  const config = { systemInstruction, maxOutputTokens: GEMINI_MAX_OUTPUT, thinkingConfig: { thinkingLevel: level } };
+  const level = NIVEL[options.thinkingLevel || perfil.thinking] || ThinkingLevel.LOW;
+  const config = { systemInstruction, thinkingConfig: { thinkingLevel: level } };
+  if (Number.isFinite(options.maxOutputTokens) && options.maxOutputTokens > 0) {
+    config.maxOutputTokens = options.maxOutputTokens;
+  }
   if (options.responseMimeType) config.responseMimeType = options.responseMimeType;
   if (options.responseSchema) config.responseSchema = options.responseSchema;
-  let model = c.model;
-  const fallback = (process.env.GEMINI_FALLBACK_MODEL || DEFAULT_FALLBACK_MODEL).trim();
+  let model = normalizeGeminiModel(c.model) || DEFAULT_GEMINI_MODEL;
+  const fallback = normalizeGeminiModel(process.env.GEMINI_FALLBACK_MODEL) || DEFAULT_FALLBACK_MODEL;
   let lastErr = null;
-  const maxAttempts = 3;
+  const maxAttempts = 4;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
@@ -130,10 +162,22 @@ async function askGemini(c, prompt, options = {}) {
       return text;
     } catch (err) {
       lastErr = err;
-      // Modelo indisponível para a chave: tenta uma vez o modelo reserva.
-      if (attempt < maxAttempts && model !== fallback && fallback && isModelUnavailable(err)) { model = fallback; continue; }
+      // Modelo indisponível, inválido, sem permissão ou sem cota: troca para o modelo reserva.
+      if (attempt < maxAttempts && model !== fallback && fallback && (isModelUnavailable(err) || isQuotaError(err))) {
+        model = fallback;
+        if (/flash-lite/i.test(model)) delete config.thinkingConfig;
+        continue;
+      }
       // Modelo que não aceita o nível de raciocínio pedido: repete sem ele.
-      if (attempt < maxAttempts && config.thinkingConfig && isThinkingConfigError(err)) { delete config.thinkingConfig; continue; }
+      if (attempt < maxAttempts && config.thinkingConfig && isThinkingConfigError(err)) {
+        delete config.thinkingConfig;
+        continue;
+      }
+      // Limite explícito de tokens rejeitado: repete sem maxOutputTokens.
+      if (attempt < maxAttempts && config.maxOutputTokens && isMaxTokensError(err)) {
+        delete config.maxOutputTokens;
+        continue;
+      }
       if (attempt < maxAttempts && isRetryableError(err)) {
         await new Promise(r => setTimeout(r, attempt * 700));
         continue;
@@ -228,4 +272,4 @@ async function askJson(prompt, options = {}) {
   return parseJsonPayload(raw);
 }
 
-module.exports = { enabled, ask, askJson, info, cfg, DEFAULT_GEMINI_MODEL, DEFAULT_FALLBACK_MODEL, DEFAULT_SYSTEM_INSTRUCTION, PERFIS };
+module.exports = { enabled, ask, askJson, info, cfg, normalizeGeminiModel, DEFAULT_GEMINI_MODEL, DEFAULT_FALLBACK_MODEL, DEFAULT_SYSTEM_INSTRUCTION, PERFIS };

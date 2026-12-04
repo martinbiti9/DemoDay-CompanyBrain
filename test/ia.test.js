@@ -36,9 +36,10 @@ const comChave = fn => async () => {
 const textoDe = body => body.contents.map(c => c.parts.map(p => p.text).join('')).join('\n');
 const sistemaDe = body => (body.systemInstruction && body.systemInstruction.parts || []).map(p => p.text).join('');
 
-test('modelo padrão é o Gemini 4 Argon, com nível de raciocínio por função e saída de 32K', comChave(async () => {
-  assert.equal(llm.DEFAULT_GEMINI_MODEL, 'gemini-4-argon');
-  assert.match(llm.info(), /Gemini · gemini-4-argon/);
+test('modelo padrão é o Gemini 4 Hydrogen, com nível de raciocínio por função e sem maxOutputTokens fixo', comChave(async () => {
+  assert.equal(llm.DEFAULT_GEMINI_MODEL, 'gemini-4-hydrogen');
+  assert.equal(llm.DEFAULT_FALLBACK_MODEL, 'gemini-3.1-flash-lite');
+  assert.match(llm.info(), /Gemini · gemini-4-hydrogen/);
   const m = mockGemini(() => ({ text: '{"ok":true}' }));
   try {
     await llm.ask('a', { perfil: 'analista', systemInstruction: 'analista' });
@@ -47,19 +48,24 @@ test('modelo padrão é o Gemini 4 Argon, com nível de raciocínio por função
     await llm.askJson('d', { systemInstruction: 'extração' });
   } finally { m.restaurar(); }
   const niveis = m.chamadas.map(c => c.body.generationConfig.thinkingConfig.thinkingLevel);
-  assert.deepEqual(niveis, ['HIGH', 'LOW', 'MEDIUM', 'MEDIUM'], 'analista pensa mais; agente responde rápido; extração e Plano B no meio');
+  assert.deepEqual(niveis, ['MEDIUM', 'LOW', 'LOW', 'LOW'], 'analista em MEDIUM; agente, Plano B e extração em LOW');
   for (const c of m.chamadas) {
-    assert.match(c.url, /models\/gemini-4-argon:generateContent/);
-    assert.equal(c.body.generationConfig.maxOutputTokens, 32768);
+    assert.match(c.url, /models\/gemini-4-hydrogen:generateContent/);
+    assert.equal(c.body.generationConfig.maxOutputTokens, undefined, 'o tamanho da resposta fica na systemInstruction, sem cortar thinking tokens');
     assert.equal(c.body.generationConfig.temperature, undefined, 'o Gemini 4 ignora temperatura: não é enviada');
   }
   assert.equal(m.chamadas[3].body.generationConfig.responseMimeType, 'application/json');
 }));
 
-test('sem acesso ao Gemini 4 Argon, a chamada usa uma vez o modelo reserva', comChave(async () => {
-  const m = mockGemini(n => (n === 1 ? { status: 404, json: { error: { code: 404, status: 'NOT_FOUND', message: 'models/gemini-4-argon is not found' } } } : { text: 'ok' }));
+test('sem acesso ou sem cota no modelo principal, a chamada usa o modelo reserva gemini-3.1-flash-lite', comChave(async () => {
+  const m = mockGemini(n => (n === 1 ? { status: 404, json: { error: { code: 404, status: 'NOT_FOUND', message: 'models/gemini-4-hydrogen is not found' } } } : { text: 'ok' }));
   try { assert.equal(await llm.ask('x', { perfil: 'analista', systemInstruction: 's' }), 'ok'); } finally { m.restaurar(); }
-  assert.match(m.chamadas[1].url, /gemini-3\.8-flash/);
+  assert.match(m.chamadas[1].url, /gemini-3\.1-flash-lite/);
+  assert.equal(m.chamadas[1].body.generationConfig.thinkingConfig, undefined, 'fallback flash-lite roda sem thinkingConfig forçado');
+
+  const m2 = mockGemini(n => (n === 1 ? { status: 429, json: { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded' } } } : { text: 'ok-quota' }));
+  try { assert.equal(await llm.ask('y', { perfil: 'analista', systemInstruction: 's' }), 'ok-quota'); } finally { m2.restaurar(); }
+  assert.match(m2.chamadas[1].url, /gemini-3\.1-flash-lite/);
 }));
 
 test('a inferência de indicadores usa a própria instrução e o perfil de extração', comChave(async () => {
@@ -70,7 +76,7 @@ test('a inferência de indicadores usa a própria instrução e o perfil de extr
   await game.scan(room, true, { skipAi: true });
   const m = mockGemini(() => ({ text: JSON.stringify({ orders: [], resumo: 'Sem pedidos ainda.' }) }));
   try { await infer.inferFromBrain(room, { force: true, orders: [], kpis: null }); } finally { m.restaurar(); }
-  assert.equal(m.chamadas[0].body.generationConfig.thinkingConfig.thinkingLevel, 'MEDIUM');
+  assert.equal(m.chamadas[0].body.generationConfig.thinkingConfig.thinkingLevel, 'LOW');
   assert.match(sistemaDe(m.chamadas[0].body), /extração e inferência/);
 }));
 
@@ -92,7 +98,7 @@ test('Pergunte ao Company Brain: dossiê completo, conversa anterior e instruç�
   assert.doesNotMatch(r.answer, /—/, 'a resposta sai sem travessão');
   assert.ok(r.dossie > 1000, 'a IA leu o dossiê da partida');
   const body = m.chamadas[0].body;
-  assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, 'HIGH');
+  assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, 'MEDIUM');
   const sys = sistemaDe(body); const pedido = textoDe(body);
   assert.match(sys, /conselheiro experiente/);
   assert.match(sys, /comportamento das pessoas e das áreas/);
@@ -111,3 +117,23 @@ test('a conversa anterior é limitada e limpa', () => {
   assert.equal(h.length, 3);
   assert.ok(h.every(x => x.resposta.length <= 2500));
 });
+
+test('GEMINI_MODEL com placeholder ("...") ou modelo depreciado é ignorado e cai para gemini-4-hydrogen', comChave(async () => {
+  process.env.GEMINI_MODEL = '...';
+  process.env.GEMINI_FALLBACK_MODEL = '...';
+  assert.equal(llm.cfg().model, 'gemini-4-hydrogen');
+  assert.equal(llm.info(), 'Gemini · gemini-4-hydrogen');
+
+  process.env.GEMINI_MODEL = 'gemini-2.0-flash';
+  assert.equal(llm.cfg().model, 'gemini-4-hydrogen');
+
+  process.env.GEMINI_MODEL = 'models/gemini-4-hydrogen';
+  assert.equal(llm.cfg().model, 'gemini-4-hydrogen');
+
+  const m = mockGemini(() => ({ text: 'ok' }));
+  try {
+    process.env.GEMINI_MODEL = '...';
+    assert.equal(await llm.ask('oi', { perfil: 'agente' }), 'ok');
+    assert.match(m.chamadas[0].url, /models\/gemini-4-hydrogen:generateContent/);
+  } finally { m.restaurar(); }
+}));
