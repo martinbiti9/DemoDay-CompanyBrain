@@ -13,13 +13,15 @@ const q = s => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
 class GDriveProvider {
   constructor(cfg, secrets, state) {
-    this.kind = 'gdrive'; this.tok = secrets && secrets.gdrive; this.state = state; // state.rootId é guardado na sala
-    this.rootName = cfg.rootName || 'Company Brain AfroConnect';
-    if (!this.tok) throw new Error('Conecte a conta Google');
+    this.kind = 'gdrive'; this.tok = secrets && secrets.gdrive; this.state = state || {}; // state.rootId é guardado na sala
+    this.rootName = (cfg && cfg.rootName) || 'Company Brain AfroConnect';
+    if (cfg && cfg.rootId && !this.state.rootId) this.state.rootId = String(cfg.rootId).trim();
+    if (!this.tok || !this.tok.access_token) throw new Error('Conecte sua conta Google Drive');
   }
   async h(extra) { return { Authorization: `Bearer ${await accessToken('gdrive', this.tok)}`, ...(extra || {}) }; }
   async api(method, url, body, headers) {
     const r = await fetch(url, { method, headers: await this.h(headers || (body && typeof body === 'string' ? {} : { 'Content-Type': 'application/json' })), body: body && typeof body !== 'string' && !(body instanceof Buffer) ? JSON.stringify(body) : body });
+    if (r.status === 401) throw new Error('Sessão do Google Drive expirou. Clique em "Renovar acesso ao Drive" para reconectar.');
     if (!r.ok) throw new Error(`Google Drive ${r.status}: ${(await r.text()).slice(0, 200)}`);
     return r;
   }
@@ -45,8 +47,16 @@ class GDriveProvider {
   }
   async info() {
     const about = await (await this.api('GET', `${API}/about?fields=user(emailAddress,displayName)`)).json();
-    await this.rootId();
-    return { account: about.user.emailAddress || about.user.displayName, root: `Meu Drive/${this.rootName}` };
+    const id = await this.rootId();
+    let folderLabel = this.rootName;
+    try {
+      const meta = await (await this.api('GET', `${API}/files/${encodeURIComponent(id)}?fields=id,name&supportsAllDrives=true`)).json();
+      if (meta && meta.name) {
+        folderLabel = meta.name;
+        this.rootName = meta.name;
+      }
+    } catch { /* usa rootName informado */ }
+    return { account: (about.user && (about.user.emailAddress || about.user.displayName)) || 'Google Drive', root: `Meu Drive/${folderLabel}`, rootId: id };
   }
   async ensureFolder(rel) { await this.folderId(rel); }
   async writeText(rel, text) {
@@ -58,6 +68,10 @@ class GDriveProvider {
     const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [parent] })}\r\n--${boundary}\r\nContent-Type: text/markdown; charset=UTF-8\r\n\r\n${text}\r\n--${boundary}--`;
     await this.api('POST', `${UP}/files?uploadType=multipart&supportsAllDrives=true`, Buffer.from(body, 'utf8'), { 'Content-Type': `multipart/related; boundary=${boundary}` });
   }
+  async trashFile(fileId) {
+    if (!fileId) throw new Error('Arquivo sem identificador no Google Drive');
+    await this.api('PATCH', `${API}/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`, { trashed: true });
+  }
   async list() {
     const out = [];
     const walk = async (id, rel, depth) => {
@@ -66,7 +80,7 @@ class GDriveProvider {
       do {
         const query = `'${id}' in parents and trashed=false`;
         const r = await (await this.api('GET', `${API}/files?q=${encodeURIComponent(query)}&fields=nextPageToken,files(id,name,mimeType,modifiedTime,size,md5Checksum,version)&pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true${pageToken ? '&pageToken=' + pageToken : ''}`)).json();
-        for (const f of r.files) {
+        for (const f of (r.files || [])) {
           const p = rel ? `${rel}/${f.name}` : f.name;
           if (f.mimeType === FOLDER) await walk(f.id, p, depth + 1);
           else out.push({ id: f.id, path: p, name: f.name, mime: f.mimeType, size: Number(f.size || 0), modified: f.modifiedTime, version: f.version || f.modifiedTime });

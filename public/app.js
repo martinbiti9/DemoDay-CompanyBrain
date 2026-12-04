@@ -10,6 +10,31 @@
   const dec = v => (v === null || v === undefined ? null : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
   const hora = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   const areaNome = (S, k) => (k === 'ceo' ? 'CEO' : k === 'conhecimento' ? 'Conhecimento' : k === 'raiz' ? 'Raiz' : (S && S.areas && S.areas[k] ? S.areas[k].nome : k));
+  function formatRagAnswer(text) {
+    const inline = s => esc(s)
+      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\[(\d{1,2})\]/g, '<span class="rag-cite">[$1]</span>');
+    const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+    const out = [];
+    let inList = false;
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line) {
+        if (inList) { out.push('</ul>'); inList = false; }
+        continue;
+      }
+      const m = line.match(/^[-*•]\s+(.*)$/);
+      if (m) {
+        if (!inList) { out.push('<ul>'); inList = true; }
+        out.push(`<li>${inline(m[1])}</li>`);
+      } else {
+        if (inList) { out.push('</ul>'); inList = false; }
+        out.push(`<p>${inline(line)}</p>`);
+      }
+    }
+    if (inList) out.push('</ul>');
+    return out.join('');
+  }
 
   // ---------- Sessão ----------
   const owner = { get: () => { try { return JSON.parse(localStorage.getItem('cb_owner') || 'null'); } catch { return null; } }, set: v => localStorage.setItem('cb_owner', JSON.stringify(v)), clear: () => localStorage.removeItem('cb_owner') };
@@ -17,8 +42,81 @@
 
   let S = null; let receivedAt = 0; let hello = null; let config = null;
   let ownerTab = null; let rag = { q: '', res: null, busy: false }; const decisions = {}; let lastCardsSeen = {};
+  let setupAiSel = {}; let setupOpenByStage = {};
   const COPY = new Map(); const COPY_IDS = new Map(); let copyN = 0;
   const copyId = text => { let id = COPY_IDS.get(text); if (!id) { id = 'c' + (++copyN); COPY_IDS.set(text, id); COPY.set(id, text); } return id; };
+
+  const SETUP_STEPS = ['roles', 'manual', 'install'];
+  function setupStorageKey(a) { return `cb_setup_${S && S.room ? S.room.id : 'x'}_${a.key}`; }
+  function getSetupDone(a) {
+    try { const j = JSON.parse(localStorage.getItem(setupStorageKey(a)) || '{}'); return j && typeof j === 'object' ? j : {}; } catch { return {}; }
+  }
+  function toggleSetupDone(a, stepId) {
+    const cur = getSetupDone(a);
+    cur[stepId] = !cur[stepId];
+    try { localStorage.setItem(setupStorageKey(a), JSON.stringify(cur)); } catch { /* sem storage */ }
+  }
+  function defaultAiIdForMesa(a) {
+    const n = String((a && a.ia) || '').toLowerCase();
+    if (n.includes('gemini')) return 'gemini';
+    if (n.includes('claude')) return 'claude';
+    if (n.includes('copilot')) return 'copilot';
+    if (n.includes('chatgpt')) return 'chatgpt';
+    return 'outra';
+  }
+  function providerLabel(p) {
+    return ({ gdrive: 'Google Drive', onedrive: 'OneDrive', github: 'GitHub', local: 'Pasta local' })[p] || 'Company Brain';
+  }
+  function prova1NoteKey(a) { return `cb_p1note_${S && S.room ? S.room.id : 'x'}_${a.key}`; }
+  function getProva1Note(a) {
+    try { return localStorage.getItem(prova1NoteKey(a)) || ''; } catch { return ''; }
+  }
+  function setProva1Note(a, val) {
+    try { localStorage.setItem(prova1NoteKey(a), String(val || '').slice(0, 1200)); } catch { /* sem storage */ }
+  }
+  function buildProva1ActionText(a) {
+    const base = a.prova1Action || '';
+    const note = getProva1Note(a).trim();
+    if (!note) return base;
+    return base.replace(/\[cole aqui[^\]]*Conversa A[^\]]*\]/i, note);
+  }
+  const planBDraft = {};
+  const planBState = { busy: false, last: {} };
+  const decisaoDraft = {};
+  function stageAreaKey(a) { return `${S && S.stage ? S.stage.id : 'pre'}:${a ? a.key : ''}`; }
+  function resolvePromptText(p, decObj) {
+    let text = String((p && p.texto) || '');
+    if (p && p.decisao && decObj) {
+      const val = decObj.opcao || decObj.texto || '';
+      const full = decObj.porque ? `${val} (Motivo: ${decObj.porque})` : val;
+      if (full) text = text.replace(/\{\{DECISAO\}\}/g, full);
+    }
+    return text;
+  }
+  function checkinDraftKey(a) { return `cb_checkin_${S && S.room ? S.room.id : 'x'}_${a.key}`; }
+  function getCheckinDraft(a) {
+    try { const j = JSON.parse(localStorage.getItem(checkinDraftKey(a)) || '{}'); return j && typeof j === 'object' ? j : {}; } catch { return {}; }
+  }
+  function setCheckinDraft(a, patchObj) {
+    const cur = { ...getCheckinDraft(a), ...patchObj };
+    try { localStorage.setItem(checkinDraftKey(a), JSON.stringify(cur)); } catch { /* sem storage */ }
+    return cur;
+  }
+  function selectedAiName(a) {
+    const guides = (a && a.aiGuides) || [];
+    const chosenId = setupAiSel[a.key] || defaultAiIdForMesa(a);
+    const g = guides.find(x => x.id === chosenId);
+    return (g && g.nome) || (a && a.ia) || 'sua IA';
+  }
+  function buildCheckinPromptText(a) {
+    let text = a.checkinPrompt || '';
+    const draft = getCheckinDraft(a);
+    const iaName = (draft.ia !== undefined ? draft.ia : selectedAiName(a)).trim();
+    const papeis = (draft.papeis || '').trim();
+    if (iaName) text = text.replace('(escreva o nome da IA usada nesta mesa)', iaName);
+    if (papeis) text = text.replace('(nomes ou apelidos de Líder, Piloto da IA, Guardião, Porta-voz e Auditor)', papeis);
+    return text;
+  }
 
   // ---------- Rotas ----------
   function route() {
@@ -28,12 +126,357 @@
   }
   const go = (p) => { location.hash = '#/' + p; };
 
+  // ---------- Persistência na nuvem (Firestore) ----------
+  const dbGames = { list: [], loaded: false, loading: false, error: null, confirmDeleteId: null, viewer: null, viewerId: null, viewerLoading: false, viewerError: null, viewerTab: 'cockpit' };
+  let lastSavedSig = '';
+  let saveTimer = null;
+  let restoringRoom = false;
+
+  // ---------- Google Drive (OAuth client-side + explorador de pastas) ----------
+  const gdriveUi = {
+    busy: false,
+    loadingFolders: false,
+    foldersOpen: false,
+    search: '',
+    folders: [],
+    selectedFolder: null, // { id, name }
+    rootNameDraft: '',
+    error: null,
+    uploadOpen: false,
+    uploadArea: '00_Conhecimento',
+    uploadName: '',
+    uploadContent: '',
+  };
+
+  function gdriveIcon() {
+    if (window.CompanyBrainDrive && window.CompanyBrainDrive.googleIconHtml) {
+      return window.CompanyBrainDrive.googleIconHtml;
+    }
+    return '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.83.86-3.04.86-2.34 0-4.33-1.58-5.04-3.71H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.96 10.71A5.4 5.4 0 0 1 3.68 9c0-.59.1-1.17.28-1.71V4.96H.96A9 9 0 0 0 0 9c0 1.45.35 2.82.96 4.04l3-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.59C13.46.89 11.43 0 9 0A9 9 0 0 0 .96 4.96l3 2.33C4.67 5.16 6.66 3.58 9 3.58z"/></svg>';
+  }
+
+  function gsiButtonHtml(label, act, opts = {}) {
+    const disabled = opts.disabled ? 'disabled' : '';
+    const extraClass = opts.full ? ' gsi-full' : '';
+    return `<button type="button" class="gsi-material-button${extraClass}" data-act="${esc(act)}" ${disabled}>
+      <div class="gsi-material-button-state"></div>
+      <div class="gsi-material-button-content-wrapper">
+        <div class="gsi-material-button-icon">${gdriveIcon()}</div>
+        <span class="gsi-material-button-contents">${esc(label)}</span>
+      </div>
+    </button>`;
+  }
+
+  // Modal de confirmação explícita (sem window.confirm / window.alert)
+  function confirmDialog({ title, message, details = [], confirmLabel = 'Confirmar', cancelLabel = 'Cancelar', danger = false }) {
+    return new Promise(resolve => {
+      const existing = document.getElementById('cb-confirm-backdrop');
+      if (existing) existing.remove();
+      const backdrop = document.createElement('div');
+      backdrop.id = 'cb-confirm-backdrop';
+      backdrop.className = 'cb-modal-backdrop';
+      backdrop.innerHTML = `<div class="cb-modal" role="dialog" aria-modal="true" aria-labelledby="cb-modal-title">
+        <div class="cb-modal-head">
+          <h3 id="cb-modal-title">${esc(title)}</h3>
+        </div>
+        <div class="cb-modal-body">
+          <p>${esc(message)}</p>
+          ${details && details.length ? `<ul class="cb-modal-list">${details.map(item => `<li>${esc(item)}</li>`).join('')}</ul>` : ''}
+        </div>
+        <div class="cb-modal-actions">
+          <button type="button" class="btn mini fantasma" data-modal-cancel>${esc(cancelLabel)}</button>
+          <button type="button" class="btn mini ${danger ? 'perigo' : 'primario'}" data-modal-ok>${esc(confirmLabel)}</button>
+        </div>
+      </div>`;
+      const finish = (val) => {
+        document.removeEventListener('keydown', onKey);
+        backdrop.remove();
+        resolve(val);
+      };
+      const onKey = (ev) => {
+        if (ev.key === 'Escape') finish(false);
+      };
+      backdrop.addEventListener('click', ev => {
+        if (ev.target === backdrop || ev.target.closest('[data-modal-cancel]')) finish(false);
+        else if (ev.target.closest('[data-modal-ok]')) finish(true);
+      });
+      document.addEventListener('keydown', onKey);
+      document.body.appendChild(backdrop);
+      const okBtn = backdrop.querySelector('[data-modal-ok]');
+      if (okBtn) okBtn.focus();
+    });
+  }
+
+  async function ensureDriveToken({ forceConsent = false } = {}) {
+    if (!window.CompanyBrainDrive) {
+      throw new Error('Integração Google Drive ainda está carregando. Tente novamente em instantes.');
+    }
+    const existing = !forceConsent && window.CompanyBrainDrive.getToken();
+    if (existing) return existing;
+    const res = await window.CompanyBrainDrive.connect({ forceConsent });
+    return res.accessToken;
+  }
+
+  async function gdriveConnectRoom({ forceConsent = false } = {}) {
+    const o = owner.get();
+    if (!o) return toast('Sala não encontrada');
+    const rootInput = document.getElementById('root-gdrive');
+    const rootName = (gdriveUi.selectedFolder && gdriveUi.selectedFolder.name)
+      || (rootInput ? rootInput.value.trim() : '')
+      || gdriveUi.rootNameDraft
+      || `Company Brain AfroConnect - ${S ? S.room.name : 'Sala'}`;
+    const rootId = gdriveUi.selectedFolder ? gdriveUi.selectedFolder.id : '';
+
+    gdriveUi.busy = true;
+    gdriveUi.error = null;
+    render();
+    try {
+      const token = await ensureDriveToken({ forceConsent });
+      const resp = await fetch(`/api/rooms/${encodeURIComponent(o.id)}/gdrive/connect`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'authorization': `Bearer ${token}`,
+          'x-owner-key': o.key,
+        },
+        body: JSON.stringify({ rootName, rootId }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        if (resp.status === 401 && window.CompanyBrainDrive) window.CompanyBrainDrive.clearToken();
+        throw new Error(data.erro || 'Não foi possível conectar o Google Drive.');
+      }
+      gdriveUi.error = null;
+      toast(`Google Drive conectado: ${data.storage && data.storage.root ? data.storage.root : rootName}`);
+    } catch (err) {
+      gdriveUi.error = err && err.message ? err.message : 'Erro ao conectar Google Drive.';
+      toast(gdriveUi.error);
+    } finally {
+      gdriveUi.busy = false;
+      render();
+    }
+  }
+
+  async function gdriveRefreshRoomToken() {
+    const o = owner.get();
+    if (!o) return;
+    gdriveUi.busy = true;
+    gdriveUi.error = null;
+    render();
+    try {
+      const token = await ensureDriveToken({ forceConsent: true });
+      const resp = await fetch(`/api/rooms/${encodeURIComponent(o.id)}/gdrive/refresh-token`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'authorization': `Bearer ${token}`,
+          'x-owner-key': o.key,
+        },
+        body: JSON.stringify({}),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) throw new Error(data.erro || 'Falha ao renovar acesso ao Google Drive.');
+      toast('Acesso ao Google Drive renovado e sincronizado!');
+    } catch (err) {
+      gdriveUi.error = err && err.message ? err.message : 'Erro ao renovar acesso ao Google Drive.';
+      toast(gdriveUi.error);
+    } finally {
+      gdriveUi.busy = false;
+      render();
+    }
+  }
+
+  async function gdriveBrowseFolders() {
+    if (!window.CompanyBrainDrive) return toast('Google Drive ainda carregando…');
+    gdriveUi.loadingFolders = true;
+    gdriveUi.foldersOpen = true;
+    gdriveUi.error = null;
+    render();
+    try {
+      const folders = await window.CompanyBrainDrive.listFolders(gdriveUi.search);
+      gdriveUi.folders = folders;
+    } catch (err) {
+      gdriveUi.error = err && err.message ? err.message : 'Não foi possível listar pastas do Google Drive.';
+      toast(gdriveUi.error);
+    } finally {
+      gdriveUi.loadingFolders = false;
+      render();
+    }
+  }
+
+  const dataHora = t => {
+    if (!t) return '—';
+    try { return new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }); }
+    catch { return '—'; }
+  };
+  const statusLabel = s => ({ setup: 'Preparação', running: 'Em andamento', paused: 'Pausado', ended: 'Encerrado' })[s] || 'Preparação';
+
+  function persistSig(p) {
+    if (!p) return '';
+    const k = p.kpis || {};
+    return JSON.stringify([
+      p.id, p.name, p.status, p.stageIndex, p.stageId,
+      p.storage && p.storage.provider, p.storage && p.storage.connected, p.storage && p.storage.seeded,
+      p.brainTotal, (p.orders || []).length, (p.snapshots || []).length,
+      (p.learnings || []).length, (p.teamDecisions || []).length,
+      Object.keys(p.decisions || {}).length, (p.timeline || []).length,
+      k.carteira, k.receitaRealizada, k.resultado, k.caixa, k.alertas, k.pontualidade, k.satisfacao,
+    ]);
+  }
+
+  async function persistRoomNow(snap, ownerKey, { silent = true } = {}) {
+    if (!window.CompanyBrainDB || !window.CompanyBrainAuth || window.CompanyBrainAuth.getState().status !== 'ready') return false;
+    if (!snap || !snap.id || !ownerKey) return false;
+    try {
+      const res = await window.CompanyBrainDB.saveGame(snap, ownerKey);
+      if (res && res.ok) {
+        lastSavedSig = persistSig(snap);
+        if (!silent) toast(res.locked ? 'Partida encerrada já arquivada no banco de dados' : 'Partida salva no banco de dados');
+        return true;
+      }
+    } catch (e) {
+      if (!silent) toast('Não foi possível salvar no banco de dados: ' + (e.message || 'erro'));
+    }
+    return false;
+  }
+
+  function scheduleAutoPersist(stateObj) {
+    if (!stateObj || stateObj.role !== 'owner' || !stateObj.persist) return;
+    const o = owner.get();
+    if (!o || o.id !== stateObj.room.id || !o.key) return;
+    const sig = persistSig(stateObj.persist);
+    if (sig === lastSavedSig) return;
+    clearTimeout(saveTimer);
+    const immediate = stateObj.game && stateObj.game.status === 'ended';
+    saveTimer = setTimeout(() => {
+      persistRoomNow(stateObj.persist, o.key, { silent: true });
+    }, immediate ? 200 : 1400);
+  }
+
+  async function refreshSavedGames(force = false) {
+    if (!window.CompanyBrainDB || !window.CompanyBrainAuth || window.CompanyBrainAuth.getState().status !== 'ready') return;
+    if (dbGames.loading || (dbGames.loaded && !force)) return;
+    dbGames.loading = true; dbGames.error = null;
+    if (shell === 'jogos') render();
+    try {
+      dbGames.list = await window.CompanyBrainDB.listMyGames();
+      dbGames.loaded = true;
+    } catch (e) {
+      dbGames.error = 'Não foi possível carregar as partidas salvas.';
+      console.error(e);
+    } finally {
+      dbGames.loading = false;
+      render();
+    }
+  }
+
+  async function loadSavedGameViewer(id) {
+    if (!window.CompanyBrainDB || !id) return;
+    if (dbGames.viewerLoading && dbGames.viewerId === id) return;
+    dbGames.viewerId = id;
+    dbGames.viewerLoading = true;
+    dbGames.viewerError = null;
+    dbGames.viewer = null;
+    render();
+    try {
+      const g = await window.CompanyBrainDB.getGame(id);
+      if (!g) dbGames.viewerError = 'Partida não encontrada ou sem permissão de acesso.';
+      else dbGames.viewer = g;
+    } catch (e) {
+      dbGames.viewerError = 'Não foi possível ler os dados desta partida.';
+      console.error(e);
+    } finally {
+      dbGames.viewerLoading = false;
+      render();
+    }
+  }
+
+  async function resumeSavedGame(gameDoc) {
+    if (!gameDoc || !gameDoc.id || !gameDoc.ownerKey) {
+      toast('Dados insuficientes para retomar esta partida');
+      return;
+    }
+    try {
+      const res = await fetch('/api/rooms/restore', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(gameDoc),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        toast((data && data.erro) || 'Não foi possível restaurar a partida');
+        return;
+      }
+      owner.set({ id: data.id, key: data.ownerKey, name: data.name || gameDoc.name });
+      ownerTab = gameDoc.status === 'setup' ? 'setup' : (gameDoc.status === 'ended' ? 'cockpit' : 'controle');
+      hello = null; S = null;
+      lastSavedSig = persistSig(gameDoc);
+      toast(data.reconnected ? 'Partida retomada com Company Brain reconectado' : 'Partida retomada do ponto salvo');
+      go('sala');
+    } catch (e) {
+      toast('Erro ao restaurar partida no servidor');
+    }
+  }
+
+  function downloadTextFile(filename, content, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function exportSavedCsv(g) {
+    const cols = ['pedido', 'cliente', 'qtd', 'preco', 'desconto', 'prazo', 'status', 'estoque', 'compra', 'custo_compra', 'logistica', 'previsao', 'viabilidade', 'custo_real', 'receita', 'custo', 'margem', 'parecer', 'recebido', 'pago', 'decisao', 'margem_aprovacao', 'contato', 'dia_entrega', 'entregues', 'nota', 'ocorrencia'];
+    const csvEsc = v => { const s = v === null || v === undefined ? '' : String(v); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const rows = (g.orders || []).map(o => cols.map(c => csvEsc(c === 'margem' && o.margem !== null && o.margem !== undefined ? (o.margem * 100).toFixed(2) : o[c])).join(';'));
+    const csv = '\uFEFF' + [cols.join(';'), ...rows].join('\n');
+    downloadTextFile(`company_brain_${g.id}_pedidos.csv`, csv, 'text/csv;charset=utf-8');
+  }
+
+  function exportSavedJson(g) {
+    const safe = { ...g };
+    delete safe.ownerKey;
+    downloadTextFile(`company_brain_${g.id}_relatorio.json`, JSON.stringify(safe, null, 2), 'application/json;charset=utf-8');
+  }
+
   // ---------- Socket ----------
   const socket = io({ transports: ['websocket', 'polling'] });
   socket.on('connect', () => { if (hello) socket.emit('hello', hello, onHello); });
-  socket.on('state', st => { S = st; receivedAt = Date.now(); render(); });
-  function onHello(r) {
-    if (!r || !r.ok) { toast((r && r.erro) || 'Não foi possível entrar'); if (hello && hello.code) codeStore.clear(); hello = null; render(); }
+  socket.on('state', st => {
+    S = st; receivedAt = Date.now();
+    scheduleAutoPersist(st);
+    render();
+  });
+  async function onHello(r) {
+    if (!r || !r.ok) {
+      if (hello && hello.roomId && hello.ownerKey && !restoringRoom && window.CompanyBrainDB && window.CompanyBrainAuth?.getState().status === 'ready') {
+        restoringRoom = true;
+        try {
+          const saved = await window.CompanyBrainDB.getGame(hello.roomId);
+          if (saved && saved.ownerKey === hello.ownerKey) {
+            const resp = await fetch('/api/rooms/restore', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify(saved),
+            });
+            const data = await resp.json();
+            if (resp.ok && data.ok) {
+              restoringRoom = false;
+              toast('Partida recuperada automaticamente do banco de dados');
+              socket.emit('hello', hello, onHello);
+              return;
+            }
+          }
+        } catch (e) { console.error('Falha na recuperação automática:', e); }
+        restoringRoom = false;
+      }
+      toast((r && r.erro) || 'Não foi possível entrar');
+      if (hello && hello.code) codeStore.clear();
+      hello = null;
+      render();
+    }
   }
   function connectAs(h) { hello = h; S = null; if (socket.connected) socket.emit('hello', h, onHello); }
   const emit = (ev, payload) => new Promise(res => socket.emit(ev, payload || {}, r => res(r || { ok: false, erro: 'Sem resposta' })));
@@ -56,7 +499,17 @@
     el.innerHTML = html; el.dataset.filled = '1'; regions.set(id, html);
   }
   let shell = '';
-  function setShell(name, html) { if (shell !== name) { app.querySelector('#live-root')?.live?.dispose(); app.innerHTML = html; shell = name; regions.clear(); } }
+  let authGateSig = '';
+  function setShell(name, html) {
+    if (shell !== name) {
+      app.querySelector('#live-root')?.live?.dispose();
+      app.querySelector('#demo-root')?.demo?.dispose();
+      app.innerHTML = html;
+      shell = name;
+      regions.clear();
+    }
+  }
+  const authBadge = () => (window.CompanyBrainAuth ? window.CompanyBrainAuth.userBadgeHtml() : '');
 
   function remaining() {
     if (!S || S.game.remainingMs === null || S.game.remainingMs === undefined) return null;
@@ -79,7 +532,6 @@
 
   const marca = (dark, href = "#/") => `<a class="marca" href="${href}"><span class="no" aria-hidden="true"></span>Company Brain</a>`;
   const semDados = '<span class="sem">sem dados</span>';
-  const nomeCarta = c => (c.tipo === 'briefing' ? 'Briefing' : `Carta ${esc(c.rodada || '')}`.trim());
   const val = (v, f) => (v === null || v === undefined ? semDados : esc(f(v)));
 
   // ---------- Trilha ----------
@@ -87,23 +539,57 @@
     if (!S) return '';
     const i = S.game.stageIndex; const ended = S.game.status === 'ended';
     return `<ol class="trilha${horizontal ? ' horizontal' : ''}">` + S.stages.map((st, k) => {
-      const cls = (ended || k < i ? 'feito' : k === i ? 'agora' : 'futuro') + (st.extra ? ' extra' : '');
+      const cls = ended || k < i ? 'feito' : k === i ? 'agora' : 'futuro';
       return `<li class="${cls}"><span class="ponto" aria-hidden="true"></span><span class="t">${esc(st.titulo)}</span><span class="s">${esc(st.rodada)}, ${st.min} min${k === i && !ended ? ' (agora)' : ''}</span></li>`;
     }).join('') + '</ol>';
+  }
+
+  function savedGameCardHtml(g, compact = false) {
+    const k = g.kpis || {};
+    const confirming = dbGames.confirmDeleteId === g.id;
+    const prov = g.storage && g.storage.provider ? providerLabel(g.storage.provider) : 'Sem repositório';
+    const stageLine = g.stageRodada ? `${g.stageRodada}: ${g.stageTitle || ''}` : (g.stageTitle || 'Antes de começar');
+    return `<article class="saved-card${compact ? ' compact' : ''}">
+      <div class="saved-card-head">
+        <div>
+          <div class="saved-card-title"><strong>${esc(g.name || 'Sessão Company Brain')}</strong><span class="saved-status st-${esc(g.status || 'setup')}">${esc(statusLabel(g.status))}</span></div>
+          <div class="saved-card-meta">${esc(stageLine)} · ${esc(prov)} · Salvo em ${esc(dataHora(g.updatedAtMs || g.createdAtMs))}</div>
+        </div>
+      </div>
+      <div class="saved-kpis">
+        <span><strong>Carteira:</strong> ${brl(k.carteira) || 'sem dados'}</span>
+        <span><strong>Receita:</strong> ${brl(k.receitaRealizada) || 'sem dados'}</span>
+        <span><strong>Pedidos:</strong> ${(g.orders || []).length}</span>
+        <span><strong>Arquivos:</strong> ${g.brainTotal || (g.filesSummary || []).length}</span>
+        ${k.alertas ? `<span class="saved-alert"><strong>Alertas:</strong> ${k.alertas}</span>` : ''}
+      </div>
+      <div class="linha-acoes saved-actions">
+        <button type="button" class="btn mini primario" data-resume-game="${esc(g.id)}">${g.status === 'ended' ? 'Reabrir sala' : 'Retomar partida'}</button>
+        <a class="btn mini" href="#/jogo?id=${encodeURIComponent(g.id)}">Visualizar dados</a>
+        ${!compact ? (confirming
+          ? `<button type="button" class="btn mini perigo" data-delete-confirm="${esc(g.id)}">Confirmar exclusão</button><button type="button" class="btn mini fantasma" data-delete-cancel>Cancelar</button>`
+          : `<button type="button" class="btn mini fantasma" data-delete-ask="${esc(g.id)}">Excluir</button>`) : ''}
+      </div>
+    </article>`;
   }
 
   // ======================= ENTRADA =======================
   function viewEntrada() {
     const q = route().q; const pre = (q.get('c') || '').toUpperCase().slice(0, 6);
     const o = owner.get();
+    if (!dbGames.loaded && !dbGames.loading) refreshSavedGames(false);
     setShell('entrada', `<div class="entrada">
-      <header class="topo">${marca(true)}<nav class="linha-acoes"><a class="btn primario mini" href="/live">Live Mode</a><a class="btn mini" href="#/casa">Jogue em casa</a></nav></header>
+      <header class="topo">${marca(true)}<nav class="linha-acoes"><a class="btn primario mini" href="#/demo">Modo Demo</a><a class="btn mini" href="#/jogos">Partidas salvas</a><a class="btn mini" href="/live">Live Mode</a><a class="btn mini" href="#/casa">Jogue em casa</a>${authBadge()}</nav></header>
       <main class="palco">
         <div class="palco-texto">
           <h1 class="titulo-gigante"><span>Company</span><span>Brain</span></h1>
           <p class="subtitulo-gigante">The AI First Company</p>
           <div class="fio-areas" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
           <p class="sub-entrada">Quatro mesas, quatro IAs e uma fonte única. Vocês operam uma empresa fictícia, guardam o que sabem no Company Brain e o CEO decide com base nele.</p>
+          <div class="linha-acoes">
+            <a class="btn primario" href="#/demo">Ver Modo Demo (4 bots + Cockpit)</a>
+            <a class="btn" href="#/jogos">Minhas partidas salvas</a>
+          </div>
         </div>
         <div class="porta">
           <form id="form-codigo" autocomplete="off">
@@ -111,45 +597,66 @@
             <div class="codigo-caixas" role="group" aria-label="Código da sua mesa">${[0, 1, 2, 3, 4, 5].map(i => `<input id="cx${i}" inputmode="text" maxlength="1" aria-label="Caractere ${i + 1}" data-i="${i}" value="${esc(pre[i] || '')}">`).join('')}</div>
             <button class="btn primario grande" type="submit">Entrar na mesa</button>
           </form>
-          <p class="porta-nota">O mediador mostra os códigos no telão. Não precisa criar conta.</p>
+          <p class="porta-nota">O mediador mostra os códigos no telão.</p>
           <div class="porta-rodape">
             <a class="btn" href="#/criar">Criar uma sala</a>
             ${o ? `<a class="btn" href="#/sala">Voltar para "${esc(o.name || 'minha sala')}"</a>` : ''}
           </div>
         </div>
       </main>
+      <section class="entrada-salvas" id="entrada-salvas"></section>
       <footer class="rodape">Jogo didático sobre Second Brain corporativo. Todos os dados, empresas e pessoas são fictícios.</footer>
     </div>`);
+    const salvasHtml = dbGames.list.length
+      ? `<div class="entrada-salvas-box"><div class="entrada-salvas-head"><h2>Suas partidas salvas</h2><a class="btn mini" href="#/jogos">Ver todas (${dbGames.list.length})</a></div><div class="saved-grid">${dbGames.list.slice(0, 3).map(g => savedGameCardHtml(g, true)).join('')}</div></div>`
+      : '';
+    patch('entrada-salvas', salvasHtml);
     const boxes = [...app.querySelectorAll('.codigo-caixas input')];
-    boxes.forEach((b, i) => {
-      b.addEventListener('input', () => { b.value = b.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(-1); if (b.value && boxes[i + 1]) boxes[i + 1].focus(); });
-      b.addEventListener('keydown', e => { if (e.key === 'Backspace' && !b.value && boxes[i - 1]) boxes[i - 1].focus(); });
-      b.addEventListener('paste', e => { const t = (e.clipboardData.getData('text') || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (t.length > 1) { e.preventDefault(); boxes.forEach((x, j) => { x.value = t[j] || ''; }); boxes[Math.min(t.length, 5)].focus(); } });
-    });
-    if (!pre) boxes[0].focus({ preventScroll: true });
-    app.querySelector('#form-codigo').addEventListener('submit', e => {
-      e.preventDefault();
-      const code = boxes.map(b => b.value).join('');
-      if (code.length !== 6) return toast('O código tem 6 caracteres');
-      socket.emit('hello', { code }, r => {
-        if (!r || !r.ok) return toast((r && r.erro) || 'Código não encontrado');
-        codeStore.set(code); hello = { code };
-        go(r.role === 'telao' ? 'telao' : 'mesa');
+    if (!boxes[0].dataset.bound) {
+      boxes[0].dataset.bound = '1';
+      boxes.forEach((b, i) => {
+        b.addEventListener('input', () => { b.value = b.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(-1); if (b.value && boxes[i + 1]) boxes[i + 1].focus(); });
+        b.addEventListener('keydown', e => { if (e.key === 'Backspace' && !b.value && boxes[i - 1]) boxes[i - 1].focus(); });
+        b.addEventListener('paste', e => { const t = (e.clipboardData.getData('text') || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (t.length > 1) { e.preventDefault(); boxes.forEach((x, j) => { x.value = t[j] || ''; }); boxes[Math.min(t.length, 5)].focus(); } });
       });
-    });
+      if (!pre) boxes[0].focus({ preventScroll: true });
+      app.querySelector('#form-codigo').addEventListener('submit', e => {
+        e.preventDefault();
+        const code = boxes.map(b => b.value).join('');
+        if (code.length !== 6) return toast('O código tem 6 caracteres');
+        socket.emit('hello', { code }, r => {
+          if (!r || !r.ok) return toast((r && r.erro) || 'Código não encontrado');
+          codeStore.set(code); hello = { code };
+          go(r.role === 'telao' ? 'telao' : 'mesa');
+        });
+      });
+    }
   }
 
   // ======================= CRIAR SALA =======================
   function viewCriar() {
-    setShell('criar', `<header class="topo">${marca()}<a class="btn mini fantasma" href="#/">Início</a></header>
+    setShell('criar', `<header class="topo">${marca()}<div class="linha-acoes"><a class="btn mini" href="#/jogos">Partidas salvas</a><a class="btn mini fantasma" href="#/">Início</a></div></header>
     <main class="pagina" style="max-width:760px">
       <h1>Criar uma sala</h1>
-      <p class="muted">Você é o mediador e faz o papel de CEO. A sala gera um código para cada mesa; ninguém precisa criar conta.</p>
+      <p class="muted">Você é o mediador e faz o papel de CEO. A sala gera um código para cada mesa e salva automaticamente no banco de dados da sua conta para retomar depois.</p>
       <form class="painel" id="form-criar">
         <div class="campo"><label for="nome">Nome da sessão</label><input id="nome" required maxlength="80" value="Sessão Company Brain"></div>
-        <fieldset class="campo" style="border:0;padding:0"><legend style="font-weight:650;font-size:.9rem;margin-bottom:.4rem">Mesas que vão jogar (até 4)</legend>
-          ${AREAS.map((k, i) => `<label style="display:flex;gap:.6rem;align-items:center;margin:.25rem 0"><input type="checkbox" name="area" value="${k}" checked> Mesa ${i + 1}: ${['Comercial', 'Operações', 'Financeiro', 'Pós-Vendas'][i]}</label>`).join('')}
-          <span class="dica">Com menos pessoas, desmarque mesas. Você pode jogar a área que ficar sem mesa.</span>
+        <fieldset class="criar-mesas-fieldset">
+          <legend>Mesas que vão jogar (até 4)</legend>
+          <div class="criar-mesas-grid">
+            ${AREAS.map((k, i) => {
+              const nome = ['Comercial', 'Operações', 'Financeiro', 'Pós-Vendas'][i];
+              const ia = ['ChatGPT', 'Gemini', 'Claude', 'Microsoft Copilot'][i];
+              return `<label class="criar-mesa-opt" style="--c:${COR[k]}">
+                <input type="checkbox" name="area" value="${k}" checked>
+                <span class="criar-mesa-info">
+                  <strong>Mesa ${i + 1}: ${nome}</strong>
+                  <span class="small muted">IA sugerida: ${ia}</span>
+                </span>
+              </label>`;
+            }).join('')}
+          </div>
+          <span class="dica">Mesas desmarcadas ou sem aparelho conectado geram dados sintéticos da AfroConnect automaticamente a cada rodada.</span>
         </fieldset>
         <button class="btn primario" type="submit">Criar sala e gerar códigos</button>
       </form>
@@ -157,38 +664,59 @@
     app.querySelector('#form-criar').addEventListener('submit', async e => {
       e.preventDefault();
       const name = app.querySelector('#nome').value; const areas = [...app.querySelectorAll('input[name=area]:checked')].map(x => x.value);
-      if (!areas.length) return toast('Escolha ao menos uma mesa');
-      const r = await (await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, areas }) })).json();
-      owner.set({ id: r.id, key: r.ownerKey, name }); ownerTab = 'setup'; go('sala');
+      const r = await (await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, areas, planB: true }) })).json();
+      owner.set({ id: r.id, key: r.ownerKey, name });
+      if (r.persist) {
+        await persistRoomNow(r.persist, r.ownerKey, { silent: true });
+        dbGames.loaded = false;
+      }
+      ownerTab = 'setup'; go('sala');
     });
   }
 
   // ======================= SALA DO MEDIADOR =======================
   let provSel = null;
+  let stageActionBusy = null;
+  let stageActionCooldownUntil = 0;
   function viewSala() {
     const o = owner.get();
-    if (!o) { setShell('sala-sem', `<header class="topo">${marca()}</header><main class="pagina"><div class="painel"><h2>Nenhuma sala neste navegador</h2><p>Crie uma sala para receber a chave de mediador.</p><a class="btn primario" href="#/criar">Criar uma sala</a></div></main>`); return; }
+    if (!o) { setShell('sala-sem', `<header class="topo">${marca()}<a class="btn mini" href="#/jogos">Partidas salvas</a></header><main class="pagina"><div class="painel"><h2>Nenhuma sala neste navegador</h2><p>Crie uma nova sala ou retome uma partida salva no banco de dados.</p><div class="linha-acoes"><a class="btn primario" href="#/criar">Criar uma sala</a><a class="btn" href="#/jogos">Abrir partidas salvas</a></div></div></main>`); return; }
     if (!hello || hello.roomId !== o.id) connectAs({ roomId: o.id, ownerKey: o.key });
     const err = route().q.get('erro');
-    setShell('sala', `<header class="topo">${marca()}<div class="linha-acoes"><span class="selo" id="s-online">sala</span><a class="btn mini" href="/live">Live Mode</a><a class="btn mini" href="#/telao" target="_blank" rel="noopener">Abrir telão</a></div></header>
-      <main class="pagina">
-        ${err ? `<div class="aviso">Login não concluído: ${esc(err)}</div>` : ''}
-        <div class="controle-topo"><div id="s-cabeca"></div><div class="linha-acoes" id="s-botoes"></div></div>
-        <nav class="abas" id="s-abas"></nav>
-        <section id="s-corpo"></section>
-      </main>`);
-    if (!S || S.role !== 'owner') { patch('s-corpo', '<p class="muted">Conectando à sala...</p>'); return; }
+    setShell('sala', `<div class="sala-shell">
+      <header class="topo">${marca()}<div class="linha-acoes"><span class="selo" id="s-online">sala</span><button type="button" class="btn mini" data-act="cloud-save">Salvar na nuvem</button><a class="btn mini" href="#/jogos">Partidas salvas</a><a class="btn mini" href="#/demo">Modo Demo</a><a class="btn mini" href="#/telao" target="_blank" rel="noopener">Abrir telão</a>${authBadge()}</div></header>
+      <div class="sala-fixo">
+        <div class="sala-fixo-inner">
+          ${err ? `<div class="aviso">Login não concluído: ${esc(err)}</div>` : ''}
+          <div class="controle-topo"><div id="s-cabeca"></div><div class="linha-acoes" id="s-botoes"></div></div>
+          <nav class="abas" id="s-abas"></nav>
+          <div id="s-trilha"></div>
+        </div>
+      </div>
+      <div class="sala-scroll">
+        <main class="pagina">
+          <section id="s-corpo"></section>
+        </main>
+      </div>
+    </div>`);
+    if (!S || S.role !== 'owner') { patch('s-trilha', ''); patch('s-corpo', '<p class="muted">Conectando à sala...</p>'); return; }
     if (!ownerTab) ownerTab = S.game.status === 'setup' ? 'setup' : 'controle';
     const st = S.stage;
     patch('s-cabeca', `<h1 style="font-size:clamp(1.6rem,3.4vw,2.4rem)">${esc(S.room.name)}</h1><div class="muted">${st ? `${esc(st.rodada)}: ${esc(st.titulo)}` : S.game.status === 'ended' ? 'Jogo encerrado' : 'Antes de começar'}</div>`);
     const running = S.game.status === 'running', paused = S.game.status === 'paused';
+    const stageBusy = !!stageActionBusy || !!S.game.stageBusy;
+    const isLastStage = S.game.stageIndex >= S.stages.length - 1;
+    const nextLabel = stageActionBusy === 'next' || S.game.stageBusy
+      ? (isLastStage ? 'Encerrando…' : 'Avançando…')
+      : (isLastStage ? 'Encerrar jogo' : 'Próxima etapa');
     patch('s-botoes', S.game.status === 'setup' || S.game.stageIndex < 0
-      ? `<button class="btn primario" data-act="start" ${S.storage.connected ? '' : 'disabled title="Conecte o Company Brain primeiro"'}>Dar play no jogo</button>`
+      ? `<button class="btn primario" data-act="start" ${!S.storage.connected || stageBusy ? 'disabled' : ''} ${S.storage.connected ? '' : 'title="Conecte o Company Brain primeiro"'}>${stageActionBusy === 'start' ? 'Iniciando…' : 'Dar play no jogo'}</button>`
       : `<span class="relogio" data-relogio>--:--</span>
-         <button class="btn mini" data-act="prev">Etapa anterior</button>
-         ${running ? '<button class="btn mini" data-act="pause">Pausar</button>' : paused ? '<button class="btn mini" data-act="resume">Retomar</button>' : ''}
-         <button class="btn primario" data-act="next">${S.game.stageIndex >= S.stages.length - 1 ? 'Encerrar jogo' : 'Próxima etapa'}</button>`);
+         <button class="btn mini" data-act="prev" ${stageBusy ? 'disabled' : ''}>${stageActionBusy === 'prev' ? 'Voltando…' : 'Etapa anterior'}</button>
+         ${running ? `<button class="btn mini" data-act="pause" ${stageBusy ? 'disabled' : ''}>Pausar</button>` : paused ? `<button class="btn mini" data-act="resume" ${stageBusy ? 'disabled' : ''}>Retomar</button>` : ''}
+         <button class="btn primario" data-act="next" ${stageBusy ? 'disabled' : ''} aria-busy="${stageBusy}">${nextLabel}</button>`);
     patch('s-abas', [['setup', 'Preparação'], ['controle', 'Sala de controle'], ['cockpit', 'Cockpit'], ['brain', 'Company Brain'], ['graph', 'Grafo']].map(([k, l]) => `<button data-tab="${k}" class="${ownerTab === k ? 'ativa' : ''}">${l}</button>`).join(''));
+    patch('s-trilha', ownerTab === 'controle' && S.game.stageIndex >= 0 ? `<div class="painel sala-trilha-painel">${trilha(true)}</div>` : '');
     patch('s-online', `${AREAS.filter(k => S.mesas[k].active).reduce((s, k) => s + S.mesas[k].online, 0)} aparelho(s) nas mesas`);
     const corpo = ownerTab === 'setup' ? salaSetup() : ownerTab === 'controle' ? salaControle() : ownerTab === 'cockpit' ? cockpit({ owner: true }) : ownerTab === 'graph' ? '<div id="s-network"></div>' : salaBrain();
     patch('s-corpo', corpo);
@@ -200,15 +728,44 @@
   function salaSetup() {
     const s = S.storage; const cfg = config || { oauth: {} };
     const prov = provSel || s.provider || 'local';
+    const canDriveClient = !!(cfg.oauth && cfg.oauth.gdriveClient) || !!window.CompanyBrainDrive;
+    const defaultDriveRoot = (s.config && s.config.rootName) || gdriveUi.rootNameDraft || `Company Brain AfroConnect - ${S.room.name}`;
+    const driveFoldersHtml = gdriveUi.foldersOpen
+      ? `<div class="gdrive-picker">
+          <div class="gdrive-picker-head">
+            <input id="gdrive-folder-search" placeholder="Filtrar pastas do meu Drive…" value="${esc(gdriveUi.search)}">
+            <button type="button" class="btn mini" data-act="gdrive-browse" ${gdriveUi.loadingFolders ? 'disabled' : ''}>${gdriveUi.loadingFolders ? 'Buscando…' : 'Buscar'}</button>
+          </div>
+          ${gdriveUi.loadingFolders
+            ? '<p class="small muted" style="margin:.4rem 0">Carregando pastas do Google Drive…</p>'
+            : gdriveUi.folders.length
+              ? `<ul class="gdrive-folder-list">${gdriveUi.folders.map(f => {
+                  const sel = gdriveUi.selectedFolder && gdriveUi.selectedFolder.id === f.id;
+                  return `<li class="${sel ? 'sel' : ''}">
+                    <span><strong>${esc(f.name)}</strong><br><span class="small muted">${f.shared ? 'Compartilhada · ' : ''}Modificada em ${esc(dataHora(f.modifiedTime))}</span></span>
+                    <button type="button" class="btn mini ${sel ? 'primario' : ''}" data-gdrive-pick-id="${esc(f.id)}" data-gdrive-pick-name="${esc(f.name)}">${sel ? 'Selecionada' : 'Escolher'}</button>
+                  </li>`;
+                }).join('')}</ul>`
+              : '<p class="small muted" style="margin:.4rem 0">Nenhuma pasta encontrada para este filtro. Você pode criar uma nova informando o nome acima.</p>'}
+        </div>`
+      : '';
     const forms = {
       github: `<div class="campo"><label for="gh-repo">Repositório (dono/nome)</label><input id="gh-repo" placeholder="minha-org/company-brain" value="${esc((s.config && s.config.repo) || '')}"></div>
         <div class="grade-2"><div class="campo"><label for="gh-branch">Branch</label><input id="gh-branch" value="${esc((s.config && s.config.branch) || 'main')}"></div><div class="campo"><label for="gh-base">Pasta dentro do repositório</label><input id="gh-base" value="${esc((s.config && s.config.basePath) || 'company-brain')}"></div></div>
         <div class="campo"><label for="gh-token">Token do GitHub (fine-grained, Contents: read and write)</label><input id="gh-token" type="password" placeholder="${s.hasGithubToken ? 'token já salvo no servidor' : 'github_pat_...'}"></div>
         <button class="btn escuro" data-act="conn-github">Conectar GitHub</button>
         <p class="dica">As IAs das mesas leem este mesmo repositório (conector do GitHub). Quando a IA não puder escrever, a mesa cria o arquivo pelo site do GitHub.</p>`,
-      gdrive: `<div class="campo"><label for="root-gdrive">Nome da pasta no Meu Drive</label><input id="root-gdrive" value="${esc('Company Brain AfroConnect - ' + S.room.name)}"></div>
-        ${cfg.oauth.gdrive ? `<a class="btn escuro" data-oauth="gdrive" href="#">Entrar com Google e conectar</a>` : `<div class="aviso">O servidor ainda não tem as credenciais do Google (GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET). Veja o README.</div>`}
-        <p class="dica">Compartilhe a pasta criada com as contas das mesas. As IAs (ChatGPT, Gemini, Claude, Copilot) usam o conector do Google Drive para ler e, quando permitido, salvar.</p>`,
+      gdrive: `<div class="campo"><label for="root-gdrive">Pasta raiz no Meu Drive (nova ou existente)</label><input id="root-gdrive" value="${esc(gdriveUi.selectedFolder ? gdriveUi.selectedFolder.name : defaultDriveRoot)}" ${gdriveUi.selectedFolder ? 'readonly' : ''}></div>
+        ${gdriveUi.selectedFolder ? `<div class="gdrive-selected-pill"><span>Usando pasta existente do Drive: <strong>${esc(gdriveUi.selectedFolder.name)}</strong></span><button type="button" class="btn mini fantasma" data-act="gdrive-clear-folder">Usar nova pasta</button></div>` : ''}
+        ${canDriveClient
+          ? `<div class="linha-acoes" style="margin:.4rem 0 .6rem">
+              ${gsiButtonHtml(gdriveUi.busy ? 'Conectando Google Drive…' : (s.provider === 'gdrive' && s.connected ? 'Reconectar Google Drive' : 'Conectar com Google Drive'), 'conn-gdrive', { disabled: gdriveUi.busy })}
+              <button type="button" class="btn mini" data-act="gdrive-browse" ${gdriveUi.loadingFolders || gdriveUi.busy ? 'disabled' : ''}>${gdriveUi.loadingFolders ? 'Carregando pastas…' : 'Explorar pastas do Drive'}</button>
+            </div>`
+          : `<div class="aviso">Autenticação Google Drive indisponível nesta instância.</div>`}
+        ${gdriveUi.error ? `<div class="aviso">${esc(gdriveUi.error)}</div>` : ''}
+        ${driveFoldersHtml}
+        <p class="dica">O login acontece diretamente com sua conta Google (OAuth no navegador, token mantido apenas em memória). Compartilhe a pasta escolhida com as mesas para que as IAs leiam e salvem arquivos nela.</p>`,
       onedrive: `<div class="campo"><label for="root-onedrive">Nome da pasta no OneDrive</label><input id="root-onedrive" value="${esc('Company Brain AfroConnect - ' + S.room.name)}"></div>
         ${cfg.oauth.onedrive ? `<a class="btn escuro" data-oauth="onedrive" href="#">Entrar com Microsoft e conectar</a>` : `<div class="aviso">O servidor ainda não tem as credenciais da Microsoft (MS_CLIENT_ID e MS_CLIENT_SECRET). Veja o README.</div>`}
         <p class="dica">Compartilhe a pasta com as contas das mesas. O Copilot lê arquivos do OneDrive; as outras IAs leem por conector ou anexo.</p>`,
@@ -217,13 +774,20 @@
         <p class="dica">Ideal para jogar em casa ou testar. Se apontar para uma pasta sincronizada do Drive ou do OneDrive, as IAs escrevem na nuvem e o jogo lê no seu computador.${cfg.localBase ? ` Pasta base: ${esc(cfg.localBase)}` : ''}</p>`,
     };
     const brainFiles = S.files.filter(f => ['conhecimento', 'raiz'].includes(f.area) || f.kind === 'kit');
+    const driveNeedsRefresh = s.provider === 'gdrive' && (!s.connected || !s.hasGdriveToken);
     return `<div class="grade-2" style="align-items:start">
       <div>
         <div class="painel"><h2>1. Onde fica o Company Brain</h2>
           <p class="muted">Escolha o mesmo lugar que as IAs das mesas vão usar. O jogo não recebe arquivos: ele lê o que as IAs (ou as mesas) salvarem lá.</p>
-          <div class="provedores">${[['github', 'GitHub', 'repositório privado'], ['gdrive', 'Google Drive', 'pasta no Meu Drive'], ['onedrive', 'OneDrive', 'pasta da conta Microsoft'], ['local', 'Pasta local', 'neste computador']].map(([k, n, d]) => `<button class="provedor ${prov === k ? 'sel' : ''}" data-prov="${k}"><strong>${n}</strong><span class="small muted">${d}</span></button>`).join('')}</div>
+          <div class="provedores">${[['gdrive', 'Google Drive', 'pasta no Meu Drive'], ['github', 'GitHub', 'repositório privado'], ['onedrive', 'OneDrive', 'pasta da conta Microsoft'], ['local', 'Pasta local', 'neste computador']].map(([k, n, d]) => `<button class="provedor ${prov === k ? 'sel' : ''}" data-prov="${k}"><strong>${n}</strong><span class="small muted">${d}</span></button>`).join('')}</div>
           ${forms[prov]}
-          ${s.connected ? `<div class="ok-msg">Conectado: <strong>${esc(s.root)}</strong> (${esc(s.account || '')})</div>` : s.error ? `<div class="aviso">${esc(s.error)}</div>` : ''}
+          ${s.connected
+            ? `<div class="ok-msg">
+                <div>Conectado: <strong>${esc(s.root)}</strong> (${esc(s.account || '')})</div>
+                ${s.provider === 'gdrive' && s.gdriveRootId ? `<div class="linha-acoes" style="margin-top:.45rem"><a class="btn mini" href="https://drive.google.com/drive/folders/${encodeURIComponent(s.gdriveRootId)}" target="_blank" rel="noopener">Abrir pasta no Google Drive</a><button type="button" class="btn mini fantasma" data-act="gdrive-refresh" ${gdriveUi.busy ? 'disabled' : ''}>Renovar acesso ao Drive</button></div>` : ''}
+              </div>`
+            : s.error ? `<div class="aviso">${esc(s.error)}</div>` : ''}
+          ${driveNeedsRefresh && s.root ? `<div class="aviso" style="margin-top:.6rem"><strong>Acesso ao Google Drive precisa ser renovado</strong> para sincronizar a pasta <em>${esc(s.root)}</em>.<div style="margin-top:.5rem">${gsiButtonHtml('Renovar acesso ao Google Drive', 'gdrive-refresh', { disabled: gdriveUi.busy })}</div></div>` : ''}
         </div>
         <div class="painel"><h2>2. Criar a estrutura</h2>
           <p class="muted">O jogo grava no Company Brain o Manual da empresa, as pastas das mesas, as caixas de entrada e os kits com os prompts.</p>
@@ -233,18 +797,23 @@
       </div>
       <div>
         <div class="painel"><h2>3. Mesas e códigos</h2>
-          <p class="muted">Cada mesa entra com o seu código, em quantos aparelhos quiser. Quem abrir o link já entra direto.</p>
+          <p class="muted">Cada mesa entra com o seu código, em quantos aparelhos quiser. Mesas desmarcadas ou sem aparelho conectado geram dados sintéticos da AfroConnect automaticamente a cada rodada.</p>
           <div class="codigos">${AREAS.map((k, i) => { const m = S.mesas[k]; const a = S.areas[k]; return `<div class="cod" style="--c:${COR[k]}">
-            <label style="display:flex;gap:.5rem;align-items:center;font-weight:650"><input type="checkbox" data-area-toggle="${k}" ${m.active ? 'checked' : ''}> Mesa ${i + 1}: ${esc(a.nome)}</label>
+            <label style="display:flex;gap:.5rem;align-items:center;font-weight:650;cursor:pointer"><input type="checkbox" data-area-toggle="${k}" ${m.active ? 'checked' : ''}> Mesa ${i + 1}: ${esc(a.nome)}</label>
             ${m.active ? `<div class="valor">${esc(m.code)}</div><img alt="QR code da Mesa ${i + 1}" src="/api/qr?t=${encodeURIComponent(joinUrl(m.code))}"><span class="small muted">${esc(a.ia)} sugerida · ${m.online} online</span>
-            <div class="linha-acoes" style="margin-top:.4rem"><button class="btn mini" data-copy="${copyId(joinUrl(m.code))}">Copiar link</button><a class="btn mini fantasma" href="#/mesa?c=${m.code}" target="_blank" rel="noopener">Abrir mesa</a></div>` : '<p class="small muted">Mesa desligada</p>'}
+            ${m.online <= 0 ? '<div style="margin-top:.35rem"><span class="selo synth-selo">Sem aparelho · dados sintéticos ativos</span></div>' : '<div style="margin-top:.35rem"><span class="selo ok">Aparelho conectado</span></div>'}
+            <div class="linha-acoes" style="margin-top:.45rem"><button class="btn mini" data-copy="${copyId(joinUrl(m.code))}">Copiar link</button><a class="btn mini fantasma" href="#/mesa?c=${m.code}" target="_blank" rel="noopener">Abrir mesa</a></div>` : '<div style="margin-top:.55rem"><span class="selo synth-selo">Modo sintético · desmarcada</span><p class="small muted" style="margin:.45rem 0 0">Os dados desta área serão gerados automaticamente no contexto da empresa a cada rodada.</p></div>'}
           </div>`; }).join('')}</div>
           <p style="margin-top:1rem">Código do telão (só leitura): <strong class="wide">${esc(S.telaoCode)}</strong></p>
         </div>
         <div class="painel"><h2>4. Começar</h2>
           <p class="muted">Ao dar play, todas as telas mudam juntas a cada etapa. Você avança quando quiser; o cronômetro é só uma referência.</p>
-          <button class="btn primario" data-act="start" ${s.connected && S.game.stageIndex < 0 ? '' : 'disabled'}>Dar play no jogo</button>
-          <p class="dica" style="margin-top:.6rem">Jogando sozinho em casa? Abra cada mesa numa aba (botão "Abrir mesa") e faça o papel de todas.</p>
+          <label class="small" style="display:flex;gap:.45rem;align-items:flex-start;margin:.6rem 0 .8rem;cursor:pointer">
+            <input type="checkbox" data-act-check="planB" ${S.game.planB ? 'checked' : ''} style="margin-top:.15rem">
+            <span><strong>Plano B com IA do app ativo:</strong> se a IA da mesa não gravar direto no repositório, o piloto cola a resposta na página e a IA do jogo organiza e salva no Second Brain.</span>
+          </label>
+          <button class="btn primario" data-act="start" ${s.connected && S.game.stageIndex < 0 && !stageActionBusy && !S.game.stageBusy ? '' : 'disabled'}>${stageActionBusy === 'start' ? 'Iniciando…' : 'Dar play no jogo'}</button>
+          <p class="dica" style="margin-top:.6rem">Jogando sozinho em casa? Deixe apenas a sua mesa marcada (ou abra as outras em abas) — qualquer mesa desmarcada ou sem aparelho conectado será simulada com dados sintéticos.</p>
         </div>
       </div>
     </div>`;
@@ -255,20 +824,21 @@
     return `<ul class="checks">${list.map(c => `<li class="${c.ok ? 'ok' : ''}"><span>${esc(c.nome)}</span><span class="selo ${c.ok ? 'ok' : ''}">${c.ok ? 'encontrado' : 'aguardando'}</span></li>`).join('')}</ul>`;
   }
 
-  function rodadaCeo() { for (let i = Math.min(S.game.stageIndex, S.stages.length - 1); i >= 0; i--) { const x = S.stages[i]; if (x && !x.extra && /^R\d/.test(x.rodada)) return x.rodada; } return 'R1'; }
   function salaControle() {
     const st = S.stage; const ov = S.ownerView || {};
     const agora = st ? `<div class="painel"><div class="etapa-cabeca" style="--area:var(--ouro)"><div class="rotulo">${esc(st.rodada)}, ${esc(st.fase)}</div><h2>${esc(st.titulo)}</h2></div>
         <h3>Você, como CEO</h3><ol class="passos" style="--area:var(--ceo)">${(st.ceo || []).map(p => `<li>${esc(p)}</li>`).join('')}</ol>
-        ${(ov.cartas || []).filter(c => (st.cartas || []).includes(c.id)).map(c => `<details class="prompt"><summary>${nomeCarta(c)}: ${esc(c.titulo)} <span class="selo ok">entregue a ${c.para.map(k => areaNome(S, k)).join(', ')}</span></summary><pre>${c.fala ? esc('Fala do CEO: ' + c.fala) + '\n\n' : ''}${esc(c.texto)}</pre></details>`).join('')}
+        ${(ov.cartas || []).filter(c => (st.cartas || []).includes(c.id)).map(c => `<details class="prompt"><summary>Carta ${c.id}: ${esc(c.titulo)} <span class="selo ok">entregue a ${c.para.map(k => areaNome(S, k)).join(', ')}</span></summary><pre>${c.fala ? esc('Fala do CEO: ' + c.fala) + '\n\n' : ''}${esc(c.texto)}</pre></details>`).join('')}
       </div>
       <div class="conceito" style="margin-top:1rem"><h3>${esc(st.conceito.nome)}</h3><p>${esc(st.conceito.texto)}</p><p class="pergunta">${esc(st.conceito.pergunta)}</p></div>`
       : `<div class="painel"><h2>O jogo ainda não começou</h2><p>Confira a preparação e dê play. A primeira foto do cockpit ("Antes") é tirada nesse momento.</p></div>`;
-    const mesas = `<div class="mesas-status">${AREAS.filter(k => S.mesas[k].active).map(k => {
+    const mesas = `<div class="mesas-status">${AREAS.map(k => {
+      const m = S.mesas[k];
       const ck = (S.checks && S.checks[k]) || []; const ok = ck.filter(c => c.ok).length;
-      return `<div class="ms" style="--c:${COR[k]}"><h3>${esc(S.areas[k].nome)}</h3><div class="small muted">${S.mesas[k].online} aparelho(s) · ${S.brain.porArea[k] || 0} arquivo(s)</div>
+      const isSynth = m && (m.synthetic || !m.active || m.online <= 0);
+      const synthTag = !m.active ? 'Sintética · desmarcada' : 'Sintética · sem aparelho';
+      return `<div class="ms" style="--c:${COR[k]}"><div class="ms-head"><h3>${esc(S.areas[k].nome)}</h3>${isSynth ? `<span class="selo synth-selo">${synthTag}</span>` : ''}</div><div class="small muted">${m.online} aparelho(s) · ${S.brain.porArea[k] || 0} arquivo(s)</div>
         ${ck.length ? `<div style="margin:.4rem 0"><span class="selo ${ok === ck.length ? 'ok' : ''}">${ok} de ${ck.length} entregas</span></div>${checksHtml(ck)}` : '<p class="small muted" style="margin-top:.4rem">Sem entregas nesta etapa.</p>'}
-        ${st ? `<p class="small" style="margin-top:.5rem"><strong>Decisão do time:</strong> ${((S.ownerView || {}).decisoesAgora || {})[k] ? esc(S.ownerView.decisoesAgora[k]) : '<span class="muted">ainda não registrada</span>'}</p>` : ''}
         ${st && st.id === 'pitch' ? `<button class="btn mini ${S.game.spotlight === k ? 'primario' : ''}" style="margin-top:.5rem" data-spot="${k}">${S.game.spotlight === k ? 'No telão agora' : 'Chamar para o pitch'}</button>` : ''}
       </div>`; }).join('')}</div>`;
     const orders = S.orders || [];
@@ -277,56 +847,20 @@
         return `<tr><td><strong>${esc(o.pedido)}</strong></td><td>${esc(o.cliente || '')}</td><td class="n">${brl(o.receita) || ''}</td><td class="n" style="color:${o.margem !== null && o.margem < 0.3 ? 'var(--alerta)' : 'inherit'}">${pct(o.margem) || ''}</td><td>${esc(o.parecer || '')}</td><td>${esc(o.status || '')}</td><td class="small" style="color:var(--alerta)">${esc(o.alertas.join('; '))}</td>
         <td><select data-dec="${o.pedido}"><option value="">(sem decisão)</option>${['Aprovado', 'Revisar', 'Rejeitado'].map(x => `<option ${dv === x ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
         <td><input data-decm="${o.pedido}" value="${esc(mv)}" style="width:6.5rem;border:1.5px solid var(--linha);border-radius:6px;padding:.3rem .4rem"></td></tr>`; }).join('')}
-      </tbody></table></div><div class="linha-acoes" style="margin-top:.7rem"><button class="btn primario" data-act="decisions">Registrar no Company Brain</button><span class="dica">Grava "${esc(rodadaCeo())} - Registro CEO.md" na pasta 05_Diretoria. A margem vista fica registrada: se o número mudar depois, a aprovação perde a validade.</span></div>`
+      </tbody></table></div><div class="linha-acoes" style="margin-top:.7rem"><button class="btn primario" data-act="decisions">Registrar no Company Brain</button><span class="dica">Grava "${esc(st && /^R\d/.test(st.rodada) ? st.rodada : 'R1')} - Registro CEO.md" na pasta 05_Diretoria. A margem vista fica registrada: se o número mudar depois, a aprovação perde a validade.</span></div>`
       : '<p class="muted">Os pedidos aparecem aqui quando as mesas publicarem os registros.</p>';
     const b = S.brain;
-    return `${S.game.stageIndex >= 0 ? `<div class="painel" style="margin-bottom:1rem">${trilha(true)}</div>` : ''}
-      <div class="grade-2" style="align-items:start;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)">
+    const hasSynth = AREAS.some(k => S.mesas[k] && (S.mesas[k].synthetic || !S.mesas[k].active || S.mesas[k].online <= 0));
+    return `<div class="grade-2" style="align-items:start;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)">
         <div>${agora}</div>
         <div><div class="painel"><h2>Mesas nesta etapa</h2>${mesas}</div>
           <div class="painel"><h2>Company Brain</h2><p class="small muted">${b.lastScan ? `Última leitura às ${hora(b.lastScan)}` : 'Ainda não lido'} · ${b.total} arquivo(s)${b.error ? ` · <span style="color:var(--alerta)">${esc(b.error)}</span>` : ''}</p>
-            <div class="linha-acoes"><button class="btn mini" data-act="scan">Ler agora</button><label class="small" style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" data-act-check="planB" ${S.game.planB ? 'checked' : ''}> Plano B: mesas podem colar texto no app</label></div>
+            <div class="linha-acoes"><button class="btn mini" data-act="scan">Ler agora</button>${hasSynth && st ? '<button class="btn mini" data-act="synthetic">Gerar sintéticos da etapa</button>' : ''}<label class="small" style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" data-act-check="planB" ${S.game.planB ? 'checked' : ''}> Plano B com IA do app (colar e salvar no Second Brain)</label></div>
             ${(S.parseErrors || []).length ? `<div class="aviso small"><strong>Registros com problema:</strong><br>${S.parseErrors.slice(0, 6).map(e => `${esc(e.file)}: ${esc(e.erro)}`).join('<br>')}</div>` : ''}
           </div></div>
       </div>
       <div class="painel" style="margin-top:1rem"><h2>Decisões do CEO</h2>${dec}</div>
-      ${extrasPanel()}
       <div class="painel"><h2>Linha do tempo</h2>${timelineHtml()}</div>`;
-  }
-
-  // ---------- Rodadas extras ----------
-  const extraForm = { modelo: null, titulo: '', geral: '', min: 5, registro: false, alvos: {}, areas: {}, todas: '', pergunta: '', opcoes: [] };
-  function loadModelo(id) {
-    const m = ((S.ownerView || {}).modelos || []).find(x => x.id === id);
-    extraForm.modelo = m ? m.id : null;
-    extraForm.titulo = m ? m.titulo : ''; extraForm.geral = m ? m.geral : ''; extraForm.min = m ? m.min : 5; extraForm.registro = m ? !!m.registro : false;
-    extraForm.todas = m ? (m.todas || '') : '';
-    extraForm.pergunta = m ? (m.pergunta || '') : ''; extraForm.opcoes = m ? (m.opcoes || []) : [];
-    AREAS.forEach(k => { extraForm.areas[k] = m ? ((m.areas || {})[k] || m.todas || '') : ''; extraForm.alvos[k] = true; });
-  }
-  function extrasPanel() {
-    const ov = S.ownerView || {}; const started = S.game.stageIndex >= 0;
-    const ativas = AREAS.filter(k => S.mesas[k].active);
-    if (!Object.keys(extraForm.alvos).length) AREAS.forEach(k => { extraForm.alvos[k] = true; });
-    const lista = (ov.extras || []).map(e => `<li><strong>Extra ${e.n}:</strong> ${esc(e.titulo)} <span class="selo ${e.iniciada ? 'ok' : 'ao-vivo'}">${e.iniciada ? 'lançada' : 'na fila'}</span> <span class="small muted">${e.min} min · ${e.alvos && e.alvos.length ? e.alvos.map(k => areaNome(S, k)).join(', ') : 'todas as mesas'}</span></li>`).join('');
-    return `<div class="painel" id="extras"><h2>Rodadas extras sob demanda</h2>
-      <p class="muted">Lance uma pergunta ou ação nova a qualquer momento. Todas as mesas recebem uma tarefa e salvam a resposta no Company Brain. As mesas do alvo respondem; as demais avaliam o impacto na própria área. Ninguém depende de outra mesa dentro da rodada.</p>
-      <div class="linha-acoes" style="margin-bottom:.9rem">${(ov.modelos || []).map(m => `<button class="btn mini ${extraForm.modelo === m.id ? 'escuro' : 'fantasma'}" data-modelo="${m.id}">${esc(m.titulo)}</button>`).join('')}<button class="btn mini ${extraForm.modelo === null && extraForm.titulo === '' ? 'escuro' : 'fantasma'}" data-modelo="">Em branco</button></div>
-      <div class="grade-2" style="align-items:start">
-        <div>
-          <div class="campo"><label for="ex-titulo">Título</label><input id="ex-titulo" data-ex="titulo" maxlength="60" value="${esc(extraForm.titulo)}" placeholder="Ex.: Pergunta do CEO"></div>
-          <div class="campo"><label for="ex-geral">Situação ou pergunta para todas as mesas</label><textarea id="ex-geral" data-ex="geral" rows="3" maxlength="600">${esc(extraForm.geral)}</textarea></div>
-          <div class="campo"><label for="ex-perg">Pergunta que cada time responde no jogo</label><input id="ex-perg" data-ex="pergunta" maxlength="200" value="${esc(extraForm.pergunta)}" placeholder="Ex.: O PED-007 cabe sem prejudicar quem já comprou?">${extraForm.opcoes.length ? `<p class="dica">Opções do modelo: ${extraForm.opcoes.map(esc).join(' · ')}</p>` : ''}</div>
-          <div class="campo"><label for="ex-todas">Tarefa padrão (vale para a mesa sem tarefa própria)</label><textarea id="ex-todas" data-ex="todas" rows="2" maxlength="600" placeholder="Ex.: Responda usando só o Company Brain e citando a fonte.">${esc(extraForm.todas)}</textarea></div>
-          <div class="linha-acoes" style="margin-bottom:.8rem"><label class="small" for="ex-min">Duração</label><input id="ex-min" data-ex="min" type="number" min="1" max="20" value="${esc(extraForm.min)}" style="width:4.5rem;border:1.5px solid var(--linha);border-radius:6px;padding:.3rem .4rem"> <span class="small">min</span>
-            <label class="small" style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" data-ex="registro" ${extraForm.registro ? 'checked' : ''}> Pedir registro de pedidos (entra no cockpit)</label></div>
-          <fieldset style="border:0;padding:0;margin:0"><legend class="small" style="font-weight:650">Mesas do alvo</legend><div class="linha-acoes">${ativas.map(k => `<label class="small" style="display:flex;gap:.35rem;align-items:center"><input type="checkbox" data-ex-alvo="${k}" ${extraForm.alvos[k] !== false ? 'checked' : ''}> ${esc(S.areas[k].nome)}</label>`).join('')}</div></fieldset>
-        </div>
-        <div>${ativas.map(k => `<div class="campo"><label for="ex-area-${k}" style="color:${COR[k]}">Tarefa de ${esc(S.areas[k].nome)}</label><textarea id="ex-area-${k}" data-ex-area="${k}" rows="2" maxlength="600" placeholder="Vazio usa a tarefa padrão">${esc(extraForm.areas[k] || '')}</textarea></div>`).join('')}</div>
-      </div>
-      <div class="linha-acoes"><button class="btn primario" data-act="extra-agora" ${started ? '' : 'disabled title="Dê play primeiro"'}>Lançar agora</button><button class="btn" data-act="extra-fila" ${started ? '' : 'disabled'}>Colocar depois desta etapa</button><span class="dica">${started ? 'Lançar agora tira a foto da etapa atual e muda todas as telas.' : 'Disponível depois do play.'}</span></div>
-      ${lista ? `<ul style="margin-top:.9rem">${lista}</ul>` : ''}
-    </div>`;
   }
 
   function timelineHtml() {
@@ -335,15 +869,59 @@
     return `<ul class="linha-tempo">${tl.map(ev => `<li ${ev.area ? `data-a style="--c:${COR[ev.area] || 'var(--linha)'}"` : ''}><time>${hora(ev.at)}</time><span>${esc(ev.text)}</span></li>`).join('')}</ul>`;
   }
 
-  function filesList(files, k) {
+  function filesList(files, k, opts = {}) {
     if (!files.length) return '<p class="small muted">Nenhum arquivo ainda.</p>';
-    return `<ul class="arquivos">${files.map(f => `<li><span><span class="nome">${esc(f.name)}</span><br><span class="tipo">${esc(f.path.split('/').slice(0, -1).join('/') || 'raiz')} · ${esc(f.kind)}</span></span><a class="btn mini fantasma" href="/api/rooms/${S.room.id}/download?k=${encodeURIComponent(k)}&path=${encodeURIComponent(f.path)}">Baixar</a></li>`).join('')}</ul>`;
+    const isDriveOwner = !!opts.gdriveOwner;
+    return `<ul class="arquivos">${files.map(f => `<li>
+      <span><span class="nome">${esc(f.name)}</span><br><span class="tipo">${esc(f.path.split('/').slice(0, -1).join('/') || 'raiz')} · ${esc(f.kind)}</span></span>
+      <span class="linha-acoes">
+        ${isDriveOwner && f.id ? `<a class="btn mini fantasma" href="https://drive.google.com/file/d/${encodeURIComponent(f.id)}/view" target="_blank" rel="noopener">Drive</a>` : ''}
+        <a class="btn mini fantasma" href="/api/rooms/${S.room.id}/download?k=${encodeURIComponent(k)}&path=${encodeURIComponent(f.path)}">Baixar</a>
+        ${isDriveOwner && f.id ? `<button type="button" class="btn mini fantasma" data-gdrive-trash="${esc(f.path)}" title="Mover para a lixeira do Google Drive">Lixeira</button>` : ''}
+      </span>
+    </li>`).join('')}</ul>`;
   }
 
   function salaBrain() {
     const o = owner.get();
+    const s = S.storage || {};
+    const isDrive = s.provider === 'gdrive';
     const groups = ['raiz', 'conhecimento', ...AREAS, 'ceo'];
-    return `<div class="grade-2" style="align-items:start">${groups.map(g => { const fs = S.files.filter(f => f.area === g); if (!fs.length) return ''; return `<div class="painel" style="border-top:5px solid ${COR[g] || 'var(--linha)'}"><h3>${esc(areaNome(S, g))}</h3>${filesList(fs, o.key)}</div>`; }).join('')}</div>`;
+    const driveFolders = ['00_Conhecimento', ...AREAS.map(k => S.areas[k].pasta), '05_Diretoria'];
+    const driveBar = isDrive
+      ? `<div class="painel gdrive-bar" style="margin-bottom:1rem">
+          <div class="gdrive-bar-head">
+            <div>
+              <h3 style="margin:0">Google Drive conectado</h3>
+              <div class="small muted">${esc(s.root || 'Meu Drive')} ${s.account ? `· ${esc(s.account)}` : ''} · ${S.files.length} arquivo(s) lido(s)</div>
+            </div>
+            <div class="linha-acoes">
+              ${s.gdriveRootId ? `<a class="btn mini" href="https://drive.google.com/drive/folders/${encodeURIComponent(s.gdriveRootId)}" target="_blank" rel="noopener">Abrir pasta no Drive</a>` : ''}
+              <button type="button" class="btn mini" data-act="scan">Sincronizar agora</button>
+              <button type="button" class="btn mini ${gdriveUi.uploadOpen ? 'primario' : ''}" data-act="gdrive-toggle-upload">${gdriveUi.uploadOpen ? 'Fechar envio' : 'Novo arquivo no Drive'}</button>
+              <button type="button" class="btn mini fantasma" data-act="gdrive-refresh" ${gdriveUi.busy ? 'disabled' : ''}>Renovar acesso</button>
+            </div>
+          </div>
+          ${gdriveUi.uploadOpen ? `<div class="gdrive-upload-box">
+            <div class="grade-2">
+              <div class="campo"><label for="gdrive-up-folder">Pasta de destino no Drive</label>
+                <select id="gdrive-up-folder">${driveFolders.map(p => `<option value="${esc(p)}" ${gdriveUi.uploadArea === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
+              </div>
+              <div class="campo"><label for="gdrive-up-name">Nome do arquivo (.md)</label>
+                <input id="gdrive-up-name" placeholder="Ex.: Nota do CEO.md" value="${esc(gdriveUi.uploadName)}">
+              </div>
+            </div>
+            <div class="campo"><label for="gdrive-up-content">Conteúdo em Markdown</label>
+              <textarea id="gdrive-up-content" rows="5" placeholder="Escreva ou cole o conteúdo para gravar no Google Drive…">${esc(gdriveUi.uploadContent)}</textarea>
+            </div>
+            <div class="linha-acoes">
+              <button type="button" class="btn mini primario" data-act="gdrive-upload" ${gdriveUi.busy ? 'disabled' : ''}>Salvar no Google Drive</button>
+              <span class="dica">Pediremos confirmação antes de gravar ou substituir qualquer arquivo no Google Drive.</span>
+            </div>
+          </div>` : ''}
+        </div>`
+      : '';
+    return `${driveBar}<div class="brain-cards-grid">${groups.map(g => { const fs = S.files.filter(f => f.area === g); if (!fs.length) return ''; return `<div class="painel brain-card" style="border-top:5px solid ${COR[g] || 'var(--linha)'}"><div class="brain-card-head"><h3>${esc(areaNome(S, g))}</h3><span class="small muted">${fs.length} arquivo(s)</span></div>${filesList(fs, o.key, { gdriveOwner: isDrive && s.connected })}</div>`; }).join('')}</div>`;
   }
 
   // ======================= MESA =======================
@@ -365,59 +943,536 @@
     patch('m-lado', mesaLado(a));
   }
 
+  function mesaSetupGuide(a, opts = {}) {
+    const guides = a.aiGuides || [];
+    const roles = a.roles || [];
+    const defaultId = defaultAiIdForMesa(a);
+    const chosenId = setupAiSel[a.key] || defaultId;
+    const guide = guides.find(g => g.id === chosenId) || guides[0] || { id: 'outra', nome: a.ia, url: '', resumo: '', conectores: {}, escrita: '' };
+    const prov = S.storage && S.storage.provider ? S.storage.provider : 'default';
+    const provName = providerLabel(prov);
+    const connText = (guide.conectores && (guide.conectores[prov] || guide.conectores.default)) || '';
+    const manualFile = (S.files || []).find(f => /Manual_AfroConnect/i.test(f.path));
+    const code = codeStore.get() || '';
+    const done = getSetupDone(a);
+    const doneCount = SETUP_STEPS.filter(k => !!done[k]).length;
+    const allDone = doneCount === SETUP_STEPS.length;
+    const stageKey = S.stage ? S.stage.id : 'pre';
+    const isExpanded = opts.alwaysOpen || setupOpenByStage[stageKey] === true || (opts.defaultOpen && setupOpenByStage[stageKey] !== false);
+
+    if (!isExpanded) {
+      return `<div class="painel setup-compact">
+        <div class="setup-compact-row">
+          <div>
+            <h3>Guia de setup da IA · ${esc(guide.nome)}</h3>
+            <div class="setup-meta-line">${doneCount} de ${SETUP_STEPS.length} etapas concluídas · Pasta ${esc(a.pasta)} · Código ${esc(S.code || 'BAOBA-26')}</div>
+          </div>
+          <div class="linha-acoes">
+            <button type="button" class="btn mini" data-copy="${copyId(a.install)}">Copiar prompt de instalação</button>
+            <button type="button" class="btn mini fantasma" data-setup-toggle="${esc(stageKey)}">Abrir guia de setup</button>
+          </div>
+        </div>
+      </div>`;
+    }
+
+    const checkBtn = (id, label) => `<label class="setup-check ${done[id] ? 'ok' : ''}"><input type="checkbox" data-setup-step="${id}" ${done[id] ? 'checked' : ''}><span>${done[id] ? 'Concluído' : label}</span></label>`;
+
+    return `<section class="painel setup-ia" aria-label="Guia de setup da IA da mesa">
+      <div class="setup-head">
+        <div>
+          <h3>Como fazer o setup da IA da Mesa ${a.n} (${esc(a.nome)})</h3>
+          <div class="setup-meta-line">IA sugerida: ${esc(a.ia)} · Pasta da mesa: ${esc(a.pasta)} · Fonte única: ${esc(S.storage && S.storage.connected ? `${provName} (${S.storage.root})` : 'aguardando conexão do mediador')}</div>
+        </div>
+        <div class="setup-head-right">
+          <span class="setup-progress-text num ${allDone ? 'ok' : ''}">${allDone ? `Setup pronto · ${SETUP_STEPS.length} de ${SETUP_STEPS.length}` : `${doneCount} de ${SETUP_STEPS.length} prontos`}</span>
+          ${opts.alwaysOpen ? '' : `<button type="button" class="btn mini fantasma" data-setup-toggle="${esc(stageKey)}">Recolher guia</button>`}
+        </div>
+      </div>
+      <div class="setup-bar" role="progressbar" aria-valuenow="${doneCount}" aria-valuemin="0" aria-valuemax="${SETUP_STEPS.length}"><span style="width:${(doneCount / SETUP_STEPS.length) * 100}%"></span></div>
+
+      ${guides.length ? `<div class="setup-tool-row">
+        <div class="setup-tool-label">Qual IA esta mesa vai usar?</div>
+        <div class="setup-tool-tabs" role="tablist" aria-label="Selecionar IA da mesa">
+          ${guides.map(g => `<button type="button" role="tab" aria-selected="${g.id === guide.id}" class="${g.id === guide.id ? 'ativa' : ''}" data-setup-ai="${esc(g.id)}">${esc(g.nome)}${g.id === defaultId ? ' (sugerida)' : ''}</button>`).join('')}
+        </div>
+        <div class="setup-tool-note">
+          <span>${esc(guide.resumo)}</span>
+          ${guide.url ? `<a class="btn mini" href="${esc(guide.url)}" target="_blank" rel="noopener noreferrer">Abrir ${esc(guide.nome)}</a>` : ''}
+        </div>
+      </div>` : ''}
+
+      <ol class="setup-steps">
+        <li class="setup-step ${done.roles ? 'done' : ''}">
+          <div class="setup-step-top">
+            <div class="setup-step-title"><span class="setup-num num">01</span><h4>Definir os papéis da mesa (humanos dialogam, IA grava no Second Brain)</h4></div>
+            ${checkBtn('roles', 'Marcar etapa')}
+          </div>
+          <p class="setup-step-desc">As pessoas da mesa focam em dialogar, debater e decidir; ao enviar as falas para a IA, é o modelo de IA quem manipula e insere os dados no repositório de Second Brain definido na preparação:</p>
+          <dl class="setup-roles">${roles.map(r => `<div><dt>${esc(r.nome)}</dt><dd>${esc(r.funcao)}</dd></div>`).join('')}</dl>
+        </li>
+
+        <li class="setup-step ${done.manual ? 'done' : ''}">
+          <div class="setup-step-top">
+            <div class="setup-step-title"><span class="setup-num num">02</span><h4>Conectar o repositório de Second Brain (ou anexar o Manual) na conversa oficial</h4></div>
+            ${checkBtn('manual', 'Marcar etapa')}
+          </div>
+          <p class="setup-step-desc">${esc(connText)}</p>
+          <div class="linha-acoes">
+            ${manualFile ? `<a class="btn mini escuro" href="/api/rooms/${S.room.id}/download?k=${encodeURIComponent(code)}&path=${encodeURIComponent(manualFile.path)}">Baixar Manual_AfroConnect.md</a>` : `<button type="button" class="btn mini" data-act="mscan">Atualizar leitura do Brain</button><span class="dica">Assim que o mediador criar a estrutura, o botão para baixar o Manual aparece aqui.</span>`}
+          </div>
+          <p class="dica" style="margin-top:.55rem;margin-bottom:0"><strong>Inserção no Second Brain:</strong> ${esc(guide.escrita)} Se a IA não ler atualizações de outras mesas automaticamente, use o botão <strong>Copiar contexto</strong> na coluna à direita.</p>
+        </li>
+
+        <li class="setup-step ${done.install ? 'done' : ''}">
+          <div class="setup-step-top">
+            <div class="setup-step-title"><span class="setup-num num">03</span><h4>Colar o Setup da área e conferir o feedback para o Piloto</h4></div>
+            ${checkBtn('install', 'Marcar etapa')}
+          </div>
+          <p class="setup-step-desc">Envie o prompt abaixo na <strong>conversa oficial da mesa (Conversa B)</strong>. Ele configura o modelo de IA para entender que a mesa dialoga e decide enquanto a própria IA manipula e grava os dados no repositório (<code>&lt;RAIZ&gt;/${esc(a.pasta)}</code>), sempre encerrando com um bloco de <strong>Feedback para o Piloto</strong>. A IA está pronta quando responder:</p>
+          <div class="setup-verify-row">
+            <span>Pasta raiz <strong>&lt;RAIZ&gt;</strong> + escrita ativa/status</span>
+            <span aria-hidden="true">·</span>
+            <span>Código <strong>${esc(S.code || 'BAOBA-26')}</strong></span>
+            <span aria-hidden="true">·</span>
+            <span>Margem mínima <strong>30%</strong></span>
+            <span aria-hidden="true">·</span>
+            <span>Bloco final <strong>Status: SUCESSO</strong> para o Piloto</span>
+          </div>
+          <div class="linha-acoes" style="margin-top:.65rem">
+            <button type="button" class="btn primario" data-copy="${copyId(a.install)}">Copiar setup da área</button>
+            <span class="dica">Colunas do registro da mesa: <code class="setup-code">${esc((a.colunas || []).join(';'))}</code></span>
+          </div>
+          <details class="prompt" style="margin-top:.75rem">
+            <summary>Ver texto completo do Setup da área (Prompt de instalação)</summary>
+            <pre>${esc(a.install)}</pre>
+          </details>
+        </li>
+      </ol>
+    </section>`;
+  }
+
+  function mesaProva1Lab(a) {
+    const note = getProva1Note(a);
+    const actionText = buildProva1ActionText(a);
+    const quick = a.prova1Quick || [];
+    return `<section class="painel prova1-lab" aria-label="Prática guiada da Prova 1">
+      <div class="setup-head">
+        <div>
+          <h3>Prática guiada · IA sem contexto vs. IA com Company Brain</h3>
+          <div class="setup-meta-line">Siga os 3 passos na sua IA (${esc(a.ia)}) para ver a diferença na prática e gerar o primeiro conhecimento da Mesa ${a.n} (${esc(a.nome)}).</div>
+        </div>
+      </div>
+
+      <ol class="setup-steps">
+        <li class="setup-step">
+          <div class="setup-step-top">
+            <div class="setup-step-title"><span class="setup-num num">01</span><h4>Testar SEM contexto (Conversa A — aba vazia)</h4></div>
+            <button type="button" class="btn mini" data-copy="${copyId(a.prova1 || '')}">Copiar pergunta da Prova 1</button>
+          </div>
+          <p class="setup-step-desc">Abra uma conversa limpa na IA (sem anexar o Manual e sem o Prompt de instalação) e envie esta pergunta:</p>
+          <blockquote class="prova1-quote">${esc(a.prova1 || '')}</blockquote>
+          <div class="campo" style="margin:0">
+            <label for="prova1-sem-ctx">Anote ou cole o que a IA sem contexto respondeu <span class="muted" style="font-weight:400">(opcional — entra automaticamente no Passo 03)</span></label>
+            <textarea id="prova1-sem-ctx" rows="2" placeholder="Ex.: Recomendou aceitar o pedido direto, sem verificar o estoque de 120 kits nem a alçada do CEO...">${esc(note)}</textarea>
+          </div>
+        </li>
+
+        <li class="setup-step">
+          <div class="setup-step-top">
+            <div class="setup-step-title"><span class="setup-num num">02</span><h4>Testar COM contexto (Conversa B — Company Brain)</h4></div>
+          </div>
+          <p class="setup-step-desc">Vá para a <strong>Conversa B</strong> (conectada ao Company Brain / Manual). Se ainda não instalou, cole o Prompt de instalação e valide a pasta raiz + código <strong>${esc(S.code || 'BAOBA-26')}</strong>. Depois envie a mesma pergunta do Passo 01.</p>
+          <div class="linha-acoes">
+            <button type="button" class="btn mini escuro" data-copy="${copyId(a.install)}">Copiar prompt de instalação</button>
+            <button type="button" class="btn mini" data-copy="${copyId(a.prova1 || '')}">Copiar pergunta da Prova 1</button>
+          </div>
+          <div class="setup-verify-row">
+            <span>Compare se a Conversa B citou:</span>
+            <span><strong>120 kits em estoque</strong></span>
+            <span aria-hidden="true">·</span>
+            <span><strong>Margem de 31,11%</strong> (≥ 30%)</span>
+            <span aria-hidden="true">·</span>
+            <span><strong>Aprovação do CEO</strong> (desconto &gt; 5%)</span>
+          </div>
+        </li>
+
+        <li class="setup-step">
+          <div class="setup-step-top">
+            <div class="setup-step-title"><span class="setup-num num">03</span><h4>Ação prática: gerar novo conhecimento de ${esc(a.nome)} (Conversa B)</h4></div>
+          </div>
+          <p class="setup-step-desc">Aplique o prompt pronto abaixo na <strong>Conversa B</strong>. A IA vai apontar exatamente o que a Conversa A inventou, resolver o desafio da sua área com base no Manual e gerar um resumo prático (<code>00 - Prova 1 ${esc(a.nome)}.md</code>) para vocês interagirem e, se quiserem, salvarem em <strong>${esc(a.pasta)}</strong>.</p>
+          ${a.prova1Challenge ? `<div class="setup-verify-row"><strong>Desafio prático da Mesa ${a.n} (${esc(a.nome)}):</strong> ${esc(a.prova1Challenge)}</div>` : ''}
+          <div class="linha-acoes">
+            <button type="button" class="btn primario" data-prova1-copy-action>Copiar prompt da ação prática</button>
+            <span class="dica">${note.trim() ? 'Inclui a resposta da Conversa A anotada acima.' : 'Você pode colar a resposta da Conversa A no campo do Passo 01 ou direto no prompt.'}</span>
+          </div>
+          <details class="prompt" style="margin-top:.35rem">
+            <summary>Ver prompt pronto da ação prática</summary>
+            <pre id="prova1-action-preview">${esc(actionText)}</pre>
+          </details>
+
+          ${quick.length ? `<div class="prova1-followup">
+            <div class="setup-tool-label">Quer continuar interagindo com a IA na Conversa B?</div>
+            <p class="setup-step-desc">Use estes prompts prontos depois da resposta acima para gerar ainda mais repertório para a Rodada 1:</p>
+            <div class="prova1-quick-grid">
+              ${quick.map(q => `<div class="prova1-quick-item">
+                <div class="prova1-quick-head">
+                  <strong>${esc(q.label)}</strong>
+                  <button type="button" class="btn mini fantasma" data-copy="${copyId(q.texto)}">Copiar prompt</button>
+                </div>
+                <p class="small muted" style="margin:0">${esc(q.texto)}</p>
+              </div>`).join('')}
+            </div>
+          </div>` : ''}
+        </li>
+      </ol>
+    </section>`;
+  }
+
+  function mesaCheckinLab(a) {
+    const ck = (S.checks && S.checks[a.key]) || [];
+    const foundItem = ck.find(c => c.ok);
+    const isOk = !!foundItem;
+    const draft = getCheckinDraft(a);
+    const iaVal = draft.ia !== undefined ? draft.ia : selectedAiName(a);
+    const papeisVal = draft.papeis || '';
+    const textoVal = draft.texto || '';
+    const promptText = buildCheckinPromptText(a);
+    const prov = S.storage && S.storage.provider ? providerLabel(S.storage.provider) : 'Company Brain';
+    const fileName = a.checkinFile || `00 - Check-in Mesa ${a.n}.md`;
+    const activeAreas = AREAS.filter(k => S.mesas[k] && S.mesas[k].active);
+    const doneAreas = activeAreas.filter(k => ((S.checks && S.checks[k]) || []).some(c => c.ok)).length;
+
+    return `<section class="painel checkin-lab" aria-label="Passo a passo do Check-in no Company Brain">
+      <div class="setup-head">
+        <div>
+          <h3>Passo a passo do Check-in · Mesa ${a.n} (${esc(a.nome)})</h3>
+          <div class="setup-meta-line">Arquivo esperado: ${esc(a.pasta)}/${esc(fileName)} · Fonte: ${esc(prov)} · ${doneAreas} de ${activeAreas.length} mesas confirmadas</div>
+        </div>
+        <div class="setup-head-right">
+          <span class="setup-progress-text ${isOk ? 'ok' : ''}">${isOk ? 'Check-in encontrado' : 'Aguardando check-in'}</span>
+        </div>
+      </div>
+
+      <div class="checkin-status ${isOk ? 'ok' : ''}" role="status">
+        <div>
+          <strong>${isOk ? 'Check-in confirmado no Company Brain' : 'Como esta etapa funciona'}</strong>
+          <p class="small" style="margin:.2rem 0 0">${isOk
+            ? `O jogo já encontrou o arquivo "${esc(foundItem.file || fileName)}" na pasta ${esc(a.pasta)}. Sua mesa está pronta para a Rodada 1.`
+            : 'Primeiro vocês geram o texto na IA (Conversa B), conferem o código do Manual e depois salvam a resposta da IA no Company Brain no Passo 03.'}</p>
+        </div>
+        <button type="button" class="btn mini ${isOk ? 'fantasma' : 'escuro'}" data-act="mscan">Verificar check-in agora</button>
+      </div>
+
+      <ol class="setup-steps">
+        <li class="setup-step">
+          <div class="setup-step-top">
+            <div class="setup-step-title"><span class="setup-num num">01</span><h4>Usar a IA agora: cole o prompt na Conversa B (oficial)</h4></div>
+          </div>
+          <p class="setup-step-desc"><strong>Quando usar a IA:</strong> agora, antes de clicar em Salvar. <strong>Onde colar o prompt:</strong> abra a <strong>Conversa B</strong> da mesa (a aba que já tem o Manual/Company Brain — <em>não</em> cole na Conversa A vazia e <em>não</em> cole este prompt no campo do Passo 03).</p>
+          <div class="checkin-meta-grid">
+            <div class="campo" style="margin:0">
+              <label for="checkin-ia">IA usada pela mesa <span class="muted" style="font-weight:400">(opcional — preenche o prompt)</span></label>
+              <input id="checkin-ia" value="${esc(iaVal)}" placeholder="Ex.: ChatGPT, Gemini, Claude, Copilot">
+            </div>
+            <div class="campo" style="margin:0">
+              <label for="checkin-papeis">Nomes dos papéis <span class="muted" style="font-weight:400">(opcional — preenche o prompt)</span></label>
+              <input id="checkin-papeis" value="${esc(papeisVal)}" placeholder="Ex.: Líder Ana, Piloto João, Guardião Bia, Auditor Leo">
+            </div>
+          </div>
+          <div class="linha-acoes">
+            <button type="button" class="btn primario" data-checkin-copy-prompt>Copiar prompt de check-in</button>
+            <button type="button" class="btn mini fantasma" data-copy="${copyId(a.install)}">Copiar prompt de instalação (se ainda não instalou)</button>
+          </div>
+          <details class="prompt" style="margin-top:.3rem">
+            <summary>Ver prompt completo que será colado na Conversa B da IA</summary>
+            <pre id="checkin-prompt-preview">${esc(promptText)}</pre>
+          </details>
+        </li>
+
+        <li class="setup-step">
+          <div class="setup-step-top">
+            <div class="setup-step-title"><span class="setup-num num">02</span><h4>Conferir a resposta gerada pela IA</h4></div>
+          </div>
+          <p class="setup-step-desc">Antes de salvar, o Auditor confere rapidamente se a resposta da Conversa B trouxe os 3 itens abaixo:</p>
+          <div class="setup-verify-row">
+            <span>Código do Manual: <strong>${esc(S.code || 'BAOBA-26')}</strong></span>
+            <span aria-hidden="true">·</span>
+            <span>IA usada e papéis da <strong>Mesa ${a.n}</strong></span>
+            <span aria-hidden="true">·</span>
+            <span>Linha <strong>aprendizado:</strong> preenchida</span>
+          </div>
+          <p class="dica" style="margin:0"><strong>Sua IA já gravou o arquivo direto no repositório/pasta?</strong> Pule para o Passo 04 e clique em <em>Verificar check-in agora</em>. <strong>Ela só respondeu com o texto no chat (mais comum)?</strong> Copie a resposta dela e siga para o Passo 03.</p>
+        </li>
+
+        <li class="setup-step">
+          <div class="setup-step-top">
+            <div class="setup-step-title"><span class="setup-num num">03</span><h4>Colar a resposta da IA e clicar em Salvar</h4></div>
+            <span class="setup-meta-line">Destino: <code class="setup-code">${esc(a.pasta)}/${esc(fileName)}</code></span>
+          </div>
+          <p class="setup-step-desc"><strong>Quando clicar em Salvar:</strong> somente depois de colar abaixo o texto Markdown que a IA respondeu no Passo 02. Ao clicar, o aplicativo grava o arquivo real diretamente no Company Brain (${esc(prov)}) e atualiza o telão na hora.</p>
+          <div class="campo" style="margin:0">
+            <label for="checkin-texto">Cole aqui a resposta gerada pela IA na Conversa B</label>
+            <textarea id="checkin-texto" rows="7" placeholder="# Check-in Mesa ${a.n} · ${esc(a.nome)}&#10;IA usada: ${esc(iaVal || a.ia)}&#10;Código do Manual: ${esc(S.code || 'BAOBA-26')}&#10;Papéis: Líder ..., Piloto ..., Guardião ..., Porta-voz ..., Auditor ...&#10;aprendizado: ...&#10;fonte: Manual_AfroConnect.md">${esc(textoVal)}</textarea>
+          </div>
+          <div class="linha-acoes">
+            <button type="button" class="btn primario" data-act="save-checkin" ${S.storage && S.storage.connected ? '' : 'disabled'}>${isOk ? 'Atualizar check-in no Company Brain' : 'Salvar check-in no Company Brain'}</button>
+            <span class="dica">${S.storage && S.storage.connected ? `Grava ${esc(fileName)} em ${esc(a.pasta)} e valida automaticamente.` : 'Aguardando o mediador conectar o Company Brain.'}</span>
+          </div>
+          <details class="prompt" style="margin-top:.3rem">
+            <summary>Prefere salvar o arquivo manualmente fora do app (${esc(prov)})?</summary>
+            <div class="checkin-manual-tip">${esc(a.checkinManualTip || '')}</div>
+          </details>
+        </li>
+
+        <li class="setup-step ${isOk ? 'done' : ''}">
+          <div class="setup-step-top">
+            <div class="setup-step-title"><span class="setup-num num">04</span><h4>Confirmar o selo "Check-in encontrado"</h4></div>
+            <button type="button" class="btn mini" data-act="mscan">Verificar check-in agora</button>
+          </div>
+          <p class="setup-step-desc">${isOk
+            ? `Tudo certo! O arquivo "${esc(foundItem.file || fileName)}" já está visível no Company Brain e no telão do mediador.`
+            : `Assim que você clicar em "Salvar check-in no Company Brain" no Passo 03 (ou salvar o arquivo manualmente em ${esc(a.pasta)}), clique em "Verificar check-in agora" para confirmar a leitura.`}</p>
+        </li>
+      </ol>
+    </section>`;
+  }
+
+  function mesaFontesBox(a) {
+    const fontes = a.fontes || [];
+    if (!fontes.length) return '';
+    return `<div class="fontes">
+      <div class="fontes-head">
+        <div>
+          <strong>Fontes do Company Brain para esta rodada</strong>
+          <div class="small muted">Arquivos de rodadas anteriores que alimentam o Skill da sua mesa.</div>
+        </div>
+        <button type="button" class="btn mini escuro" data-act="ctx">Copiar contexto para a IA</button>
+      </div>
+      <ul class="checks">${fontes.map(f => `<li class="${f.ok ? 'ok' : ''}"><span>${esc(f.nome)}</span><span class="selo ${f.ok ? 'ok' : ''}">${f.ok ? 'disponível' : 'aguardando'}</span></li>`).join('')}</ul>
+    </div>`;
+  }
+
+  function mesaDecisionCard(a, ins) {
+    const dec = ins && ins.decisao;
+    if (!dec || !dec.pergunta) return '';
+    const key = stageAreaKey(a);
+    const saved = a.decisao || null;
+    const draft = decisaoDraft[key] || {};
+    const editing = !!draft.editing || !saved;
+
+    if (saved && !editing) {
+      return `<div class="decisao-time feita">
+        <div class="decisao-top">
+          <div>
+            <div class="rot">Decisão do time registrada</div>
+            <div class="perg">${esc(dec.pergunta)}</div>
+          </div>
+          <button type="button" class="btn mini fantasma" data-act="edit-decisao">Alterar decisão</button>
+        </div>
+        <div class="resp">${esc(saved.opcao || saved.texto)}</div>
+        ${saved.porque ? `<p class="small muted" style="margin:.2rem 0 0"><strong>Por quê:</strong> ${esc(saved.porque)}</p>` : ''}
+        <p class="dica" style="margin:.45rem 0 0">Esta decisão já foi gravada no Company Brain e preenchida automaticamente no Skill da Parte 2 abaixo.</p>
+      </div>`;
+    }
+
+    const opcoes = Array.isArray(dec.opcoes) ? dec.opcoes : [];
+    const curOpt = draft.opcao !== undefined ? draft.opcao : (saved ? saved.opcao : '');
+    const curTxt = draft.texto !== undefined ? draft.texto : (saved ? saved.texto : '');
+    const curPq = draft.porque !== undefined ? draft.porque : (saved ? saved.porque : '');
+
+    return `<div class="decisao-time">
+      <div class="rot">Decisão humana da mesa</div>
+      <div class="perg">${esc(dec.pergunta)}</div>
+      ${opcoes.length
+        ? `<div class="opcoes">${opcoes.map(op => `<label class="opcao"><input type="radio" name="dec-opt" value="${esc(op)}" ${curOpt === op ? 'checked' : ''}><span>${esc(op)}</span></label>`).join('')}</div>`
+        : `<div class="campo" style="margin-bottom:.7rem"><label for="dec-texto">Resposta decidida pelo time</label><textarea id="dec-texto" rows="3" placeholder="Escreva em 1 ou 2 frases o que a mesa decidiu após a coleta do Skill...">${esc(curTxt)}</textarea></div>`}
+      <div class="campo" style="margin-bottom:.75rem">
+        <label for="dec-porque">Motivo ou critério da decisão <span class="muted" style="font-weight:400">(opcional · 1 frase)</span></label>
+        <input id="dec-porque" value="${esc(curPq)}" placeholder="Ex.: Priorizamos margem >= 30% e prazo real sem queimar caixa...">
+      </div>
+      <div class="linha-acoes">
+        <button type="button" class="btn primario" data-act="save-decisao">${saved ? 'Atualizar decisão do time' : 'Registrar decisão do time'}</button>
+        ${saved ? '<button type="button" class="btn mini fantasma" data-act="cancel-decisao">Cancelar</button>' : '<span class="dica">Ao registrar, a decisão entra automaticamente no Prompt da Parte 2.</span>'}
+      </div>
+    </div>`;
+  }
+
+  function mesaPlanBBox(a, ins, ck) {
+    const prov = providerLabel(S.storage && S.storage.provider);
+    const key = stageAreaKey(a);
+    const last = planBState.last[key] || null;
+    const targets = (ins && Array.isArray(ins.salvar) && ins.salvar.length) ? ins.salvar : (ck || []);
+    const draft = planBDraft[a.key] || {};
+    const hasAi = !!S.llm;
+
+    if (!S.game.planB) {
+      return `<section class="planb-card disabled" id="planb-panel" aria-label="Plano B de armazenamento">
+        <div class="planb-head">
+          <div>
+            <h4>Plano B · Armazenamento pelo aplicativo</h4>
+            <p class="small muted" style="margin:.2rem 0 0">O mediador desligou o Plano B neste momento. Salve os arquivos direto em <strong>${esc(a.pasta)}</strong> (${esc(prov)}) ou peça ao mediador para ativar o Plano B.</p>
+          </div>
+        </div>
+      </section>`;
+    }
+
+    return `<section class="planb-card" id="planb-panel" aria-label="Plano B com IA do aplicativo">
+      <div class="planb-head">
+        <div>
+          <div class="planb-kicker">Plano B · Second Brain (${esc(prov)})</div>
+          <h4>A IA da mesa não salvou direto no repositório? Cole aqui que a IA do app organiza e salva</h4>
+          <p class="small muted" style="margin:.25rem 0 0">Cole o texto gerado pela conversa da sua IA. A IA deste aplicativo analisa o objetivo da etapa, separa os arquivos esperados no formato correto (incluindo blocos <code>registro</code>) e grava direto em <strong>${esc(a.pasta)}</strong>.</p>
+        </div>
+      </div>
+
+      ${targets.length ? `<div class="planb-targets" aria-label="Arquivos esperados nesta etapa">
+        <span class="small muted" style="font-weight:650">Destino esperado nesta etapa:</span>
+        ${targets.map(t => {
+          const found = (ck || []).some(c => c.nome === t.nome && c.ok);
+          return `<span class="planb-target ${found ? 'ok' : ''}">${esc(t.nome)}${t.registro ? ' · registro' : ''}${found ? ' ✓' : ''}</span>`;
+        }).join('')}
+      </div>` : ''}
+
+      <div class="campo" style="margin:.75rem 0 .65rem">
+        <label for="pb-texto">Resposta gerada pela IA da mesa</label>
+        <textarea id="pb-texto" rows="7" placeholder="Cole aqui a resposta completa gerada pelo Skill na IA da mesa (mesmo que tenha mais de um arquivo ou venha em texto corrido)...">${esc(draft.texto || '')}</textarea>
+      </div>
+
+      <div class="linha-acoes">
+        <button type="button" class="btn primario" data-act="planB-ai" ${planBState.busy || !(S.storage && S.storage.connected) ? 'disabled' : ''}>${planBState.busy ? 'Organizando com IA e salvando…' : 'Organizar com IA e salvar no Second Brain'}</button>
+        <button type="button" class="btn mini" data-act="planB" ${planBState.busy || !(S.storage && S.storage.connected) ? 'disabled' : ''}>Salvar texto direto (sem IA)</button>
+        ${hasAi ? `<span class="dica">IA do app ativa (${esc(S.llm)}).</span>` : '<span class="dica">Use "Salvar texto direto" se a IA do servidor estiver indisponível.</span>'}
+      </div>
+
+      <details class="prompt" style="margin-top:.65rem">
+        <summary>Opções manuais (definir nome do arquivo para salvamento direto)</summary>
+        <div style="padding:.75rem 1rem">
+          <div class="campo" style="margin:0">
+            <label for="pb-nome">Nome do arquivo (opcional — só usado em "Salvar texto direto")</label>
+            <input id="pb-nome" value="${esc(draft.nome || '')}" placeholder="${esc((targets[0] && targets[0].nome) || 'Arquivo.md')}">
+          </div>
+          <p class="dica" style="margin:.4rem 0 0">Se deixar em branco no salvamento direto, o app divide automaticamente blocos com <code>### ARQUIVO: Nome.md</code> ou escolhe o arquivo principal da etapa.</p>
+        </div>
+      </details>
+
+      ${last ? `<div class="planb-result ${last.ok ? 'ok' : 'err'}" role="status">
+        ${last.ok
+          ? `<strong>${last.mode === 'ai' ? 'Organizado pela IA e salvo no Second Brain' : 'Salvo no Second Brain'}</strong>
+             <p class="small" style="margin:.2rem 0 .35rem">${esc(last.resumo || '')}</p>
+             <ul class="planb-saved-list">${(last.saved || []).map(f => `<li><code>${esc(f.path)}</code></li>`).join('')}</ul>`
+          : `<strong>Não foi possível salvar:</strong> <span class="small">${esc(last.error || 'Erro desconhecido')}</span>`}
+      </div>` : ''}
+    </section>`;
+  }
+
+  function promptCardHtml(p, decObj, { open = false, index = 0 } = {}) {
+    const resolved = resolvePromptText(p, decObj);
+    const hasPlaceholder = /\{\{DECISAO\}\}/.test(String(p.texto || ''));
+    const filled = hasPlaceholder && !!decObj;
+    const badge = hasPlaceholder
+      ? (filled ? '<span class="selo ok">decisão preenchida</span>' : '<span class="selo">registre a decisão acima</span>')
+      : '';
+    return `<details class="prompt" ${open ? 'open' : ''}><summary><span>${esc(p.label)} ${badge}</span><button type="button" class="btn mini" data-copy="${copyId(resolved)}">Copiar prompt</button></summary><pre>${esc(resolved)}</pre></details>`;
+  }
+
   function mesaMain(a) {
     const st = S.stage;
     if (!st && S.game.status !== 'ended') {
-      return `<div class="etapa-cabeca"><div class="rotulo">Antes de começar</div><h2>Aguardando o mediador dar play</h2></div>
-        <div class="painel"><h3>Missão da mesa</h3><p>${esc(a.missao)}</p><h3>Enquanto isso</h3><ol class="passos"><li>Escolham os papéis: Líder, Piloto da IA, Guardião dos dados, Porta-voz e Auditor.</li><li>Abram a IA da mesa (${esc(a.ia)}) e confiram o acesso à pasta ${esc(a.pasta)} no Company Brain.</li><li>Deixem uma conversa nova e vazia aberta para a Prova 1.</li></ol></div>`;
+      return `<div class="etapa-cabeca"><div class="rotulo">Preparação da mesa · Aguardando o mediador dar play</div><h2>Configure a IA antes da primeira rodada</h2></div>
+        <div class="painel setup-missao">
+          <div class="setup-meta-line">Mesa ${a.n} · ${esc(a.nome)} · Pasta ${esc(a.pasta)}</div>
+          <p style="margin:.35rem 0 0;font-size:1.03rem"><strong>Missão:</strong> ${esc(a.missao)}</p>
+        </div>
+        ${mesaSetupGuide(a, { alwaysOpen: true })}`;
     }
-    if (S.game.status === 'ended' || (st && st.id === 'cockpit')) return cockpit({ mesa: a.key });
-    const ins = a.instr || { passos: [], prompts: [] };
+    const ins = a.instr || { passos: [], prompts: [], salvar: [] };
+    const ck = (S.checks && S.checks[a.key]) || [];
+    if (S.game.status === 'ended') return cockpit({ mesa: a.key });
+    if (st && st.id === 'cockpit') {
+      return `${cockpit({ mesa: a.key })}
+        ${ins.prompts && ins.prompts.length ? `<div class="painel" style="margin-top:1.2rem">
+          <h3>Skill de Fechamento · Registrar aprendizados no Second Brain</h3>
+          <ol class="passos">${(ins.passos || []).map(p => `<li>${esc(p)}</li>`).join('')}</ol>
+          ${ins.prompts.map((p, i) => promptCardHtml(p, a.decisao, { open: i === 0, index: i })).join('')}
+          ${mesaPlanBBox(a, ins, ck)}
+        </div>` : ''}`;
+    }
+
     const cartasEtapa = (a.cartas || []).filter(c => (st.cartas || []).includes(c.id));
     const cartasAntigas = (a.cartas || []).filter(c => !(st.cartas || []).includes(c.id));
-    const dTxt = a.decisao ? [a.decisao.opcao, a.decisao.texto].filter(Boolean).join(' · ') + (a.decisao.porque ? `. Por quê: ${a.decisao.porque}` : '') : '[registrem a decisão do time nesta tela antes de copiar, ou escrevam a decisão aqui]';
-    const promptHtml = (p, i) => { const txt = p.texto.split('{{DECISAO}}').join(dTxt); return `<details class="prompt" ${i === 0 || (p.decisao && a.decisao) ? 'open' : ''}><summary>${esc(p.label)}<button class="btn mini" data-copy="${copyId(txt)}">Copiar prompt</button></summary><pre>${esc(txt)}</pre></details>`; };
-    let corpo = ''; let caixa = false;
-    ins.prompts.forEach((p, i) => { if (p.decisao && !caixa) { corpo += decisaoBox(a, st, ins); caixa = true; } corpo += promptHtml(p, i); });
-    if (!caixa) corpo += decisaoBox(a, st, ins);
-    const rodada = /^R\d/.test(st.rodada) || st.extra;
-    const fontes = (a.fontes || []).length ? `<div class="painel fontes"><h3>Fontes desta rodada</h3><p class="small muted">Arquivos de rodadas anteriores que a mesa usa agora. Nada desta rodada depende de outra mesa.</p><ul class="checks">${a.fontes.map(f => `<li class="${f.ok ? 'ok' : ''}"><span>${esc(f.nome)} <span class="small muted">· ${esc(f.areaNome)}</span></span><span class="selo ${f.ok ? 'ok' : ''}">${f.ok ? 'no Company Brain' : 'não encontrado'}</span></li>`).join('')}</ul><p class="dica" style="margin-top:.5rem">${a.fontes.some(f => !f.ok) ? 'Fonte ausente não trava a mesa: a IA usa a regra do Manual e registra a lacuna.' : 'O botão "Copiar contexto" leva essas fontes para a IA.'}</p></div>` : '';
-    return `<div class="etapa-cabeca"><div class="rotulo">${esc(st.rodada)}, ${esc(st.fase)}</div><h2>${esc(st.titulo)}</h2>${rodada ? '<p class="regra">A mesa trabalha sozinha nesta rodada: a própria carta e o que já estava no Company Brain. O que vocês salvarem agora, as outras mesas usam na próxima.</p>' : ''}</div>
-      ${st.extra ? `<article class="carta nova extra-aviso"><div class="cab"><h3>Rodada extra lançada pelo mediador</h3><span class="letra" aria-hidden="true">+</span></div>${st.extra.geral ? `<p>${esc(st.extra.geral)}</p>` : ''}<p class="dica">${st.extra.alvos && st.extra.alvos.length ? `Alvo: ${st.extra.alvos.map(k => areaNome(S, k)).join(', ')}. As demais mesas avaliam o impacto na própria área, sem esperar o alvo.` : 'Todas as mesas respondem, cada uma sozinha.'} A instrução também está na pasta ${esc(a.pasta)}/Caixa de entrada.</p></article>` : ''}
-      ${cartasEtapa.map(c => `<article class="carta nova"><div class="cab"><h3>Carta da rodada: ${esc(c.titulo)}</h3><span class="letra" aria-hidden="true">${esc(c.rodada || '')}</span></div>${c.fala ? `<p class="muted">${esc(c.fala)}</p>` : ''}<pre>${esc(c.texto)}</pre><div class="linha-acoes" style="margin-top:.6rem"><button class="btn mini" data-copy="${copyId(c.texto)}">Copiar carta</button><span class="dica">Só a sua mesa recebeu. Também está na pasta ${esc(a.pasta)}/Caixa de entrada.</span></div></article>`).join('')}
-      ${fontes}
-      <div class="painel"><h3>O que fazer agora</h3><ol class="passos">${ins.passos.map(p => `<li>${esc(p)}</li>`).join('')}</ol>
-        ${corpo}
-        ${st.id === 'pitch' ? '<p class="dica" style="margin-top:.8rem">Os arquivos da mesa estão ao lado, prontos para abrir durante o pitch.</p>' : ''}
-      </div>
-      ${cartasAntigas.length ? `<details class="prompt"><summary>Cartas anteriores (${cartasAntigas.length})</summary><pre>${cartasAntigas.map(c => `${nomeCarta(c)}: ${c.titulo}\n${c.texto}`).map(esc).join('\n\n')}</pre></details>` : ''}
-      <div class="conceito" style="margin-top:1rem"><h3>Aprendizado da etapa: ${esc(st.conceito.nome)}</h3><p>${esc(st.conceito.texto)}</p><p class="pergunta">Para apresentar: ${esc(st.conceito.pergunta)}</p></div>`;
-  }
+    const showSetupDefaultOpen = st.id === 'abertura';
+    const isProva1 = st.id === 'prova1';
+    const isCheckin = st.id === 'conexao';
 
-  // ---------- Decisão do time ----------
-  const decForm = { stage: null, opcao: '', texto: '', porque: '', editando: false };
-  function decisaoBox(a, st, ins) {
-    const d = ins.decisao; if (!d) return '';
-    if (decForm.stage !== st.id) Object.assign(decForm, { stage: st.id, opcao: '', texto: '', porque: '', editando: false });
-    const reg = a.decisao;
-    if (reg && !decForm.editando) return `<div class="decisao-time feita"><div class="rot">O time decidiu</div><p class="perg">${esc(d.pergunta)}</p><p class="resp">${esc([reg.opcao, reg.texto].filter(Boolean).join(' · '))}</p>${reg.porque ? `<p class="small">Por quê: ${esc(reg.porque)}</p>` : ''}
-      <div class="linha-acoes"><span class="selo ok">registrada no jogo e no Company Brain</span><button class="btn mini fantasma" data-act="dec-mudar">Mudar a decisão</button></div><p class="dica" style="margin-top:.4rem">A decisão já está dentro do Prompt 2.</p></div>`;
-    return `<div class="decisao-time"><div class="rot">O time decide</div><p class="perg">${esc(d.pergunta)}</p>
-      ${d.opcoes.length ? `<div class="opcoes" role="radiogroup" aria-label="${esc(d.pergunta)}">${d.opcoes.map(o => `<label class="opcao"><input type="radio" name="dec-op" data-dec-op value="${esc(o)}" ${decForm.opcao === o ? 'checked' : ''}><span>${esc(o)}</span></label>`).join('')}</div>` : ''}
-      <div class="campo"><label for="dec-texto">${d.opcoes.length ? 'Outra resposta (opcional)' : 'Resposta do time'}</label><input id="dec-texto" data-tdec="texto" maxlength="400" value="${esc(decForm.texto)}"></div>
-      <div class="campo"><label for="dec-porque">Por quê (1 frase)</label><input id="dec-porque" data-tdec="porque" maxlength="400" value="${esc(decForm.porque)}"></div>
-      <div class="linha-acoes"><button class="btn primario" data-act="dec-registrar">Registrar decisão no jogo</button><span class="dica">A decisão entra no Prompt 2 e fica salva na pasta da mesa.</span></div></div>`;
+    if (isProva1 || isCheckin) {
+      return `<div class="etapa-cabeca"><div class="rotulo">${esc(st.rodada)}, ${esc(st.fase)}</div><h2>${esc(st.titulo)}</h2></div>
+        ${isProva1 ? mesaProva1Lab(a) : mesaCheckinLab(a)}
+        ${isProva1 ? `<div class="painel">${mesaPlanBBox(a, ins, ck)}</div>` : ''}
+        ${mesaSetupGuide(a, { defaultOpen: false })}
+        <div class="conceito" style="margin-top:1rem"><h3>Aprendizado da etapa: ${esc(st.conceito.nome)}</h3><p>${esc(st.conceito.texto)}</p><p class="pergunta">Para apresentar: ${esc(st.conceito.pergunta)}</p></div>`;
+    }
+
+    const skillColeta = (ins.prompts || []).filter(p => !p.decisao);
+    const skillEntrega = (ins.prompts || []).filter(p => !!p.decisao);
+    const hasContextStep = st.id === 'abertura' || cartasEtapa.length > 0 || (a.fontes && a.fontes.length > 0);
+    const hasDecision = !!(ins.decisao && ins.decisao.pergunta);
+    let stepNum = 0;
+    const nextNum = () => String(++stepNum).padStart(2, '0');
+
+    const stepContexto = hasContextStep ? `<section class="painel round-step">
+      <div class="round-step-head"><span class="round-step-num num">${nextNum()}</span><div><h3>Contexto e insumos da rodada</h3><p class="small muted" style="margin:.15rem 0 0">Leia a carta da rodada e confira os arquivos de entrada no Company Brain antes de rodar o Skill.</p></div></div>
+      ${st.id === 'abertura' ? `<div class="setup-missao" style="margin-bottom:.75rem"><div class="setup-meta-line">Missão da Mesa ${a.n} · ${esc(a.nome)}</div><p style="margin:.25rem 0 0">${esc(a.missao)}</p></div>` : ''}
+      ${cartasEtapa.map(c => `<article class="carta nova"><div class="cab"><h3>Carta ${c.id}: ${esc(c.titulo)}</h3><span class="letra" aria-hidden="true">${c.id}</span></div>${c.fala ? `<p class="muted">${esc(c.fala)}</p>` : ''}<pre>${esc(c.texto)}</pre><div class="linha-acoes" style="margin-top:.6rem"><button class="btn mini" data-copy="${copyId(c.texto)}">Copiar carta</button><span class="dica">Também está na pasta ${esc(a.pasta)}/Caixa de entrada.</span></div></article>`).join('')}
+      ${mesaFontesBox(a)}
+    </section>` : '';
+
+    const stepSkill1 = `<section class="painel round-step">
+      <div class="round-step-head"><span class="round-step-num num">${nextNum()}</span><div><h3>${skillEntrega.length ? 'Rodar o Skill na IA · Parte 1 (Coleta e análise)' : 'Rodar o Skill na IA da mesa'}</h3><p class="small muted" style="margin:.15rem 0 0">O Piloto da IA cola o Skill na Conversa B e conduz as perguntas com a mesa.</p></div></div>
+      ${ins.passos && ins.passos.length ? `<ol class="passos">${ins.passos.map(p => `<li>${esc(p)}</li>`).join('')}</ol>` : ''}
+      ${skillColeta.map((p, i) => promptCardHtml(p, a.decisao, { open: !a.decisao && i === 0, index: i })).join('')}
+      ${st.id === 'pitch' ? '<p class="dica" style="margin-top:.6rem">Os arquivos da mesa estão na coluna à direita, prontos para abrir durante o pitch.</p>' : ''}
+    </section>`;
+
+    const stepDecisao = hasDecision ? `<section class="painel round-step">
+      <div class="round-step-head"><span class="round-step-num num">${nextNum()}</span><div><h3>Decisão do time</h3><p class="small muted" style="margin:.15rem 0 0">A IA organiza e recomenda; a mesa escolhe e registra a decisão oficial desta etapa.</p></div></div>
+      ${mesaDecisionCard(a, ins)}
+    </section>` : '';
+
+    const stepEntrega = `<section class="painel round-step">
+      <div class="round-step-head"><span class="round-step-num num">${nextNum()}</span><div><h3>${skillEntrega.length ? 'Gerar arquivos (Parte 2) e salvar no Second Brain' : 'Salvar entregas no Second Brain'}</h3><p class="small muted" style="margin:.15rem 0 0">Converta as respostas da mesa em arquivos oficiais em <strong>${esc(a.pasta)}</strong>. Se a IA não gravar direto, use o Plano B abaixo.</p></div></div>
+      ${skillEntrega.map((p, i) => promptCardHtml(p, a.decisao, { open: !!a.decisao || i === 0, index: i })).join('')}
+      <div style="margin:.75rem 0 .9rem">
+        <div class="small muted" style="font-weight:650;margin-bottom:.35rem">Status das entregas desta etapa em ${esc(a.pasta)}:</div>
+        ${checksHtml(ck)}
+      </div>
+      ${mesaPlanBBox(a, ins, ck)}
+    </section>`;
+
+    const isAbertura = st.id === 'abertura';
+    return `<div class="etapa-cabeca"><div class="rotulo">${esc(st.rodada)}, ${esc(st.fase)}</div><h2>${esc(st.titulo)}</h2></div>
+      ${isAbertura ? `<div style="margin-bottom:1rem">${mesaSetupGuide(a, { defaultOpen: true })}</div>` : ''}
+      <div class="round-flow">
+        ${stepContexto}
+        ${stepSkill1}
+        ${stepDecisao}
+        ${stepEntrega}
+      </div>
+      ${isAbertura ? '' : mesaSetupGuide(a, { defaultOpen: false })}
+      ${cartasAntigas.length ? `<details class="prompt"><summary>Cartas anteriores (${cartasAntigas.length})</summary><pre>${cartasAntigas.map(c => `Carta ${c.id}: ${c.titulo}\n${c.texto}`).map(esc).join('\n\n')}</pre></details>` : ''}
+      <div class="conceito" style="margin-top:1rem"><h3>Aprendizado da etapa: ${esc(st.conceito.nome)}</h3><p>${esc(st.conceito.texto)}</p><p class="pergunta">Para apresentar: ${esc(st.conceito.pergunta)}</p></div>`;
   }
 
   function mesaLado(a) {
     const st = S.stage;
     const ck = S.checks && S.checks[a.key];
     const meus = S.files.filter(f => f.area === a.key && f.kind !== 'kit');
-    const outras = AREAS.filter(k => k !== a.key && S.mesas[k].active).map(k => { const c = (S.checks && S.checks[k]) || []; const ok = c.filter(x => x.ok).length; return `<div class="m" style="--c:${COR[k]}"><strong>${esc(S.areas[k].nome)}</strong><br><span class="small">${c.length ? `${ok} de ${c.length} entregas` : 'sem entregas'}${(S.decididas || {})[k] ? ' · decidiu' : ''}</span></div>`; }).join('');
+    const outras = AREAS.filter(k => k !== a.key && S.mesas[k].active).map(k => { const c = (S.checks && S.checks[k]) || []; const ok = c.filter(x => x.ok).length; return `<div class="m" style="--c:${COR[k]}"><strong>${esc(S.areas[k].nome)}</strong><br><span class="small">${c.length ? `${ok} de ${c.length} entregas` : 'sem entregas'}</span></div>`; }).join('');
     const code = codeStore.get();
-    return `<div class="painel"><h3>Salvar no Company Brain</h3>
-        <p class="small">Pasta da mesa: <strong>${esc(a.pasta)}</strong>. Peça à IA para salvar lá; se ela não puder, o Guardião cria o arquivo com o texto da IA.</p>
+    return `<div class="painel"><h3>Entregas no Second Brain</h3>
+        <p class="small">Pasta da mesa: <strong>${esc(a.pasta)}</strong>. Peça à IA para salvar lá ou cole a resposta no <strong>Plano B</strong> no final da etapa.</p>
         ${st && st.id !== 'cockpit' ? checksHtml(ck) : '<p class="small muted">Nada pendente.</p>'}
+        ${S.game.planB && st && st.id !== 'conexao' ? `<div style="margin-top:.65rem"><button type="button" class="btn mini primario" data-act="scroll-planb">Abrir Plano B (IA do app)</button></div>` : ''}
         ${(S.parseErrors || []).length ? `<div class="aviso small">${S.parseErrors.slice(0, 4).map(e => `${esc(e.file.split('/').pop())}: ${esc(e.erro)}`).join('<br>')}</div>` : ''}
       </div>
       <div class="painel"><h3>Recuperar do Company Brain</h3>
@@ -425,12 +1480,10 @@
         <div class="linha-acoes"><button class="btn mini escuro" data-act="ctx">Copiar contexto</button><button class="btn mini" data-act="mscan">Atualizar leitura</button></div>
         <p class="dica" style="margin-top:.4rem">${S.brain.lastScan ? `Lido às ${hora(S.brain.lastScan)}` : ''}</p>
       </div>
-      ${outras ? `<div class="painel"><h3>Outras mesas nesta etapa</h3><p class="small muted">Só para acompanhar: nesta rodada vocês não dependem delas.</p><div class="outras">${outras}</div></div>` : ''}
+      ${outras ? `<div class="painel"><h3>Outras mesas nesta etapa</h3><div class="outras">${outras}</div></div>` : ''}
       <div class="painel"><h3>Arquivos da mesa</h3>${filesList(meus, code)}
         <details class="prompt"><summary>Conhecimento e kit da mesa</summary><div style="padding:0 1rem 1rem">${filesList(S.files.filter(f => f.area === 'conhecimento' || (f.area === a.key && f.kind === 'kit')), code)}</div></details>
       </div>
-      ${S.game.planB ? `<div class="painel"><h3>Plano B: colar no Company Brain</h3><p class="small muted">Só se a IA e a mesa não conseguirem salvar na pasta. O jogo grava o texto na pasta ${esc(a.pasta)}.</p>
-        <div class="campo"><label for="pb-nome">Nome do arquivo</label><input id="pb-nome" placeholder="${esc((ck && ck[0] && ck[0].nome) || 'R1 - Registro.md')}"></div><div class="campo"><label for="pb-texto">Texto gerado pela IA</label><textarea id="pb-texto" rows="6"></textarea></div><button class="btn mini escuro" data-act="planB">Salvar no Company Brain</button></div>` : ''}
       <details class="prompt"><summary>Prompt de instalação da mesa<button class="btn mini" data-copy="${copyId(a.install)}">Copiar</button></summary><pre>${esc(a.install)}</pre></details>`;
   }
 
@@ -460,8 +1513,8 @@
         ${(S.learnings || []).filter(l => l.area === k).slice(-2).map(l => `<p class="voz" style="--c:${COR[k]}">"${esc(l.text)}"</p>`).join('')}</div></div>`;
     } else {
       const cartas = (S.telaoCartas || []).filter(c => c.fala);
-      meio = `<div class="meio"><div class="conceito"><h3>${esc(st.conceito.nome)}</h3>${st.extra && st.extra.geral ? `<p class="pergunta" style="border:0;padding-top:0;margin-top:0;color:#fff">${esc(st.extra.geral)}</p>` : ''}<p>${esc(st.conceito.texto)}</p><p class="pergunta">${esc(st.conceito.pergunta)}</p>${cartas.map(c => `<p class="pergunta">${esc(c.fala)}</p>`).join('')}${st.rodada && /^R\d/.test(st.rodada) ? '<p class="small" style="color:#CFC8EA;margin-top:.6rem">Cada mesa recebeu a própria carta e trabalha sozinha. O que for salvo agora vira fonte da próxima rodada.</p>' : ''}</div>
-        <div class="colunas-mesa">${AREAS.filter(k => S.mesas[k].active).map(k => { const c = (S.checks && S.checks[k]) || []; return `<div class="cm" style="--c:${COR[k]}"><h3>${esc(S.areas[k].nome)}</h3><div class="estado">${S.mesas[k].online} aparelho(s)</div><div style="display:grid;gap:.3rem;margin-top:.5rem">${(S.decididas || {})[k] !== undefined ? `<span class="selo ${(S.decididas || {})[k] ? 'ok' : ''}">${(S.decididas || {})[k] ? 'Decisão registrada' : 'Decidindo'}</span>` : ''}${c.map(x => `<span class="selo ${x.ok ? 'ok' : ''}">${esc(x.nome.replace(/\.md$/, ''))}</span>`).join('') || '<span class="estado">sem entregas</span>'}</div></div>`; }).join('')}</div></div>`;
+      meio = `<div class="meio"><div class="conceito"><h3>${esc(st.conceito.nome)}</h3><p>${esc(st.conceito.texto)}</p><p class="pergunta">${esc(st.conceito.pergunta)}</p>${cartas.map(c => `<p class="pergunta">Carta ${c.id}: ${esc(c.fala)}</p>`).join('')}</div>
+        <div class="colunas-mesa">${AREAS.filter(k => S.mesas[k].active).map(k => { const c = (S.checks && S.checks[k]) || []; return `<div class="cm" style="--c:${COR[k]}"><h3>${esc(S.areas[k].nome)}</h3><div class="estado">${S.mesas[k].online} aparelho(s)</div><div style="display:grid;gap:.3rem;margin-top:.5rem">${c.map(x => `<span class="selo ${x.ok ? 'ok' : ''}">${esc(x.nome.replace(/\.md$/, ''))}</span>`).join('') || '<span class="estado">sem entregas</span>'}</div></div>`; }).join('')}</div></div>`;
     }
     patch('t-meio', meio);
     patch('t-pe', S.game.stageIndex >= 0 ? `<div style="background:var(--branco);border-radius:var(--r-l);padding:1rem 1.2rem;color:var(--tinta)">${trilha(true)}</div>` : '');
@@ -493,46 +1546,53 @@
     </svg>`;
   }
   function stageOfLearning(l) {
-    if (l.stage) return l.stage;
-    const n = l.name || ''; if (/check-?in/i.test(n)) return 'conexao'; if (/pitch/i.test(n)) return 'pitch';
-    return ({ 1: 'r1', 2: 'r2', 3: 'r3', 4: 'r4' })[Math.floor(l.rank)] || 'r1';
+    const n = l.name || ''; if (/check[\s_-]?in/i.test(n)) return 'conexao'; if (/pitch/i.test(n)) return 'pitch';
+    return ({ 1: 'r1', 2: 'r2a', 3: 'r2b', 4: 'r3' })[Math.floor(l.rank)] || 'r1';
   }
 
   function cockpit(opts) {
     const k = S.kpis || {}; const allSnaps = S.snapshots || []; const orders = S.orders || [];
+    const ai = S.ai || {};
+    const infSet = new Set(k.inferredFields || ai.inferredFields || []);
+    const sub = (base, field) => {
+      const parts = [];
+      if (base) parts.push(base);
+      if (field && infSet.has(field)) parts.push('inferido por IA');
+      return parts.join(' · ');
+    };
     const sig = x => { const q = x.kpis || {}; return [q.pipeline, q.carteira, q.receitaRealizada, q.resultado, q.caixa, q.margemAncora, x.arquivos].join('|'); };
     const snaps = allSnaps.filter((x, i) => i === 0 || sig(x) !== sig(allSnaps[i - 1]));
     const first = snaps[0] && snaps[0].kpis; const o = owner.get();
-    const destaque = k.resultado !== null && k.resultado !== undefined ? kpi('Resultado realizado', val(k.resultado, brl), `margem ${pct(k.margemRealizada) || 'sem dados'} · receita menos custo real`, 'destaque')
-      : kpi('Carteira aprovada', val(k.carteira, brl), `${k.carteiraN || 0} pedido(s) aceitos e aprovados`, 'destaque');
+    const destaque = k.resultado !== null && k.resultado !== undefined ? kpi('Resultado realizado', val(k.resultado, brl), sub(`margem ${pct(k.margemRealizada) || 'sem dados'} · receita menos custo real`, 'resultado'), 'destaque')
+      : kpi('Carteira aprovada', val(k.carteira, brl), sub(`${k.carteiraN || 0} pedido(s) aceitos e aprovados`, 'carteira'), 'destaque');
     const areasPerf = AREAS.filter(a => S.mesas[a].active).map(a => {
       const all = Object.values(S.allChecks || {}).flatMap(x => x[a] || []); const ok = all.filter(x => x.ok).length;
       const fs = S.files.filter(f => f.area === a && !['kit', 'carta'].includes(f.kind)).length; const ls = (S.learnings || []).filter(l => l.area === a).length;
       return `<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${COR[a]};margin-right:.4rem"></span>${esc(S.areas[a].nome)}</td><td class="n">${fs}</td><td class="n">${ok} de ${all.length}</td><td class="n">${ls}</td></tr>`; }).join('');
     const alerts = orders.filter(x => x.alertas.length);
-    const learnBlocks = S.stages.map(st => {
+    const generalAlerts = Array.isArray(ai.alerts) ? ai.alerts : [];
+    const alertsSub = alerts.length
+      ? `${alerts.map(x => x.pedido).join(', ')}${generalAlerts.length ? ` + ${generalAlerts.length} geral(is)` : ''}`
+      : (generalAlerts.length ? `${generalAlerts.length} alerta(s) inferido(s) do repositório` : 'nenhum pedido com alerta');
+    const learnBlocks = S.stages.filter(st => st.id !== 'abertura').map(st => {
       const vozes = (S.learnings || []).filter(l => stageOfLearning(l) === st.id);
       return `<div class="aprendizado"><div class="etq">${esc(st.conceito.nome)}<div class="small muted" style="font-stretch:100%;font-weight:500">${esc(st.titulo)}</div></div><div><p class="small">${esc(st.conceito.texto)}</p>${vozes.map(v => `<p class="voz" style="--c:${COR[v.area]}"><strong>${esc(areaNome(S, v.area))}:</strong> ${esc(v.text)}</p>`).join('')}</div></div>`;
     }).join('');
-    const decBlocks = S.stages.map(st => {
-      const ds = (S.decisoesMesas || []).filter(d => d.stage === st.id);
-      if (!ds.length) return '';
-      return `<div class="aprendizado"><div class="etq">${esc(st.titulo)}<div class="small muted" style="font-stretch:100%;font-weight:500">${esc(ds[0].pergunta && ds.every(x => x.pergunta === ds[0].pergunta) ? ds[0].pergunta : 'Pergunta de cada mesa')}</div></div><div>${ds.map(d => `<p class="voz" style="--c:${COR[d.area]}"><strong>${esc(areaNome(S, d.area))}:</strong> ${esc(d.resposta)}${ds.every(x => x.pergunta === ds[0].pergunta) ? '' : ` <span class="small muted">(${esc(d.pergunta)})</span>`}</p>`).join('')}</div></div>`;
-    }).join('');
     const sugest = (S.perguntas || []).map(p => `<button class="btn mini fantasma" data-ragq="${esc(p)}">${esc(p)}</button>`).join('');
     const r = rag.res;
+    const aiRunning = ai.status === 'running';
     return `<div class="cockpit">
-      <div class="cockpit-cabeca"><div><h2 style="font-size:clamp(1.6rem,3vw,2.3rem)">Cockpit executivo</h2><p class="muted" style="${opts.telao ? 'color:#CFC8EA' : ''}">${allSnaps.length} foto(s) do painel · ${S.brain.total} arquivo(s) no Company Brain · sem dados significa ainda não registrado</p></div>
-        ${opts.owner && o ? `<div class="linha-acoes"><a class="btn mini" href="/api/rooms/${S.room.id}/relatorio.csv?k=${o.key}">Baixar pedidos (CSV)</a><a class="btn mini" href="/api/rooms/${S.room.id}/relatorio.json?k=${o.key}">Baixar relatório (JSON)</a></div>` : ''}</div>
+      <div class="cockpit-cabeca"><div><h2 style="font-size:clamp(1.6rem,3vw,2.3rem)">Cockpit executivo</h2><p class="muted" style="${opts.telao ? 'color:#CFC8EA' : ''}">${allSnaps.length} foto(s) do painel · ${S.brain.total} arquivo(s) no Company Brain${aiRunning ? ' · inferindo indicadores com Gemini…' : ai.updatedAt ? ` · IA atualizada às ${hora(ai.updatedAt)}` : ''}</p></div>
+        ${opts.owner && o ? `<div class="linha-acoes"><button type="button" class="btn mini primario" data-act="infer" ${aiRunning ? 'disabled' : ''}>${aiRunning ? 'Inferindo com IA…' : 'Inferir com IA'}</button><a class="btn mini" href="/api/rooms/${S.room.id}/relatorio.csv?k=${o.key}">Baixar pedidos (CSV)</a><a class="btn mini" href="/api/rooms/${S.room.id}/relatorio.json?k=${o.key}">Baixar relatório (JSON)</a></div>` : ''}</div>
       <div class="kpis">${destaque}
-        ${kpi('Receita realizada', val(k.receitaRealizada, brl), `${k.entreguesN || 0} pedido(s) entregues completos`)}
-        ${kpi('Caixa líquido', val(k.caixa, brl), 'recebido menos pago; caixa não é resultado')}
-        ${kpi('Carteira aprovada', val(k.carteira, brl), `${k.carteiraN || 0} pedido(s)`)}
-        ${kpi('Propostas em aberto', val(k.pipeline, brl), `${k.pipelineN || 0} pedido(s)`)}
-        ${kpi('Conversão', val(k.conversao, pct), k.conversaoBase ? `${k.conversaoBase} decididos` : '')}
-        ${kpi('Pontualidade', val(k.pontualidade, pct), k.pontualidadeBase ? `${k.pontualidadeBase} entregues no prazo` : '')}
-        ${kpi('Satisfação', val(k.satisfacao, dec), `amostra: ${k.satisfacaoN || 0} nota(s)`)}
-        ${kpi('Alertas ativos', val(k.alertas, x => String(x)), alerts.length ? alerts.map(x => x.pedido).join(', ') : 'nenhum pedido com alerta')}
+        ${kpi('Receita realizada', val(k.receitaRealizada, brl), sub(`${k.entreguesN || 0} pedido(s) entregues completos`, 'receitaRealizada'))}
+        ${kpi('Caixa líquido', val(k.caixa, brl), sub('recebido menos pago; caixa não é resultado', 'caixa'))}
+        ${kpi('Carteira aprovada', val(k.carteira, brl), sub(`${k.carteiraN || 0} pedido(s)`, 'carteira'))}
+        ${kpi('Propostas em aberto', val(k.pipeline, brl), sub(`${k.pipelineN || 0} pedido(s)`, 'pipeline'))}
+        ${kpi('Conversão', val(k.conversao, pct), sub(k.conversaoBase ? `${k.conversaoBase} decididos` : '', 'conversao'))}
+        ${kpi('Pontualidade', val(k.pontualidade, pct), sub(k.pontualidadeBase ? `${k.pontualidadeBase} entregues no prazo` : '', 'pontualidade'))}
+        ${kpi('Satisfação', val(k.satisfacao, dec), sub(`amostra: ${k.satisfacaoN || 0} nota(s)`, 'satisfacao'))}
+        ${kpi('Alertas ativos', val(k.alertas, x => String(x)), sub(alertsSub, 'alertas'))}
       </div>
       <div class="grade-2" style="align-items:start">
         <div class="painel grafico"><h3>Margem prevista por pedido</h3>${barChart(orders)}</div>
@@ -544,23 +1604,23 @@
       </tbody></table></div>${first ? '' : ''}</div>
       <div class="grade-2" style="align-items:start">
         <div class="painel"><h3>Desempenho das áreas</h3><table class="tabela"><thead><tr><th>Área</th><th class="n">Arquivos</th><th class="n">Entregas</th><th class="n">Aprendizados</th></tr></thead><tbody>${areasPerf}</tbody></table></div>
-        <div class="painel"><h3>Riscos e alertas</h3>${alerts.length ? `<ul class="alertas-lista">${alerts.map(x => `<li><strong>${esc(x.pedido)}</strong>: ${esc(x.alertas.join('; '))}</li>`).join('')}</ul>` : '<p class="muted">Nenhum alerta nos pedidos registrados.</p>'}</div>
+        <div class="painel"><h3>Riscos e alertas</h3>${(alerts.length || generalAlerts.length) ? `<ul class="alertas-lista">${alerts.map(x => `<li><strong>${esc(x.pedido)}</strong>: ${esc(x.alertas.join('; '))}</li>`).join('')}${generalAlerts.map(a => `<li><strong>Repositório (IA)</strong>: ${esc(a)}</li>`).join('')}</ul>` : '<p class="muted">Nenhum alerta nos pedidos registrados.</p>'}${ai.summary ? `<p class="ai-summary-note"><strong>Leitura por IA (${esc(ai.model || 'Gemini')}):</strong> ${esc(ai.summary)}</p>` : ''}${ai.error && opts.owner ? `<div class="aviso small">${esc(ai.error)}</div>` : ''}</div>
       </div>
       <div class="painel"><h3>Pedidos (versão vigente no Company Brain)</h3><div class="tabela-rolagem"><table class="tabela"><thead><tr><th>Pedido</th><th>Cliente</th><th>Status</th><th>Decisão</th><th class="n">Receita</th><th class="n">Custo prev.</th><th class="n">Margem</th><th class="n">Custo real</th><th class="n">Recebido</th><th class="n">Pago</th><th class="n">Entrega</th><th class="n">Nota</th></tr></thead><tbody>
         ${orders.map(x => `<tr><td><strong>${esc(x.pedido)}</strong></td><td>${esc(x.cliente || '')}</td><td>${esc(x.status || '')}</td><td>${esc(x.decisao || '')}</td><td class="n">${brl(x.receita) || ''}</td><td class="n">${brl(x.custo) || ''}</td><td class="n">${pct(x.margem) || ''}</td><td class="n">${brl(x.custo_real) || ''}</td><td class="n">${brl(x.recebido) || ''}</td><td class="n">${brl(x.pago) || ''}</td><td class="n">${x.dia_entrega ? 'dia ' + x.dia_entrega : ''}</td><td class="n">${x.nota || ''}</td></tr>`).join('') || '<tr><td colspan="12" class="muted">Nenhum registro de pedido ainda.</td></tr>'}
       </tbody></table></div></div>
       <div class="painel"><h3>Pergunte ao Company Brain</h3>
-        <p class="small muted">Demonstração de RAG com os arquivos que as mesas publicaram.</p>
-        <div class="passos-rag"><div><strong>1. Indexar</strong>os documentos viram trechos</div><div><strong>2. Recuperar</strong>buscamos os trechos mais parecidos com a pergunta</div><div><strong>3. Aumentar</strong>os trechos entram no prompt</div><div><strong>4. Gerar</strong>a IA responde citando as fontes</div></div>
-        <form id="rag-form" class="linha-acoes" style="margin-bottom:.6rem"><input id="rag-q" style="flex:1;min-width:240px;border:1.5px solid var(--linha);border-radius:999px;padding:.6rem 1rem" placeholder="Ex.: Por que a margem do PED-001 caiu?" value="${esc(rag.q)}"><button class="btn primario" type="submit" ${rag.busy ? 'disabled' : ''}>${rag.busy ? 'Buscando...' : 'Perguntar'}</button></form>
+        <p class="small muted">RAG com IA Gemini respondendo em tempo real com base nos arquivos que as mesas publicaram.</p>
+        <div class="passos-rag"><div><strong>1. Indexar</strong>os documentos viram trechos</div><div><strong>2. Recuperar</strong>buscamos os trechos mais parecidos com a pergunta</div><div><strong>3. Aumentar</strong>os trechos entram no prompt</div><div><strong>4. Gerar</strong>a IA Gemini responde citando as fontes</div></div>
+        <form id="rag-form" class="linha-acoes" style="margin-bottom:.6rem"><input id="rag-q" style="flex:1;min-width:240px;border:1.5px solid var(--linha);border-radius:999px;padding:.6rem 1rem" placeholder="Ex.: Por que a margem do PED-001 caiu?" value="${esc(rag.q)}" ${rag.busy ? 'disabled' : ''}><button class="btn primario" type="submit" ${rag.busy ? 'disabled' : ''}>${rag.busy ? 'Consultando Gemini…' : 'Perguntar'}</button></form>
         <div class="linha-acoes" style="margin-bottom:.8rem">${sugest}</div>
+        ${rag.busy ? '<div class="rag-loading" role="status" style="margin-bottom:.8rem"><span class="rag-spinner" aria-hidden="true"></span><span>Buscando evidências no Company Brain e gerando resposta com Gemini…</span></div>' : ''}
         ${r ? `<p class="small muted">${r.docs} documento(s) indexados em ${r.chunks} trecho(s). Recuperados ${r.hits.length}.</p>
-          ${r.answer ? `<div class="painel" style="border-color:var(--ouro);margin-bottom:.8rem"><h3>Resposta da IA (${esc(S.llm || '')})</h3><pre style="white-space:pre-wrap;font-family:inherit;margin:0">${esc(r.answer)}</pre></div>` : ''}
+          ${r.answer ? `<article class="rag-answer" style="margin-bottom:.85rem" aria-label="Resposta da IA Gemini"><div class="rag-answer-head"><div><strong>Resposta do Company Brain</strong><span class="rag-answer-model">${esc(r.model || S.llm || 'Gemini')}</span></div><button type="button" class="btn mini fantasma" data-copy="${copyId(r.answer)}">Copiar resposta</button></div><div class="rag-answer-body">${formatRagAnswer(r.answer)}</div></article>` : ''}
           ${r.error ? `<div class="aviso">${esc(r.error)}</div>` : ''}
           ${r.hits.map(h => `<div class="rag-trecho"><div class="src">[${h.n}] ${esc(h.path)} · relevância ${String(h.score).replace('.', ',')}</div><div class="small">${esc(h.text)}</div></div>`).join('') || '<p class="muted">Nenhum trecho relevante. Tente outras palavras.</p>'}
-          <details class="prompt"><summary>Prompt aumentado (cole em qualquer IA)<button class="btn mini" data-copy="${copyId(r.prompt)}">Copiar</button></summary><pre>${esc(r.prompt)}</pre></details>` : ''}
+          <details class="prompt"><summary>Prompt aumentado (enviado ao Gemini)<button class="btn mini" data-copy="${copyId(r.prompt)}">Copiar</button></summary><pre>${esc(r.prompt)}</pre></details>` : ''}
       </div>
-      ${decBlocks ? `<div class="painel"><h3>Decisões das mesas</h3><p class="small muted">O que cada time decidiu em cada etapa, registrado no jogo e no Company Brain.</p><div class="aprendizados">${decBlocks}</div></div>` : ''}
       <div class="painel"><h3>O que aprendemos sobre Company Brain</h3><div class="aprendizados">${learnBlocks}</div></div>
       <div class="grade-2" style="align-items:start">
         <div class="painel"><h3>Linha do tempo</h3>${timelineHtml()}</div>
@@ -578,7 +1638,7 @@
       ['Planilha_AfroConnect.xlsx', 'Planilha oficial', 'Pedidos, painel automático, diário e fotos das rodadas.'],
       ['Playbook_Company_Brain.docx', 'Playbook do Company Brain', 'Para organizar o jogo com um grupo: preparação, roteiro e recursos.'],
       ['Cartoes_das_Mesas.docx', 'Cartões das mesas', 'Frente: o que fazer em cada rodada. Verso: prompts para copiar.'],
-      ['Cartas_do_Jogo.docx', 'Cartas do jogo', 'Uma carta por mesa em cada rodada, mais os modelos de rodada extra.'],
+      ['Cartas_do_Jogo.docx', 'Cartas do jogo', 'Os acontecimentos de cada rodada, para abrir na hora certa.'],
     ];
     setShell('casa', `<header class="topo">${marca()}<a class="btn mini fantasma" href="#/">Início</a></header>
       <main class="pagina">
@@ -600,32 +1660,405 @@
       </main>`);
   }
 
+  // ======================= PARTIDAS SALVAS (FIRESTORE) =======================
+  function viewJogos() {
+    if (!dbGames.loaded && !dbGames.loading) refreshSavedGames(false);
+    setShell('jogos', `<header class="topo">${marca()}<div class="linha-acoes"><a class="btn mini primario" href="#/criar">Nova sala</a><a class="btn mini fantasma" href="#/">Início</a>${authBadge()}</div></header>
+      <main class="pagina">
+        <div class="controle-topo">
+          <div>
+            <h1>Partidas salvas</h1>
+            <p class="muted">Suas sessões ficam persistidas no banco de dados (Cloud Firestore) para retomar do ponto exato ou consultar os resultados a qualquer momento.</p>
+          </div>
+          <div class="linha-acoes">
+            <button type="button" class="btn mini" data-act="reload-games" ${dbGames.loading ? 'disabled' : ''}>${dbGames.loading ? 'Atualizando…' : 'Atualizar lista'}</button>
+            <a class="btn primario" href="#/criar">Criar nova sala</a>
+          </div>
+        </div>
+        <section id="jogos-corpo"></section>
+      </main>`);
+    if (dbGames.loading && !dbGames.list.length) {
+      patch('jogos-corpo', '<div class="painel"><p class="muted">Carregando partidas salvas no banco de dados…</p></div>');
+      return;
+    }
+    if (dbGames.error) {
+      patch('jogos-corpo', `<div class="aviso">${esc(dbGames.error)}</div>`);
+      return;
+    }
+    if (!dbGames.list.length) {
+      patch('jogos-corpo', `<div class="painel"><h2>Nenhuma partida salva ainda</h2><p class="muted">Assim que você criar uma sala, o progresso, os KPIs, os pedidos, as decisões e os aprendizados serão salvos automaticamente no banco de dados da sua conta.</p><a class="btn primario" href="#/criar">Criar primeira sala</a></div>`);
+      return;
+    }
+    patch('jogos-corpo', `<div class="saved-grid">${dbGames.list.map(g => savedGameCardHtml(g, false)).join('')}</div>`);
+  }
+
+  // ======================= VISUALIZADOR DE PARTIDA SALVA =======================
+  function viewJogoSalvo() {
+    const id = route().q.get('id') || '';
+    if (!id) { go('jogos'); return; }
+    if (dbGames.viewerId !== id && !dbGames.viewerLoading) loadSavedGameViewer(id);
+    setShell('jogo-viewer', `<header class="topo">${marca()}<div class="linha-acoes"><a class="btn mini" href="#/jogos">Todas as partidas</a><a class="btn mini fantasma" href="#/">Início</a>${authBadge()}</div></header>
+      <main class="pagina"><div id="jv-corpo"></div></main>`);
+    if (dbGames.viewerLoading) {
+      patch('jv-corpo', '<div class="painel"><p class="muted">Carregando dados da partida no banco de dados…</p></div>');
+      return;
+    }
+    if (dbGames.viewerError || !dbGames.viewer) {
+      patch('jv-corpo', `<div class="painel"><h2>Partida indisponível</h2><p class="muted">${esc(dbGames.viewerError || 'Registro não encontrado.')}</p><a class="btn primario" href="#/jogos">Voltar para partidas salvas</a></div>`);
+      return;
+    }
+    const g = dbGames.viewer;
+    const k = g.kpis || {};
+    const orders = g.orders || [];
+    const snaps = g.snapshots || [];
+    const learnings = g.learnings || [];
+    const teamDecs = g.teamDecisions || [];
+    const ceoDecs = Object.entries(g.decisions || {}).sort();
+    const files = g.filesSummary || [];
+    const tl = [...(g.timeline || [])].reverse();
+    const areaTitle = a => ({ com: 'Comercial', ops: 'Operações', fin: 'Financeiro', cs: 'Pós-Vendas', ceo: 'CEO', conhecimento: 'Conhecimento', raiz: 'Raiz' })[a] || a;
+    const destaque = k.resultado !== null && k.resultado !== undefined
+      ? kpi('Resultado realizado', val(k.resultado, brl), `margem ${pct(k.margemRealizada) || 'sem dados'} · receita menos custo real`, 'destaque')
+      : kpi('Carteira aprovada', val(k.carteira, brl), `${k.carteiraN || 0} pedido(s) aceitos e aprovados`, 'destaque');
+
+    let tabHtml = '';
+    if (dbGames.viewerTab === 'cockpit') {
+      tabHtml = `<div class="kpis">${destaque}
+          ${kpi('Receita realizada', val(k.receitaRealizada, brl), `${k.entreguesN || 0} pedido(s) entregues completos`)}
+          ${kpi('Caixa líquido', val(k.caixa, brl), 'recebido menos pago; caixa não é resultado')}
+          ${kpi('Carteira aprovada', val(k.carteira, brl), `${k.carteiraN || 0} pedido(s)`)}
+          ${kpi('Propostas em aberto', val(k.pipeline, brl), `${k.pipelineN || 0} pedido(s)`)}
+          ${kpi('Conversão', val(k.conversao, pct), k.conversaoBase ? `${k.conversaoBase} decididos` : '')}
+          ${kpi('Pontualidade', val(k.pontualidade, pct), k.pontualidadeBase ? `${k.pontualidadeBase} entregues no prazo` : '')}
+          ${kpi('Satisfação', val(k.satisfacao, dec), `amostra: ${k.satisfacaoN || 0} nota(s)`)}
+          ${kpi('Alertas ativos', val(k.alertas, x => String(x)), 'registrados no fechamento')}
+        </div>
+        <div class="grade-2" style="align-items:start;margin-top:1rem">
+          <div class="painel grafico"><h3>Margem prevista por pedido</h3>${barChart(orders)}</div>
+          <div class="painel grafico"><h3>Margem do PED-001 a cada foto</h3>${lineChart(snaps)}</div>
+        </div>
+        <div class="painel" style="margin-top:1rem"><h3>Pedidos consolidados (${orders.length})</h3><div class="tabela-rolagem"><table class="tabela"><thead><tr><th>Pedido</th><th>Cliente</th><th>Status</th><th>Decisão</th><th class="n">Receita</th><th class="n">Custo prev.</th><th class="n">Margem</th><th class="n">Custo real</th><th class="n">Recebido</th><th class="n">Pago</th><th class="n">Entrega</th><th class="n">Nota</th></tr></thead><tbody>
+          ${orders.map(x => `<tr><td><strong>${esc(x.pedido)}</strong></td><td>${esc(x.cliente || '')}</td><td>${esc(x.status || '')}</td><td>${esc(x.decisao || '')}</td><td class="n">${brl(x.receita) || ''}</td><td class="n">${brl(x.custo) || ''}</td><td class="n">${pct(x.margem) || ''}</td><td class="n">${brl(x.custo_real) || ''}</td><td class="n">${brl(x.recebido) || ''}</td><td class="n">${brl(x.pago) || ''}</td><td class="n">${x.dia_entrega ? 'dia ' + x.dia_entrega : ''}</td><td class="n">${x.nota || ''}</td></tr>`).join('') || '<tr><td colspan="12" class="muted">Nenhum pedido registrado nesta partida.</td></tr>'}
+        </tbody></table></div></div>
+        <div class="painel" style="margin-top:1rem"><h3>Evolução por etapa (${snaps.length} foto(s))</h3><div class="tabela-rolagem"><table class="tabela"><thead><tr><th>Foto</th><th>Hora</th><th class="n">Propostas</th><th class="n">Carteira</th><th class="n">Receita real.</th><th class="n">Resultado</th><th class="n">Caixa</th><th class="n">Margem PED-001</th><th class="n">Arquivos</th></tr></thead><tbody>
+          ${snaps.map(s => { const q = s.kpis || {}; return `<tr><td>${esc(s.label)}</td><td>${hora(s.at)}</td><td class="n">${brl(q.pipeline) || 'sem dados'}</td><td class="n">${brl(q.carteira) || 'sem dados'}</td><td class="n">${brl(q.receitaRealizada) || 'sem dados'}</td><td class="n">${brl(q.resultado) || 'sem dados'}</td><td class="n">${brl(q.caixa) || 'sem dados'}</td><td class="n">${pct(q.margemAncora) || 'sem dados'}</td><td class="n">${s.arquivos || 0}</td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">Nenhuma foto registrada ainda.</td></tr>'}
+        </tbody></table></div></div>`;
+    } else if (dbGames.viewerTab === 'decisoes') {
+      tabHtml = `<div class="grade-2" style="align-items:start">
+          <div class="painel"><h3>Decisões do CEO (${ceoDecs.length})</h3>
+            ${ceoDecs.length ? `<table class="tabela"><thead><tr><th>Pedido</th><th>Decisão</th><th class="n">Margem vista (%)</th></tr></thead><tbody>${ceoDecs.map(([p, d]) => `<tr><td><strong>${esc(p)}</strong></td><td>${esc(d.decisao || '')}</td><td class="n">${d.margem !== '' && d.margem !== null && d.margem !== undefined ? esc(String(d.margem)) + '%' : '—'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Nenhuma decisão do CEO registrada.</p>'}
+          </div>
+          <div class="painel"><h3>Decisões das mesas (${teamDecs.length})</h3>
+            ${teamDecs.length ? `<ul class="linha-tempo">${teamDecs.map(d => `<li data-a style="--c:${COR[d.area] || 'var(--linha)'}"><time>${esc(d.rodada || d.stage || '')}</time><span><strong>${esc(areaTitle(d.area))}</strong> · ${esc(d.opcao || d.texto || '')}${d.porque ? `<br><span class="small muted">Por quê: ${esc(d.porque)}</span>` : ''}</span></li>`).join('')}</ul>` : '<p class="muted">Nenhuma decisão das mesas registrada.</p>'}
+          </div>
+        </div>
+        <div class="painel" style="margin-top:1rem"><h3>Aprendizados extraídos (${learnings.length})</h3>
+          ${learnings.length ? learnings.map(l => `<p class="voz" style="--c:${COR[l.area] || 'var(--tinta)'}"><strong>${esc(areaTitle(l.area))}</strong> <span class="small muted">(${esc(l.name || l.file || '')})</span>: ${esc(l.text)}</p>`).join('') : '<p class="muted">Nenhum aprendizado extraído.</p>'}
+        </div>`;
+    } else {
+      tabHtml = `<div class="grade-2" style="align-items:start">
+          <div class="painel"><h3>Códigos da sala</h3>
+            <table class="tabela"><tbody>
+              ${AREAS.map((a, i) => `<tr><td>Mesa ${i + 1}: <strong>${esc(areaTitle(a))}</strong></td><td><strong class="wide">${esc((g.mesas && g.mesas[a] && g.mesas[a].code) || '—')}</strong></td><td>${g.mesas && g.mesas[a] && g.mesas[a].active ? 'ativa' : 'desligada'}</td></tr>`).join('')}
+              <tr><td>Telão (leitura)</td><td><strong class="wide">${esc(g.telaoCode || '—')}</strong></td><td>leitura</td></tr>
+            </tbody></table>
+            <h3 style="margin-top:1.1rem">Arquivos indexados (${files.length})</h3>
+            ${files.length ? `<ul class="arquivos">${files.map(f => `<li><span><span class="nome">${esc(f.name)}</span><br><span class="tipo">${esc(f.path)} · ${esc(f.kind)}</span></span></li>`).join('')}</ul>` : '<p class="muted">Nenhum arquivo indexado.</p>'}
+          </div>
+          <div class="painel"><h3>Linha do tempo (${tl.length})</h3>
+            ${tl.length ? `<ul class="linha-tempo">${tl.map(ev => `<li ${ev.area ? `data-a style="--c:${COR[ev.area] || 'var(--linha)'}"` : ''}><time>${hora(ev.at)}</time><span>${esc(ev.text)}</span></li>`).join('')}</ul>` : '<p class="muted">Nenhum evento registrado.</p>'}
+          </div>
+        </div>`;
+    }
+
+    patch('jv-corpo', `
+      <div class="controle-topo">
+        <div>
+          <div class="saved-card-title"><h1>${esc(g.name || 'Sessão Company Brain')}</h1><span class="saved-status st-${esc(g.status || 'setup')}">${esc(statusLabel(g.status))}</span></div>
+          <div class="muted">${esc(g.stageRodada ? `${g.stageRodada}: ${g.stageTitle || ''}` : (g.stageTitle || 'Antes de começar'))} · ${esc(g.storage && g.storage.provider ? `${providerLabel(g.storage.provider)}${g.storage.root ? ` (${g.storage.root})` : ''}` : 'Sem repositório conectado')} · Atualizado em ${esc(dataHora(g.updatedAtMs || g.createdAtMs))}</div>
+        </div>
+        <div class="linha-acoes">
+          <button type="button" class="btn primario" data-resume-game="${esc(g.id)}">${g.status === 'ended' ? 'Reabrir na sala' : 'Retomar esta partida'}</button>
+          <button type="button" class="btn mini" data-export-csv="${esc(g.id)}">Baixar CSV</button>
+          <button type="button" class="btn mini" data-export-json="${esc(g.id)}">Baixar JSON</button>
+        </div>
+      </div>
+      <nav class="abas">
+        ${[['cockpit', 'Cockpit & KPIs'], ['decisoes', 'Decisões & Aprendizados'], ['arquivos', 'Arquivos & Histórico']].map(([kTab, lbl]) => `<button type="button" data-jv-tab="${kTab}" class="${dbGames.viewerTab === kTab ? 'ativa' : ''}">${lbl}</button>`).join('')}
+      </nav>
+      ${tabHtml}
+    `);
+  }
+
+  // ======================= METADADOS DA PÁGINA =======================
+  const DEFAULT_META = {
+    title: 'Company Brain · The AI First Company',
+    description: 'Business game de Company Brain: quatro mesas, quatro IAs e uma fonte única de conhecimento.',
+  };
+  let lastMetaSig = '';
+  function setMetaTag(attr, key, value) {
+    let el = document.head.querySelector(`meta[${attr}="${key}"]`);
+    if (!el) {
+      el = document.createElement('meta');
+      el.setAttribute(attr, key);
+      document.head.appendChild(el);
+    }
+    if (el.getAttribute('content') !== value) el.setAttribute('content', value);
+  }
+  function applyPageMeta(meta) {
+    const title = (meta && meta.title) || DEFAULT_META.title;
+    const description = (meta && meta.description) || DEFAULT_META.description;
+    const sig = `${title}\n${description}`;
+    if (sig === lastMetaSig) return;
+    lastMetaSig = sig;
+    if (document.title !== title) document.title = title;
+    setMetaTag('name', 'description', description);
+    setMetaTag('property', 'og:title', title);
+    setMetaTag('property', 'og:description', description);
+  }
+  function resolvePageMeta(r, authState) {
+    if (r.path === 'live' || (!r.path && location.pathname === '/live')) {
+      return {
+        title: 'Live Mode · Company Brain',
+        description: 'Simulação em tempo real da operação AfroConnect no Company Brain.',
+      };
+    }
+    if (authState && authState.status !== 'ready') {
+      return {
+        title: authState.needsCorporateEmail ? 'Cadastro · Company Brain' : 'Entrar · Company Brain',
+        description: 'Acesse o Company Brain com sua conta Google corporativa.',
+      };
+    }
+    if (r.path === 'demo' || (!r.path && location.pathname === '/demo')) {
+      return {
+        title: 'Modo Demo · Company Brain',
+        description: 'Demonstração guiada do Company Brain com as quatro áreas e a curva real de pedidos.',
+      };
+    }
+    if (r.path === 'telao') {
+      const sala = S && S.room && S.room.name ? ` (${S.room.name})` : '';
+      return {
+        title: 'Telão Company Brain',
+        description: `Telão de projeção do Company Brain${sala}: etapas, cronômetro, status das mesas e cockpit executivo.`,
+      };
+    }
+    if (r.path === 'mesa') {
+      if (S && S.role === 'mesa' && S.mesa) {
+        return {
+          title: `Mesa ${S.mesa.n} ${S.mesa.nome} · Company Brain`,
+          description: `Painel da Mesa ${S.mesa.n} (${S.mesa.nome}) no Company Brain: cartas, Skills de IA e registros no Second Brain.`,
+        };
+      }
+      return {
+        title: 'Mesa Company Brain',
+        description: 'Painel da mesa participante no business game Company Brain.',
+      };
+    }
+    if (r.path === 'sala') {
+      const tabNames = {
+        setup: 'Preparação',
+        controle: 'Sala de Controle',
+        cockpit: 'Cockpit',
+        brain: 'Repositório',
+        graph: 'Grafo',
+      };
+      const tabLabel = ownerTab && tabNames[ownerTab] ? ` (${tabNames[ownerTab]})` : '';
+      return {
+        title: tabLabel ? `Mediador${tabLabel} · Company Brain` : 'Mediador Company Brain',
+        description: 'Painel do mediador no Company Brain: controle de etapas, decisões do CEO, indicadores e repositório.',
+      };
+    }
+    if (r.path === 'criar') {
+      return {
+        title: 'Criar Sala · Company Brain',
+        description: 'Crie e configure uma nova sessão do business game Company Brain.',
+      };
+    }
+    if (r.path === 'casa') {
+      return {
+        title: 'Simule em Casa · Company Brain',
+        description: 'Kit completo com cartas, manual, planilhas e guias para simular o Company Brain em casa.',
+      };
+    }
+    if (r.path === 'jogos') {
+      return {
+        title: 'Partidas Salvas · Company Brain',
+        description: 'Consulte e retome partidas salvas do Company Brain no banco de dados.',
+      };
+    }
+    if (r.path === 'jogo') {
+      const g = dbGames && dbGames.viewer;
+      return {
+        title: g && g.name ? `Partida ${g.name} · Company Brain` : 'Visualizar Partida · Company Brain',
+        description: 'Visualização de cockpit, decisões, aprendizados e arquivos de uma partida salva do Company Brain.',
+      };
+    }
+    if (r.path === 'entrar') {
+      return {
+        title: 'Entrando · Company Brain',
+        description: 'Validando código de acesso para entrar na sessão do Company Brain.',
+      };
+    }
+    return DEFAULT_META;
+  }
+
   // ======================= RENDER =======================
   function render() {
     const r = route();
     if (r.path === 'live' || (!r.path && location.pathname === '/live')) {
+      applyPageMeta(resolvePageMeta(r, { status: 'ready' }));
+      authGateSig = '';
       setShell('live', '<main id="live-root"></main>');
       window.CompanyBrainLive.mount(document.getElementById('live-root'), marca(true, '/'));
       return;
     }
-    if (r.path === 'entrar') { const c = (r.q.get('c') || '').toUpperCase(); if (c) { socket.emit('hello', { code: c }, res => { if (res && res.ok) { codeStore.set(c); hello = { code: c }; go(res.role === 'telao' ? 'telao' : 'mesa'); } else { toast('Código não encontrado'); go(''); } }); return; } }
+
+    // Gate de autenticação Google + cadastro de lead corporativo para acessar o jogo e o Modo Demo
+    const authApi = window.CompanyBrainAuth;
+    const authState = authApi ? authApi.getState() : { status: 'loading' };
+    if (authState.status !== 'ready') {
+      applyPageMeta(resolvePageMeta(r, authState));
+      const sig = JSON.stringify([authState.status, authState.user?.uid || '', authState.busy, authState.error || '', authState.needsCorporateEmail]);
+      if (shell !== 'auth-gate' || authGateSig !== sig) {
+        app.querySelector('#live-root')?.live?.dispose();
+        app.querySelector('#demo-root')?.demo?.dispose();
+        shell = 'auth-gate';
+        authGateSig = sig;
+        regions.clear();
+        if (authApi) authApi.renderGate(app, marca(true, '#/'));
+        else app.innerHTML = `<div class="entrada auth-shell"><header class="topo">${marca(true, '#/')}</header><main class="auth-center"><div class="auth-card auth-loading"><div class="auth-spinner" aria-hidden="true"></div><p class="porta-nota">Carregando…</p></div></main></div>`;
+      }
+      return;
+    }
+    authGateSig = '';
+
+    if (r.path === 'demo' || (!r.path && location.pathname === '/demo')) {
+      applyPageMeta(resolvePageMeta(r, authState));
+      setShell('demo', '<div id="demo-root"></div>');
+      window.CompanyBrainDemo.mount(document.getElementById('demo-root'), marca(true, '#/'), authBadge());
+      return;
+    }
+
+    if (r.path === 'entrar') {
+      applyPageMeta(resolvePageMeta(r, authState));
+      const c = (r.q.get('c') || '').toUpperCase();
+      if (c) { socket.emit('hello', { code: c }, res => { if (res && res.ok) { codeStore.set(c); hello = { code: c }; go(res.role === 'telao' ? 'telao' : 'mesa'); } else { toast('Código não encontrado'); go(''); } }); return; }
+    }
     try {
-      if (r.path === 'criar') return viewCriar();
-      if (r.path === 'sala') return viewSala();
-      if (r.path === 'mesa') return viewMesa();
-      if (r.path === 'telao') return viewTelao();
-      if (r.path === 'casa') return viewCasa();
-      return viewEntrada();
+      if (r.path === 'criar') viewCriar();
+      else if (r.path === 'sala') viewSala();
+      else if (r.path === 'mesa') viewMesa();
+      else if (r.path === 'telao') viewTelao();
+      else if (r.path === 'casa') viewCasa();
+      else if (r.path === 'jogos') viewJogos();
+      else if (r.path === 'jogo') viewJogoSalvo();
+      else viewEntrada();
     } catch (e) { console.error(e); }
+    applyPageMeta(resolvePageMeta(route(), authState));
   }
   window.addEventListener('hashchange', () => { shell = ''; render(); });
 
+  let authSubscribed = false;
+  function attachAuthListener() {
+    if (authSubscribed || !window.CompanyBrainAuth) return;
+    authSubscribed = true;
+    window.CompanyBrainAuth.subscribe(() => {
+      if (shell === 'auth-gate' || window.CompanyBrainAuth.getState().status !== 'ready') shell = '';
+      render();
+    });
+    render();
+  }
+  window.addEventListener('cb-auth-ready', attachAuthListener);
+  attachAuthListener();
+
   // ---------- Ações ----------
   document.addEventListener('click', async e => {
-    const t = e.target.closest('[data-act],[data-copy],[data-tab],[data-prov],[data-oauth],[data-spot],[data-ragq],[data-modelo]');
+    const logoutBtn = e.target.closest('[data-auth-logout]');
+    if (logoutBtn) { e.preventDefault(); window.CompanyBrainAuth?.logout(); return; }
+    const t = e.target.closest('[data-act],[data-copy],[data-tab],[data-prov],[data-oauth],[data-spot],[data-ragq],[data-setup-ai],[data-setup-toggle],[data-prova1-copy-action],[data-checkin-copy-prompt],[data-resume-game],[data-delete-ask],[data-delete-confirm],[data-delete-cancel],[data-jv-tab],[data-export-csv],[data-export-json],[data-gdrive-pick-id],[data-gdrive-trash]');
     if (!t) return;
+    if (t.dataset.gdrivePickId) {
+      gdriveUi.selectedFolder = { id: t.dataset.gdrivePickId, name: t.dataset.gdrivePickName || 'Pasta selecionada' };
+      gdriveUi.rootNameDraft = gdriveUi.selectedFolder.name;
+      return render();
+    }
+    if (t.dataset.gdriveTrash) {
+      const targetPath = t.dataset.gdriveTrash;
+      const o = owner.get();
+      if (!o) return;
+      const ok = await confirmDialog({
+        title: 'Mover arquivo para a lixeira do Google Drive?',
+        message: 'Esta ação move o arquivo abaixo para a lixeira da sua conta Google Drive. Você poderá restaurá-lo pela lixeira do Drive se precisar.',
+        details: [targetPath],
+        confirmLabel: 'Mover para a lixeira',
+        cancelLabel: 'Cancelar',
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        const headers = { 'content-type': 'application/json', 'x-owner-key': o.key };
+        const tok = window.CompanyBrainDrive && window.CompanyBrainDrive.getToken();
+        if (tok) headers.authorization = `Bearer ${tok}`;
+        const resp = await fetch(`/api/rooms/${encodeURIComponent(o.id)}/gdrive/trash`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ path: targetPath }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.ok) throw new Error(data.erro || 'Não foi possível mover para a lixeira.');
+        toast(`Arquivo movido para a lixeira do Google Drive: ${targetPath}`);
+      } catch (err) {
+        toast(err && err.message ? err.message : 'Erro ao mover arquivo para a lixeira.');
+      }
+      return;
+    }
+    if (t.dataset.jvTab) { dbGames.viewerTab = t.dataset.jvTab; regions.clear(); return render(); }
+    if (t.dataset.deleteAsk) { dbGames.confirmDeleteId = t.dataset.deleteAsk; return render(); }
+    if (t.hasAttribute('data-delete-cancel')) { dbGames.confirmDeleteId = null; return render(); }
+    if (t.dataset.deleteConfirm) {
+      const gid = t.dataset.deleteConfirm;
+      t.disabled = true; t.textContent = 'Excluindo…';
+      try {
+        await window.CompanyBrainDB.deleteGame(gid);
+        dbGames.list = dbGames.list.filter(x => x.id !== gid);
+        dbGames.confirmDeleteId = null;
+        if (owner.get()?.id === gid) owner.clear();
+        toast('Partida removida do banco de dados');
+      } catch (err) {
+        toast('Não foi possível excluir a partida');
+      }
+      return render();
+    }
+    if (t.dataset.resumeGame) {
+      const gid = t.dataset.resumeGame;
+      const orig = t.textContent;
+      t.disabled = true; t.textContent = 'Restaurando…';
+      let g = dbGames.viewer && dbGames.viewer.id === gid ? dbGames.viewer : dbGames.list.find(x => x.id === gid);
+      if (!g && window.CompanyBrainDB) g = await window.CompanyBrainDB.getGame(gid);
+      await resumeSavedGame(g);
+      t.disabled = false; t.textContent = orig;
+      return;
+    }
+    if (t.dataset.exportCsv && dbGames.viewer) { return exportSavedCsv(dbGames.viewer); }
+    if (t.dataset.exportJson && dbGames.viewer) { return exportSavedJson(dbGames.viewer); }
+    if (t.hasAttribute('data-prova1-copy-action') && S && S.mesa) {
+      e.preventDefault();
+      return copy(buildProva1ActionText(S.mesa));
+    }
+    if (t.hasAttribute('data-checkin-copy-prompt') && S && S.mesa) {
+      e.preventDefault();
+      await copy(buildCheckinPromptText(S.mesa));
+      return;
+    }
+    if (t.dataset.setupAi && S && S.mesa) { setupAiSel[S.mesa.key] = t.dataset.setupAi; return render(); }
+    if (t.dataset.setupToggle) {
+      const k = t.dataset.setupToggle;
+      const cur = setupOpenByStage[k] === true || (k === 'abertura' && setupOpenByStage[k] !== false);
+      setupOpenByStage[k] = !cur;
+      return render();
+    }
     if (t.dataset.copy) { e.preventDefault(); e.stopPropagation(); return copy(COPY.get(t.dataset.copy) || ''); }
-    if (t.dataset.tab) { ownerTab = t.dataset.tab; regions.clear(); return render(); }
+    if (t.dataset.tab) { ownerTab = t.dataset.tab; regions.clear(); const sc = app.querySelector('.sala-scroll'); if (sc) sc.scrollTop = 0; return render(); }
     if (t.dataset.prov) { provSel = t.dataset.prov; return render(); }
     if (t.dataset.oauth) {
       e.preventDefault(); const o = owner.get(); const input = document.getElementById('root-' + t.dataset.oauth);
@@ -633,54 +2066,289 @@
     }
     if (t.dataset.spot) { const r = await emit('admin:spotlight', { area: S.game.spotlight === t.dataset.spot ? null : t.dataset.spot }); if (!r.ok) toast(r.erro); return; }
     if (t.dataset.ragq) { rag.q = t.dataset.ragq; return doRag(); }
-    if (t.dataset.modelo !== undefined) { loadModelo(t.dataset.modelo); regions.delete('s-corpo'); return render(); }
     const act = t.dataset.act; let r;
     switch (act) {
-      case 'start': r = await emit('admin:start'); if (r.ok) { ownerTab = 'controle'; } break;
-      case 'next': if (S.game.stageIndex >= S.stages.length - 1 && !confirm('Encerrar o jogo?')) return; r = await emit('admin:next'); break;
-      case 'prev': r = await emit('admin:prev'); break;
-      case 'pause': r = await emit('admin:pause'); break;
-      case 'resume': r = await emit('admin:resume'); break;
+      case 'cloud-save': {
+        const o = owner.get();
+        if (!S || !S.persist || !o) return toast('Sala ainda não pronta para salvar');
+        const orig = t.textContent;
+        t.disabled = true; t.textContent = 'Salvando…';
+        await persistRoomNow(S.persist, o.key, { silent: false });
+        dbGames.loaded = false;
+        t.disabled = false; t.textContent = orig;
+        return;
+      }
+      case 'reload-games': await refreshSavedGames(true); return;
+      case 'start':
+      case 'next':
+      case 'prev': {
+        if (stageActionBusy || (S && S.game && S.game.stageBusy) || Date.now() < stageActionCooldownUntil) return;
+        stageActionBusy = act;
+        render();
+        try {
+          r = await emit(`admin:${act}`);
+          if (act === 'start' && r && r.ok) ownerTab = 'controle';
+        } finally {
+          stageActionBusy = null;
+          stageActionCooldownUntil = Date.now() + 500;
+          render();
+        }
+        break;
+      }
+      case 'pause': if (stageActionBusy) return; r = await emit('admin:pause'); break;
+      case 'resume': if (stageActionBusy) return; r = await emit('admin:resume'); break;
       case 'scan': r = await emit('admin:scan'); if (r.ok) toast('Company Brain lido'); break;
-      case 'seed': t.disabled = true; t.textContent = 'Gravando...'; r = await emit('admin:seed'); if (r.ok) toast('Estrutura criada no Company Brain'); break;
+      case 'synthetic': {
+        const orig = t.textContent;
+        t.disabled = true; t.textContent = 'Gerando dados sintéticos…';
+        r = await emit('admin:synthetic');
+        t.disabled = false; t.textContent = orig;
+        if (r.ok) toast(r.generated && r.generated.length ? `${r.generated.length} arquivo(s) sintético(s) gerado(s) para a etapa` : 'Todas as mesas sintéticas já possuem entregas nesta etapa');
+        break;
+      }
+      case 'infer': {
+        const orig = t.textContent;
+        t.disabled = true; t.textContent = 'Inferindo com Gemini…';
+        r = await emit('admin:infer');
+        t.disabled = false; t.textContent = orig;
+        if (r.ok) toast('Indicadores atualizados com IA Gemini');
+        break;
+      }
+      case 'seed': {
+        if (S && S.storage && S.storage.provider === 'gdrive') {
+          const ok = await confirmDialog({
+            title: S.storage.seeded ? 'Recriar arquivos iniciais no Google Drive?' : 'Criar estrutura do Company Brain no Google Drive?',
+            message: `Esta ação criará (ou atualizará) as pastas e arquivos iniciais dentro de "${S.storage.root || 'Meu Drive'}".`,
+            details: [
+              'Pastas: 00_Conhecimento, 01_Comercial, 02_Operacoes, 03_Financeiro, 04_PosVendas, 05_Diretoria',
+              'Arquivos: Manual_AfroConnect.md, LEIA-ME.md e kits das mesas (_kit_*.md)',
+            ],
+            confirmLabel: S.storage.seeded ? 'Confirmar e recriar no Drive' : 'Confirmar e criar no Drive',
+            cancelLabel: 'Cancelar',
+          });
+          if (!ok) return;
+        }
+        const orig = t.textContent;
+        t.disabled = true; t.textContent = 'Gravando...';
+        r = await emit('admin:seed');
+        t.disabled = false; t.textContent = orig;
+        if (r.ok) toast('Estrutura criada no Company Brain');
+        break;
+      }
+      case 'conn-gdrive': await gdriveConnectRoom({ forceConsent: false }); return;
+      case 'gdrive-refresh': await gdriveRefreshRoomToken(); return;
+      case 'gdrive-browse': await gdriveBrowseFolders(); return;
+      case 'gdrive-clear-folder': gdriveUi.selectedFolder = null; render(); return;
+      case 'gdrive-toggle-upload': gdriveUi.uploadOpen = !gdriveUi.uploadOpen; render(); return;
+      case 'gdrive-upload': {
+        const o = owner.get();
+        if (!o) return;
+        const folder = (document.getElementById('gdrive-up-folder')?.value || gdriveUi.uploadArea || '00_Conhecimento').trim();
+        const rawName = (document.getElementById('gdrive-up-name')?.value || gdriveUi.uploadName || '').trim();
+        const content = (document.getElementById('gdrive-up-content')?.value || gdriveUi.uploadContent || '').trim();
+        if (!rawName) return toast('Informe o nome do arquivo antes de salvar no Google Drive.');
+        if (!content) return toast('Escreva ou cole o conteúdo do arquivo antes de salvar.');
+        const safeName = rawName.replace(/[\\/:*?"<>|]+/g, ' ').trim();
+        const fname = /\.[a-z0-9]{2,4}$/i.test(safeName) ? safeName : `${safeName}.md`;
+        const relPath = `${folder}/${fname}`;
+        const exists = (S.files || []).some(f => f.path === relPath);
+        const ok = await confirmDialog({
+          title: exists ? 'Substituir arquivo existente no Google Drive?' : 'Salvar novo arquivo no Google Drive?',
+          message: exists
+            ? 'Já existe um arquivo com este nome na pasta selecionada. Deseja sobrescrever o conteúdo no Google Drive?'
+            : `Este arquivo será criado dentro da pasta "${S.storage.root || 'Meu Drive'}".`,
+          details: [relPath],
+          confirmLabel: exists ? 'Confirmar e sobrescrever' : 'Confirmar e salvar no Drive',
+          cancelLabel: 'Cancelar',
+        });
+        if (!ok) return;
+        gdriveUi.busy = true;
+        render();
+        try {
+          const headers = { 'content-type': 'application/json', 'x-owner-key': o.key };
+          const tok = window.CompanyBrainDrive && window.CompanyBrainDrive.getToken();
+          if (tok) headers.authorization = `Bearer ${tok}`;
+          const resp = await fetch(`/api/rooms/${encodeURIComponent(o.id)}/gdrive/upload`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ relPath, content }),
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || !data.ok) throw new Error(data.erro || 'Não foi possível salvar no Google Drive.');
+          gdriveUi.uploadName = '';
+          gdriveUi.uploadContent = '';
+          gdriveUi.uploadOpen = false;
+          toast(`Arquivo salvo no Google Drive: ${relPath}`);
+        } catch (err) {
+          toast(err && err.message ? err.message : 'Erro ao salvar no Google Drive.');
+        } finally {
+          gdriveUi.busy = false;
+          render();
+        }
+        return;
+      }
       case 'conn-local': r = await emit('admin:storage', { provider: 'local', config: { folder: document.getElementById('local-folder').value } }); if (r.ok) toast('Pasta conectada'); break;
       case 'conn-github': t.disabled = true; r = await emit('admin:storage', { provider: 'github', config: { repo: document.getElementById('gh-repo').value.trim(), branch: document.getElementById('gh-branch').value.trim(), basePath: document.getElementById('gh-base').value.trim() }, token: document.getElementById('gh-token').value.trim() || undefined }); t.disabled = false; if (r.ok) toast('GitHub conectado'); break;
       case 'decisions': {
         const rows = (S.orders || []).map(o => { const d = decisions[o.pedido] || {}; const cur = S.decisions[o.pedido] || {}; const sel = document.querySelector(`[data-dec="${o.pedido}"]`); const inp = document.querySelector(`[data-decm="${o.pedido}"]`); return { pedido: o.pedido, decisao: sel ? sel.value : (d.decisao || cur.decisao), margem: inp ? inp.value : d.margem }; }).filter(x => x.decisao);
         if (!rows.length) return toast('Escolha ao menos uma decisão');
+        if (S && S.storage && S.storage.provider === 'gdrive') {
+          const ok = await confirmDialog({
+            title: 'Gravar decisões do CEO no Google Drive?',
+            message: 'Esta ação criará ou atualizará a ata de decisões do CEO na pasta 05_Diretoria do Google Drive.',
+            details: rows.map(x => `${x.pedido}: ${x.decisao}${x.margem !== '' && x.margem !== undefined ? ` (margem ${x.margem}%)` : ''}`),
+            confirmLabel: 'Confirmar e gravar no Drive',
+            cancelLabel: 'Cancelar',
+          });
+          if (!ok) return;
+        }
         t.disabled = true; r = await emit('admin:decisions', { rows }); t.disabled = false;
         if (r.ok) { Object.keys(decisions).forEach(k => delete decisions[k]); toast('Decisões gravadas no Company Brain'); }
         break;
       }
-      case 'extra-agora': case 'extra-fila': {
-        const alvos = AREAS.filter(k => S.mesas[k].active && extraForm.alvos[k] !== false);
-        if (!extraForm.titulo.trim()) return toast('Dê um título à rodada extra');
-        if (act === 'extra-agora' && !confirm(`Lançar agora "${extraForm.titulo}"? Todas as telas mudam para a rodada extra.`)) return;
-        t.disabled = true;
-        r = await emit('admin:extra', { modelo: extraForm.modelo, titulo: extraForm.titulo, geral: extraForm.geral, todas: extraForm.todas, pergunta: extraForm.pergunta, min: extraForm.min, registro: extraForm.registro, alvos, areas: extraForm.areas, quando: act === 'extra-agora' ? 'agora' : 'fila' });
-        t.disabled = false;
-        if (r.ok) { toast(act === 'extra-agora' ? `Rodada extra ${r.n} lançada` : `Rodada extra ${r.n} na fila`); loadModelo(''); regions.delete('s-corpo'); }
-        break;
-      }
-      case 'dec-registrar': {
-        if (!decForm.opcao && !decForm.texto.trim()) return toast('Escolham uma opção ou escrevam a resposta do time');
-        t.disabled = true;
-        r = await emit('mesa:decisao', { opcao: decForm.opcao, texto: decForm.texto, porque: decForm.porque });
-        t.disabled = false;
-        if (r.ok) { decForm.editando = false; toast('Decisão registrada. Ela já está no Prompt 2.'); regions.delete('m-main'); }
-        break;
-      }
-      case 'dec-mudar': {
-        const d = S.mesa && S.mesa.decisao;
-        Object.assign(decForm, { editando: true, opcao: d ? d.opcao : '', texto: d ? d.texto : '', porque: d ? d.porque : '' });
-        regions.delete('m-main'); return render();
-      }
       case 'ctx': r = await emit('ctx'); if (r.ok) await copy(r.text); return;
-      case 'mscan': r = await emit('mesa:scan'); toast('Leitura pedida ao Company Brain'); return;
-      case 'planB': r = await emit('mesa:planB', { name: document.getElementById('pb-nome').value || document.getElementById('pb-nome').placeholder, text: document.getElementById('pb-texto').value }); if (r.ok) { document.getElementById('pb-texto').value = ''; toast('Salvo no Company Brain'); } break;
+      case 'mscan': {
+        const orig = t.textContent;
+        t.disabled = true; t.textContent = 'Verificando…';
+        r = await emit('mesa:scan');
+        t.disabled = false; t.textContent = orig;
+        if (r.ok) {
+          if (r.error) toast('Erro ao ler Company Brain: ' + r.error);
+          else if (S && S.stage && S.stage.id === 'conexao') toast(r.checkinOk ? 'Check-in encontrado no Company Brain!' : 'Leitura concluída · arquivo de check-in ainda não encontrado.');
+          else toast('Leitura do Company Brain atualizada');
+        } else toast(r.erro || 'Não foi possível ler o Company Brain');
+        return;
+      }
+      case 'save-checkin': {
+        const ta = document.getElementById('checkin-texto');
+        const text = (ta ? ta.value : (S && S.mesa ? (getCheckinDraft(S.mesa).texto || '') : '')).trim();
+        if (text.length < 15) { toast('Cole primeiro a resposta gerada pela IA no Passo 03.'); ta?.focus(); return; }
+        if (S && S.storage && S.storage.provider === 'gdrive' && S.mesa) {
+          const ok = await confirmDialog({
+            title: 'Salvar check-in no Google Drive?',
+            message: 'O arquivo de check-in da mesa será gravado (ou atualizado) na pasta da sua área no Google Drive.',
+            details: [`${S.mesa.pasta}/${S.mesa.checkinFile || `00 - Check-in Mesa ${S.mesa.n}.md`}`],
+            confirmLabel: 'Confirmar e salvar no Drive',
+            cancelLabel: 'Cancelar',
+          });
+          if (!ok) return;
+        }
+        const orig = t.textContent;
+        t.disabled = true; t.textContent = 'Salvando no Company Brain…';
+        r = await emit('mesa:checkin', { text });
+        t.disabled = false; t.textContent = orig;
+        if (r.ok) {
+          if (S && S.mesa) setCheckinDraft(S.mesa, { texto: '' });
+          if (ta) ta.value = '';
+          render();
+          toast(`Check-in salvo em ${r.path || 'Company Brain'}!`);
+        }
+        break;
+      }
+      case 'scroll-planb': {
+        const el = document.getElementById('planb-panel');
+        if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); document.getElementById('pb-texto')?.focus(); }
+        return;
+      }
+      case 'edit-decisao': {
+        if (S && S.mesa) {
+          const key = stageAreaKey(S.mesa);
+          decisaoDraft[key] = { ...(decisaoDraft[key] || {}), editing: true };
+          render();
+        }
+        return;
+      }
+      case 'cancel-decisao': {
+        if (S && S.mesa) {
+          const key = stageAreaKey(S.mesa);
+          if (decisaoDraft[key]) decisaoDraft[key].editing = false;
+          render();
+        }
+        return;
+      }
+      case 'save-decisao': {
+        if (!S || !S.mesa) return;
+        const ins = S.mesa.instr || {};
+        const dec = ins.decisao || {};
+        const opcoes = Array.isArray(dec.opcoes) ? dec.opcoes : [];
+        const checked = document.querySelector('input[name="dec-opt"]:checked');
+        const txtEl = document.getElementById('dec-texto');
+        const pqEl = document.getElementById('dec-porque');
+        const opcao = checked ? checked.value : '';
+        const texto = txtEl ? txtEl.value.trim() : opcao;
+        const porque = pqEl ? pqEl.value.trim() : '';
+        if (opcoes.length && !opcao) return toast('Escolha uma das opções da decisão do time antes de registrar.');
+        if (!opcoes.length && !texto) { toast('Escreva a decisão do time antes de registrar.'); txtEl?.focus(); return; }
+        if (S.storage && S.storage.provider === 'gdrive') {
+          const ok = await confirmDialog({
+            title: 'Registrar decisão do time no Google Drive?',
+            message: 'A decisão da mesa será salva em "Decisões do time" na pasta da sua área no Google Drive.',
+            details: [`Decisão: ${opcao || texto}`, ...(porque ? [`Motivo: ${porque}`] : [])],
+            confirmLabel: 'Confirmar e registrar',
+            cancelLabel: 'Cancelar',
+          });
+          if (!ok) return;
+        }
+        const orig = t.textContent;
+        t.disabled = true; t.textContent = 'Registrando…';
+        r = await emit('mesa:decisao', { opcao: opcao || texto, texto, porque });
+        t.disabled = false; t.textContent = orig;
+        if (r.ok) {
+          const key = stageAreaKey(S.mesa);
+          delete decisaoDraft[key];
+          toast('Decisão registrada! O Prompt da Parte 2 já foi preenchido.');
+        }
+        break;
+      }
+      case 'planB-ai':
+      case 'planB': {
+        const useAi = act === 'planB-ai';
+        const nomeEl = document.getElementById('pb-nome');
+        const textEl = document.getElementById('pb-texto');
+        const text = (textEl ? textEl.value : '').trim();
+        if (!text) { toast('Cole o texto gerado pela IA antes de salvar.'); textEl?.focus(); return; }
+        const manualName = !useAi && nomeEl ? nomeEl.value.trim() : '';
+        if (S && S.storage && S.storage.provider === 'gdrive' && S.mesa) {
+          const expected = (S.mesa.instr && S.mesa.instr.salvar) || [];
+          const details = useAi
+            ? (expected.length ? expected.map(x => `${S.mesa.pasta}/${x.nome}`) : [`Pasta destino: ${S.mesa.pasta}`])
+            : [`${S.mesa.pasta}/${manualName || (expected[0] && expected[0].nome) || 'Arquivo.md'}`];
+          const ok = await confirmDialog({
+            title: useAi ? 'Organizar com IA e salvar no Google Drive?' : 'Salvar arquivo no Google Drive?',
+            message: useAi
+              ? 'A IA do aplicativo vai estruturar o texto colado nos arquivos esperados desta rodada e salvá-los na pasta da sua mesa no Google Drive.'
+              : 'O conteúdo colado será salvo (ou sobrescrito) na pasta da sua mesa no Google Drive.',
+            details,
+            confirmLabel: useAi ? 'Confirmar, organizar e salvar' : 'Confirmar e salvar no Drive',
+            cancelLabel: 'Cancelar',
+          });
+          if (!ok) return;
+        }
+        const key = stageAreaKey(S.mesa);
+        planBState.busy = true;
+        render();
+        r = await emit('mesa:planB', { name: manualName, text, useAi });
+        planBState.busy = false;
+        if (r.ok) {
+          if (S && S.mesa) delete planBDraft[S.mesa.key];
+          planBState.last[key] = { ok: true, mode: r.mode, model: r.model, resumo: r.resumo, saved: r.saved || [], at: Date.now() };
+          render();
+          const n = (r.saved || []).length || 1;
+          toast(useAi ? `IA organizou e salvou ${n} arquivo(s) no Second Brain!` : `Salvo ${n} arquivo(s) no Second Brain!`);
+        } else {
+          planBState.last[key] = { ok: false, error: r.erro || 'Não foi possível salvar no Second Brain.', at: Date.now() };
+          render();
+        }
+        break;
+      }
       case 'solo': {
-        const res = await (await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Jogo em casa', areas: AREAS }) })).json();
-        owner.set({ id: res.id, key: res.ownerKey, name: 'Jogo em casa' }); ownerTab = 'setup'; provSel = 'local'; go('sala'); return;
+        const res = await (await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Jogo em casa', areas: AREAS, planB: true }) })).json();
+        owner.set({ id: res.id, key: res.ownerKey, name: 'Jogo em casa' });
+        if (res.persist) {
+          await persistRoomNow(res.persist, res.ownerKey, { silent: true });
+          dbGames.loaded = false;
+        }
+        ownerTab = 'setup'; provSel = 'local'; go('sala'); return;
       }
       default: return;
     }
@@ -688,20 +2356,45 @@
   });
   document.addEventListener('change', async e => {
     const t = e.target;
+    if (t.id === 'gdrive-up-folder') { gdriveUi.uploadArea = t.value; return; }
+    if (t.name === 'dec-opt' && S && S.mesa) {
+      const key = stageAreaKey(S.mesa);
+      decisaoDraft[key] = { ...(decisaoDraft[key] || {}), opcao: t.value, texto: t.value };
+      return;
+    }
+    if (t.dataset.setupStep && S && S.mesa) { toggleSetupDone(S.mesa, t.dataset.setupStep); render(); return; }
     if (t.dataset.dec) { decisions[t.dataset.dec] = { ...(decisions[t.dataset.dec] || {}), decisao: t.value }; }
     if (t.dataset.areaToggle) { const r = await emit('admin:areas', { [t.dataset.areaToggle]: t.checked }); if (!r.ok) toast(r.erro); }
     if (t.dataset.actCheck === 'planB') { const r = await emit('admin:planB', { on: t.checked }); if (!r.ok) toast(r.erro); }
-    if (t.dataset.decOp !== undefined && t.checked) decForm.opcao = t.value;
-    if (t.dataset.ex === 'registro') extraForm.registro = t.checked;
-    if (t.dataset.exAlvo) extraForm.alvos[t.dataset.exAlvo] = t.checked;
   });
   document.addEventListener('input', e => {
     const t = e.target;
+    if (t.id === 'root-gdrive') gdriveUi.rootNameDraft = t.value;
+    if (t.id === 'gdrive-folder-search') gdriveUi.search = t.value;
+    if (t.id === 'gdrive-up-name') gdriveUi.uploadName = t.value;
+    if (t.id === 'gdrive-up-content') gdriveUi.uploadContent = t.value;
+    if ((t.id === 'dec-texto' || t.id === 'dec-porque') && S && S.mesa) {
+      const key = stageAreaKey(S.mesa);
+      decisaoDraft[key] = { ...(decisaoDraft[key] || {}), [t.id === 'dec-texto' ? 'texto' : 'porque']: t.value };
+    }
     if (t.dataset.decm) decisions[t.dataset.decm] = { ...(decisions[t.dataset.decm] || {}), margem: t.value };
     if (t.id === 'rag-q') rag.q = t.value;
-    if (t.dataset.ex && t.type !== 'checkbox') extraForm[t.dataset.ex] = t.dataset.ex === 'min' ? Number(t.value) : t.value;
-    if (t.dataset.exArea) extraForm.areas[t.dataset.exArea] = t.value;
-    if (t.dataset.tdec) decForm[t.dataset.tdec] = t.value;
+    if (t.id === 'prova1-sem-ctx' && S && S.mesa) {
+      setProva1Note(S.mesa, t.value);
+      const prev = document.getElementById('prova1-action-preview');
+      if (prev) prev.textContent = buildProva1ActionText(S.mesa);
+    }
+    if ((t.id === 'checkin-ia' || t.id === 'checkin-papeis' || t.id === 'checkin-texto') && S && S.mesa) {
+      const key = t.id === 'checkin-ia' ? 'ia' : t.id === 'checkin-papeis' ? 'papeis' : 'texto';
+      setCheckinDraft(S.mesa, { [key]: t.value });
+      if (key !== 'texto') {
+        const prev = document.getElementById('checkin-prompt-preview');
+        if (prev) prev.textContent = buildCheckinPromptText(S.mesa);
+      }
+    }
+    if ((t.id === 'pb-nome' || t.id === 'pb-texto') && S && S.mesa) {
+      planBDraft[S.mesa.key] = { ...(planBDraft[S.mesa.key] || {}), [t.id === 'pb-nome' ? 'nome' : 'texto']: t.value };
+    }
   });
   document.addEventListener('submit', e => { if (e.target.id === 'rag-form') { e.preventDefault(); doRag(); } });
   async function doRag() {

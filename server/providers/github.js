@@ -8,7 +8,8 @@ class GitHubProvider {
     const [owner, repo] = String(cfg.repo || '').replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').split('/');
     this.owner = owner; this.repo = repo;
     this.branch = cfg.branch || 'main';
-    this.base = String(cfg.basePath || 'company-brain').replace(/^\/+|\/+$/g, '');
+    const rawBase = cfg.basePath === undefined || cfg.basePath === null ? 'company-brain' : String(cfg.basePath);
+    this.base = rawBase.replace(/^\/+|\/+$/g, '');
     this.token = secrets && secrets.githubToken;
     if (!this.owner || !this.repo) throw new Error('Informe o repositório no formato dono/repositorio');
     if (!this.token) throw new Error('Informe um token do GitHub');
@@ -25,7 +26,7 @@ class GitHubProvider {
     if (!repo) throw new Error('Repositório não encontrado ou sem acesso');
     if (repo.permissions && !repo.permissions.push) throw new Error('O token não tem permissão de escrita neste repositório');
     const u = await this.req('GET', '/user').catch(() => null);
-    return { account: u ? u.login : this.owner, root: `${this.owner}/${this.repo}@${this.branch}/${this.base}` };
+    return { account: u ? u.login : this.owner, root: `${this.owner}/${this.repo}@${this.branch}${this.base ? '/' + this.base : ''}` };
   }
   async ensureFolder() { /* Git não guarda pastas vazias: as pastas nascem com os arquivos _Kit e LEIA-ME */ }
   async writeText(rel, text) {
@@ -33,13 +34,32 @@ class GitHubProvider {
     const cur = await this.req('GET', `/repos/${this.owner}/${this.repo}/contents/${p}?ref=${encodeURIComponent(this.branch)}`);
     await this.req('PUT', `/repos/${this.owner}/${this.repo}/contents/${p}`, { message: `Company Brain: ${rel}`, content: Buffer.from(text, 'utf8').toString('base64'), branch: this.branch, sha: cur && cur.sha });
   }
+  detectPrefix(blobs) {
+    const configured = this.base ? this.base + '/' : '';
+    const hasConfigured = configured
+      ? blobs.some(t => t.path.startsWith(configured))
+      : blobs.some(t => /^(00_Conhecimento|01_Comercial|02_Operac|03_Financeiro|04_(Clientes|PosVendas)|05_Diretoria)\//i.test(t.path));
+    if (hasConfigured) return configured;
+    const manual = blobs.find(t => /(^|\/)00_Conhecimento\/Manual_AfroConnect\.md$/i.test(t.path));
+    if (manual) return manual.path.replace(/00_Conhecimento\/Manual_AfroConnect\.md$/i, '');
+    const areaHit = blobs.find(t => /(^|\/)(01_Comercial|02_Operac[^/]*|03_Financeiro|04_(?:Clientes|PosVendas)|05_Diretoria)\//i.test(t.path));
+    if (areaHit) {
+      const m = areaHit.path.match(/^(.*?)(?:01_Comercial|02_Operac[^/]*|03_Financeiro|04_(?:Clientes|PosVendas)|05_Diretoria)\//i);
+      if (m) return m[1] || '';
+    }
+    return configured;
+  }
   async list() {
     let tree;
     try { tree = await this.req('GET', `/repos/${this.owner}/${this.repo}/git/trees/${encodeURIComponent(this.branch)}?recursive=1`); }
     catch (e) { if (/GitHub 409/.test(e.message)) return []; throw e; }
     if (!tree) return [];
-    const prefix = this.base ? this.base + '/' : '';
-    return tree.tree.filter(t => t.type === 'blob' && t.path.startsWith(prefix)).map(t => {
+    const blobs = (tree.tree || []).filter(t => t.type === 'blob');
+    const prefix = this.detectPrefix(blobs);
+    if (prefix !== (this.base ? this.base + '/' : '')) {
+      this.base = prefix.replace(/\/+$/, '');
+    }
+    return blobs.filter(t => t.path.startsWith(prefix)).map(t => {
       const rel = t.path.slice(prefix.length);
       const name = rel.split('/').pop();
       return { id: t.sha, path: rel, name, mime: mimeFor(name), size: t.size, modified: null, version: t.sha };

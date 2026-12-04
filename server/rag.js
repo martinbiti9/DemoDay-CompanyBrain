@@ -55,6 +55,12 @@ function augmentedPrompt(question, hits) {
     ctx || '(nenhum trecho encontrado)',
     '',
     `PERGUNTA: ${question}`,
+    '',
+    'FEEDBACK OBRIGATÓRIO AO FINAL DA MENSAGEM (PARA O PILOTO DA IA):',
+    '- Objetivo da instrução: Responder à pergunta com evidências verificáveis do Company Brain',
+    '- Status: [SUCESSO | PARCIAL | PENDENTE]',
+    '- Evidências encontradas ou lacunas no repositório: ...',
+    '- Próxima ação recomendada ao Piloto: indique se a resposta já sustenta a decisão ou qual dado precisa ser inserido no Company Brain.',
   ].join('\n');
 }
 

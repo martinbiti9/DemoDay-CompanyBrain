@@ -1,0 +1,280 @@
+{
+  "entities": {
+    "LeadProfile": {
+      "title": "LeadProfile",
+      "description": "Authenticated user lead profile captured during first-time Google login onboarding, enforcing a valid non-public corporate email domain.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified email address returned by Google Auth.",
+          "minLength": 5,
+          "maxLength": 254
+        },
+        "authProviderDomain": {
+          "type": "string",
+          "description": "Normalized domain extracted from authEmail.",
+          "minLength": 3,
+          "maxLength": 120,
+          "pattern": "^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}$"
+        },
+        "corporateEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Validated non-public corporate email address.",
+          "minLength": 5,
+          "maxLength": 254,
+          "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}$"
+        },
+        "corporateDomain": {
+          "type": "string",
+          "description": "Normalized non-public corporate domain extracted from corporateEmail.",
+          "minLength": 4,
+          "maxLength": 120,
+          "pattern": "^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}$"
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Lead full name.",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "company": {
+          "type": "string",
+          "description": "Company or organization name.",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "description": "Job title or functional area.",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "description": "Optional phone or WhatsApp contact.",
+          "maxLength": 30
+        },
+        "onboardingCompleted": {
+          "type": "boolean",
+          "description": "True once the user completes first-time lead registration."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "authEmail",
+        "authProviderDomain",
+        "corporateEmail",
+        "corporateDomain",
+        "fullName",
+        "company",
+        "role",
+        "onboardingCompleted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GameSession": {
+      "title": "GameSession",
+      "description": "Persisted Company Brain game session owned by a verified mediator, enabling resumption from the exact stopped stage and read-only viewing of KPIs, orders, decisions, learnings, and snapshots.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Room ID matching the Firestore document ID.",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the mediator who owns this game session.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified email address of the owning mediator.",
+          "minLength": 5,
+          "maxLength": 254
+        },
+        "ownerName": {
+          "type": "string",
+          "description": "Display name of the owning mediator.",
+          "maxLength": 120
+        },
+        "ownerKey": {
+          "type": "string",
+          "description": "Room mediator key used to resume and authenticate with the live Socket.IO server.",
+          "minLength": 12,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Human-friendly session name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAtMs": {
+          "type": "integer",
+          "description": "Original room creation epoch milliseconds."
+        },
+        "status": {
+          "type": "string",
+          "description": "Lifecycle status of the game session.",
+          "enum": ["setup", "running", "paused", "ended"]
+        },
+        "stageIndex": {
+          "type": "integer",
+          "description": "Zero-based index of the current stage (-1 before start)."
+        },
+        "stageId": {
+          "type": "string",
+          "description": "Identifier of the current stage.",
+          "maxLength": 40
+        },
+        "stageTitle": {
+          "type": "string",
+          "description": "Title of the current stage.",
+          "maxLength": 120
+        },
+        "stageRodada": {
+          "type": "string",
+          "description": "Round label of the current stage.",
+          "maxLength": 40
+        },
+        "telaoCode": {
+          "type": "string",
+          "description": "Read-only display board join code.",
+          "maxLength": 16
+        },
+        "mesas": {
+          "type": "object",
+          "description": "Map of the four area desks with join codes and active flags."
+        },
+        "storage": {
+          "type": "object",
+          "description": "Non-secret Company Brain storage metadata (provider, root, account, config without tokens)."
+        },
+        "game": {
+          "type": "object",
+          "description": "Core live game state (stageIndex, stageStartedAt, remainingMs, delivered cards, extras, planB)."
+        },
+        "decisions": {
+          "type": "object",
+          "description": "Map of CEO approval decisions keyed by order ID."
+        },
+        "teamDecisions": {
+          "type": "array",
+          "description": "Bounded list of team decisions recorded per stage and area."
+        },
+        "kpis": {
+          "type": "object",
+          "description": "Latest consolidated executive KPIs."
+        },
+        "orders": {
+          "type": "array",
+          "description": "Bounded list of consolidated order records."
+        },
+        "snapshots": {
+          "type": "array",
+          "description": "Bounded list of stage-by-stage KPI evolution snapshots."
+        },
+        "learnings": {
+          "type": "array",
+          "description": "Bounded list of learnings extracted from team files."
+        },
+        "timeline": {
+          "type": "array",
+          "description": "Bounded list of chronological game events."
+        },
+        "filesSummary": {
+          "type": "array",
+          "description": "Bounded list of indexed Company Brain file metadata."
+        },
+        "brainTotal": {
+          "type": "integer",
+          "description": "Count of files indexed in the Company Brain."
+        },
+        "lastScan": {
+          "type": "integer",
+          "description": "Epoch milliseconds of the last Company Brain scan."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "ownerEmail",
+        "ownerName",
+        "ownerKey",
+        "name",
+        "createdAtMs",
+        "status",
+        "stageIndex",
+        "stageId",
+        "stageTitle",
+        "stageRodada",
+        "telaoCode",
+        "mesas",
+        "storage",
+        "game",
+        "decisions",
+        "teamDecisions",
+        "orders",
+        "snapshots",
+        "learnings",
+        "timeline",
+        "filesSummary",
+        "brainTotal",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/leads/{userId}": {
+      "schema": {
+        "$ref": "#/entities/LeadProfile"
+      },
+      "description": "Private PII lead records keyed by Firebase Auth UID. Readable and writable only by the owning verified user (and readable by verified admin)."
+    },
+    "/games/{gameId}": {
+      "schema": {
+        "$ref": "#/entities/GameSession"
+      },
+      "description": "Persisted Company Brain game sessions owned by a verified mediator. Supports resuming stopped games and read-only viewing of saved results."
+    }
+  }
+}

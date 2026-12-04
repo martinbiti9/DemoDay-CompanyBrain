@@ -33,9 +33,39 @@ test('fluxo completo com pasta local: códigos, play, cartas, decisão do time, 
   assert.equal((await emit(com, 'hello', { code: codes.com })).area, 'com');
   await wait(200);
   assert.equal(so.mesas.ops.code, undefined, 'mesa não vê códigos');
+  assert.equal(so.mesa.aiGuides.length, 5, 'mesa recebe guias de setup por IA');
+  assert.equal(so.mesa.roles.length, 5, 'mesa recebe descrição dos 5 papéis');
+  assert.ok(so.mesa.prova1 && so.mesa.install, 'mesa recebe prompts da Prova 1 e instalação');
+  assert.match(so.mesa.prova1Action, /00 - Prova 1 Operações\.md/);
+  assert.ok(so.mesa.prova1Challenge && so.mesa.prova1Quick.length === 2, 'mesa recebe desafio e prompts de aprofundamento da Prova 1');
+  assert.match(so.mesa.install, /Localize sozinho a pasta raiz do Company Brain dentro do repositório GitHub/i);
+  assert.match(so.mesa.install, /<RAIZ>\/00_Conhecimento\/Manual_AfroConnect\.md/);
+  const C = require('../server/content');
+  const ghPrompt = C.installPrompt(C.AREAS.com, { provider: 'github', config: { repo: 'acme/brain', branch: 'main', basePath: 'turma-1' } });
+  assert.match(ghPrompt, /repositório acme\/brain, branch main, pasta raiz esperada: turma-1/);
 
   assert.ok((await emit(owner, 'admin:start')).ok);
-  for (let i = 0; i < 3; i++) await emit(owner, 'admin:next');
+  await emit(owner, 'admin:next'); // prova1
+  await emit(owner, 'admin:next'); // conexao (Check-in)
+  await wait(250);
+  assert.equal(st.stage.id, 'conexao');
+  assert.ok(so.mesa.checkinPrompt && so.mesa.checkinFile === '00 - Check-in Mesa 2.md', 'mesa recebe prompt e nome do arquivo de check-in');
+  assert.equal((await emit(ops, 'mesa:checkin', { text: 'curto' })).ok, false, 'rejeita check-in vazio/curto');
+  assert.equal((await emit(ops, 'mesa:checkin', { text: so.mesa.checkinPrompt })).ok, false, 'rejeita quando mesa cola o prompt em vez da resposta da IA');
+  const ckRes = await emit(ops, 'mesa:checkin', { text: '# Check-in Mesa 2 · Operações\nIA usada: Gemini\nCódigo do Manual: BAOBA-26\nPapéis: Ana, João\naprendizado: salvar na fonte única conecta todas as mesas' });
+  assert.equal(ckRes.ok, true, 'mesa salva check-in direto mesmo com Plano B desligado');
+  assert.equal(ckRes.found, true, 'check-in é detectado imediatamente');
+  assert.ok(fs.existsSync(path.join(root, '02_Operacoes', '00 - Check-in Mesa 2.md')));
+  fs.writeFileSync(path.join(root, '01_Comercial', '00 - Check in Mesa 1.md'), '# Check-in Mesa 1\nCódigo: BAOBA-26\naprendizado: nome com espaço também funciona');
+  const scanRes = await emit(ops, 'mesa:scan');
+  assert.equal(scanRes.ok, true);
+  assert.equal(scanRes.checkinOk, true);
+  await emit(owner, 'admin:scan');
+  await wait(250);
+  assert.equal(st.checks.ops[0].ok, true, 'check-in de Operações encontrado');
+  assert.equal(st.checks.com[0].ok, true, 'check-in com espaço no nome também é encontrado');
+
+  await emit(owner, 'admin:next'); // r1
   await wait(300);
   assert.equal(st.stage.id, 'r1');
   assert.ok(fs.existsSync(path.join(root, '01_Comercial', 'Caixa de entrada', 'Carta R1 - Um cliente grande na porta.md')));
@@ -61,7 +91,8 @@ test('fluxo completo com pasta local: códigos, play, cartas, decisão do time, 
   await wait(300);
   assert.equal(st.kpis.pipeline, 27000);
   assert.ok(st.checks.com.find(c => c.registro).ok);
-  assert.equal(st.learnings[0].text, 'a chave liga as áreas');
+  assert.ok(st.learnings.some(l => l.text === 'salvar na fonte única conecta todas as mesas'), 'aprendizado do check-in extraído');
+  assert.ok(st.learnings.some(l => l.text === 'a chave liga as áreas'), 'aprendizado da R1 extraído');
 
   // Rodada 2: Operações usa o que a Rodada 1 deixou; o que o Comercial salva agora não entra no contexto de Operações
   await emit(owner, 'admin:next'); await wait(300);

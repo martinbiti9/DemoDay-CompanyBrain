@@ -3,60 +3,73 @@ const C = require('./content');
 const store = require('./store');
 const { makeProvider } = require('./providers');
 const { FOLDERS, seedFiles } = require('./seed');
-const { parseRegistro, extractLearning, stageRank } = require('./parser');
+const { parseRegistro, parseAnyTables, extractProseOrderFacts, extractLearning, stageRank } = require('./parser');
 const { buildLedger, computeKpis } = require('./metrics');
 const { isReadable } = require('./extract');
 const rag = require('./rag');
 const llm = require('./llm');
+const infer = require('./infer');
+const planb = require('./planb');
+const synthetic = require('./synthetic');
 
 const AREA_BY_FOLDER = {};
 C.AREA_KEYS.forEach(k => { AREA_BY_FOLDER[C.AREAS[k].pasta] = k; });
+AREA_BY_FOLDER['04_PosVendas'] = 'cs';
+AREA_BY_FOLDER['04_Pos_Vendas'] = 'cs';
+AREA_BY_FOLDER['04_Clientes'] = 'cs';
 AREA_BY_FOLDER[C.CEO_AREA.pasta] = 'ceo';
 AREA_BY_FOLDER['00_Conhecimento'] = 'conhecimento';
 
-// Ordem das etapas da sala: as etapas-base e as rodadas extras lançadas pelo mediador.
-function order(room) {
-  if (!Array.isArray(room.game.order) || !room.game.order.length) room.game.order = C.STAGES.map(s => s.id);
-  room.extras = room.extras || [];
-  return room.game.order;
+function foldKey(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 }
-function stageById(room, id) {
-  const base = C.STAGES.find(s => s.id === id);
-  if (base) return base;
-  const ex = (room.extras || []).find(e => `ex${e.n}` === id);
-  if (!ex) return null;
-  return { id, extra: ex, rodada: `Extra ${ex.n}`, titulo: `Rodada extra ${ex.n}: ${ex.titulo}`, fase: 'Rodada extra', min: ex.min, conceito: ex.conceito || C.EXTRA_CONCEITO,
-    ceo: ['Leia a situação em voz alta e diga quais mesas são o alvo. As demais avaliam o impacto na própria área, sem depender do alvo.', 'Acompanhe as decisões e as entregas no painel das mesas.', 'No fim, peça a uma mesa para mostrar a fonte da resposta.'], cartas: [] };
+
+function areaFromFolder(seg) {
+  if (!seg) return null;
+  if (AREA_BY_FOLDER[seg]) return AREA_BY_FOLDER[seg];
+  const f = foldKey(seg);
+  if (/^00conhecimento|conhecimento$/.test(f)) return 'conhecimento';
+  if (/^01|comercial|vendas/.test(f)) return 'com';
+  if (/^02|operac|logist|suprimento/.test(f)) return 'ops';
+  if (/^03|financ|controladoria/.test(f)) return 'fin';
+  if (/^04|posvenda|cliente|sucesso/.test(f)) return 'cs';
+  if (/^05|diretoria|ceo/.test(f)) return 'ceo';
+  return null;
 }
-const stagesOf = room => order(room).map(id => stageById(room, id)).filter(Boolean);
+
+function stagesOf(room) {
+  const list = [...C.STAGES];
+  const extras = (room && room.game && Array.isArray(room.game.extras)) ? room.game.extras : [];
+  for (const item of extras) {
+    if (!item || !item.stage) continue;
+    const at = Number.isInteger(item.insertAt) ? Math.max(0, Math.min(list.length, item.insertAt)) : list.length;
+    list.splice(at, 0, item.stage);
+  }
+  return list;
+}
+
 const stage = room => stagesOf(room)[room.game.stageIndex] || null;
-const RANK_BY_ID = { abertura: 0.2, prova1: 0.3, conexao: 0.4, r1: 1, r2: 2, ceo: 2.2, r3: 3, r4: 4, pitch: 4.6, cockpit: 4.8 };
-function rankOfStage(room, idx) {
-  const st = stagesOf(room)[idx]; if (!st) return 0;
-  if (st.extra) return st.extra.rank;
-  return RANK_BY_ID[st.id] || 0;
-}
-// Ordem dos registros: etapa (R1 a R4, rodadas extras logo depois da etapa em que nasceram) e depois o horário do arquivo.
-function rankFile(room, name) {
-  const m = String(name || '').match(/^\s*EX(\d+)\b/i);
-  if (m) { const ex = (room.extras || []).find(e => e.n === Number(m[1])); return (ex ? ex.rank : 5) + (/final/i.test(name) ? 0.05 : 0); }
-  return stageRank(name);
-}
-function mesaInstr(room, st, area) { return st ? C.stageMesa(st, area) : null; }
 const now = () => Date.now();
-function log(room, type, text, area, extra) {
-  room.timeline.push({ at: now(), type, text, area: area || null, stage: stage(room) ? stage(room).id : null, ...(extra || {}) });
+function log(room, type, text, area) {
+  room.timeline.push({ at: now(), type, text, area: area || null, stage: stage(room) ? stage(room).id : null });
   if (room.timeline.length > 400) room.timeline.splice(0, room.timeline.length - 400);
 }
 function areaName(k) { return k === 'ceo' ? 'CEO' : (C.AREAS[k] ? C.AREAS[k].nome : k); }
 
 // ---------------- Company Brain ----------------
-async function connectStorage(room, { provider, config, token }) {
+async function connectStorage(room, { provider, config, token, gdriveToken }) {
   room.storage = { provider, config: config || {}, connected: false, account: null, root: null, seeded: false, error: null, state: {} };
   if (provider === 'github' && token) room._secrets.githubToken = token;
+  if (provider === 'gdrive' && gdriveToken) {
+    room._secrets.gdrive = { access_token: gdriveToken, expires_at: Date.now() + 55 * 60 * 1000, clientManaged: true };
+  }
   try {
     const p = makeProvider(room);
     const info = await p.info();
+    if (info.rootId) {
+      room.storage.state.rootId = info.rootId;
+      room.storage.config.rootId = info.rootId;
+    }
     Object.assign(room.storage, { connected: true, account: info.account, root: info.root });
     log(room, 'brain', `Company Brain conectado: ${info.root}`);
   } catch (e) { room.storage.error = e.message; }
@@ -67,7 +80,7 @@ async function connectStorage(room, { provider, config, token }) {
 async function seed(room) {
   const p = makeProvider(room);
   for (const f of FOLDERS) await p.ensureFolder(f);
-  for (const f of seedFiles(room.name)) await p.writeText(f.path, f.content);
+  for (const f of seedFiles(room.name, room.storage)) await p.writeText(f.path, f.content);
   room.storage.seeded = true;
   log(room, 'brain', 'Estrutura do Company Brain criada: Manual, pastas das mesas e kits.');
   store.save();
@@ -75,19 +88,49 @@ async function seed(room) {
 }
 
 function classify(f) {
-  const top = f.path.split('/')[0];
-  const area = AREA_BY_FOLDER[top] || (f.path.includes('/') ? 'outro' : 'raiz');
+  const parts = String(f.path || '').split('/').filter(Boolean);
+  let area = null;
+  for (let i = 0; i < Math.min(parts.length - 1, 2); i++) {
+    area = areaFromFolder(parts[i]);
+    if (area) break;
+  }
+  if (!area) area = parts.length > 1 ? 'outro' : 'raiz';
   let kind = 'documento';
   if (area === 'conhecimento') kind = 'conhecimento';
+  else if (/decis[õo]es do time/i.test(f.path)) kind = 'decisao';
   else if (/caixa de entrada/i.test(f.path)) kind = 'carta';
-  else if (/decis(õ|o)es do time/i.test(f.path)) kind = 'decisao';
   else if (/^_kit/i.test(f.name) || f.name === 'LEIA-ME.md') kind = 'kit';
   else if (/registro/i.test(f.name)) kind = 'registro';
-  else if (/check-?in/i.test(f.name)) kind = 'checkin';
+  else if (/check[\s_-]?in/i.test(f.name)) kind = 'checkin';
   return { area, kind };
 }
 
-async function scan(room, force) {
+function stageIdFromFile(room, f) {
+  const name = String((f && f.name) || '');
+  const list = stagesOf(room);
+  for (const st of list) {
+    if (!C.AREA_KEYS.includes(f.area)) continue;
+    const { salvar } = C.stageMesa(st, f.area);
+    for (const s of salvar) {
+      try {
+        if (new RegExp(s.match, 'i').test(name)) return st.id;
+      } catch { /* ignore invalid regex */ }
+    }
+  }
+  const ex = name.match(/^ex(\d+)\b/i);
+  if (ex) return `ex${ex[1]}`;
+  if (/^00\b.*mapa/i.test(name)) return 'abertura';
+  if (/^00\b.*prova/i.test(name)) return 'prova1';
+  if (/^00\b.*check[\s_-]?in/i.test(name)) return 'conexao';
+  if (/^r2\b.*briefing/i.test(name)) return 'ceo';
+  const rn = name.match(/^r([1-4])\b/i);
+  if (rn) return `r${rn[1]}`;
+  if (/^(pitch|demo\s*day)\b/i.test(name)) return 'pitch';
+  if (/^final\b/i.test(name)) return 'cockpit';
+  return null;
+}
+
+async function scan(room, force, opts = {}) {
   if (!room.storage.connected || room.brain.scanning) return;
   room.brain.scanning = true;
   try {
@@ -100,8 +143,8 @@ async function scan(room, force) {
       const meta = { ...f, ...classify(f) };
       const prev = seen[f.path];
       const changed = !prev || prev.version !== f.version;
-      if (changed) seen[f.path] = { version: f.version, seenAt: now(), firstAt: prev ? (prev.firstAt || prev.seenAt) : now() };
-      meta.seenAt = seen[f.path].seenAt; meta.firstAt = seen[f.path].firstAt || meta.seenAt;
+      if (changed) seen[f.path] = { version: f.version, seenAt: now() };
+      meta.seenAt = seen[f.path].seenAt;
       meta.seq = Date.parse(f.modified || '') || meta.seenAt;
       const cached = room._texts[f.path];
       if ((changed || !cached || cached.version !== f.version) && isReadable(f.name, f.mime) && (f.size || 0) < 1.5e6) {
@@ -116,53 +159,132 @@ async function scan(room, force) {
     room.brain.files = list.sort((a, b) => a.path.localeCompare(b.path));
     room.brain.lastScan = now(); room.brain.error = null;
     derive(room);
+    if (!opts.skipAi && !room._aiInferring && infer.shouldAutoInfer(room, room.derived.kpis, room.derived.orders)) {
+      inferMetrics(room, { force: false, silentError: true, onUpdate: opts.onAiUpdate }).catch(() => {});
+    }
   } catch (e) {
     room.brain.error = e.message;
   } finally { room.brain.scanning = false; store.save(); }
 }
 
+async function inferMetrics(room, { force = false, silentError = false, onUpdate = null } = {}) {
+  if (room._aiInferring) return room.derived && room.derived.ai;
+  room._aiInferring = true;
+  if (room.derived && room.derived.ai) {
+    room.derived.ai = { ...room.derived.ai, status: 'running', error: null };
+  }
+  if (typeof onUpdate === 'function') onUpdate();
+  try {
+    const entry = await infer.inferFromBrain(room, {
+      force,
+      orders: (room.derived && room.derived.orders) || [],
+      kpis: (room.derived && room.derived.kpis) || null,
+    });
+    derive(room);
+    if (!entry.cached && entry.result) {
+      const nOrd = (entry.result.orders || []).length;
+      const nInf = (room.derived.kpis && room.derived.kpis.inferredFields ? room.derived.kpis.inferredFields.length : 0);
+      if (nOrd > 0 || nInf > 0 || (entry.result.kpi_overrides && entry.result.kpi_overrides.alertas_gerais && entry.result.kpi_overrides.alertas_gerais.length)) {
+        log(room, 'brain', `IA Gemini inferiu indicadores do repositório (${nOrd} pedido(s) analisado(s))`);
+      }
+    }
+    store.save();
+    if (typeof onUpdate === 'function') onUpdate();
+    return room.derived.ai;
+  } catch (e) {
+    room._aiCache = {
+      ...(room._aiCache || {}),
+      fingerprint: infer.brainFingerprint(room),
+      attemptedAt: now(),
+      error: e.message,
+    };
+    derive(room);
+    if (typeof onUpdate === 'function') onUpdate();
+    if (!silentError) throw e;
+    return room.derived.ai;
+  } finally {
+    room._aiInferring = false;
+    if (room.derived && room.derived.ai && room.derived.ai.status === 'running') {
+      room.derived.ai.status = room._aiCache && room._aiCache.result ? 'ready' : (room._aiCache && room._aiCache.error ? 'error' : 'idle');
+    }
+  }
+}
+
 function derive(room) {
-  const registros = []; const learnings = []; const parseErrors = [];
+  const registros = []; const supplementary = []; const learnings = []; const parseErrors = [];
   for (const f of room.brain.files) {
     const t = room._texts[f.path] && room._texts[f.path].text;
     if (!t) continue;
-    if (f.kind === 'registro' && (C.AREA_KEYS.includes(f.area) || f.area === 'ceo')) {
+    const isAreaDoc = C.AREA_KEYS.includes(f.area) || f.area === 'ceo';
+    if (f.kind === 'registro' && isAreaDoc) {
       const r = parseRegistro(t, f.area);
-      registros.push({ area: f.area, rank: rankFile(room, f.name), seq: f.seq, file: f.path, rows: r.rows });
+      registros.push({ area: f.area, rank: stageRank(f.name), seq: f.seq, file: f.path, rows: r.rows });
       r.errors.forEach(e => parseErrors.push({ file: f.path, area: f.area, erro: e }));
+    }
+    if (!['kit', 'carta', 'conhecimento', 'checkin', 'decisao'].includes(f.kind) && (isAreaDoc || /PED-\d{1,3}/i.test(t))) {
+      const tbl = parseAnyTables(t);
+      if (tbl.length) {
+        supplementary.push({ area: f.area, rank: stageRank(f.name), seq: f.seq, file: f.path, rows: tbl, priority: 1, isAi: false });
+      }
+      const prose = extractProseOrderFacts(t);
+      if (prose.length) {
+        supplementary.push({ area: f.area, rank: stageRank(f.name), seq: f.seq, file: f.path, rows: prose, priority: 2, isAi: false });
+      }
     }
     if (C.AREA_KEYS.includes(f.area) && !['kit', 'carta', 'decisao'].includes(f.kind)) {
       const l = extractLearning(t);
-      if (l) learnings.push({ area: f.area, file: f.path, name: f.name, rank: rankFile(room, f.name), stage: stageForFile(room, f.area, f.name), text: l, at: f.seenAt });
+      if (l) learnings.push({ area: f.area, file: f.path, name: f.name, stage: stageIdFromFile(room, f), rank: stageRank(f.name), text: l, at: f.seenAt });
     }
   }
-  const ledger = buildLedger(registros);
-  const { orders, kpis } = computeKpis(ledger);
-  room.derived = { orders, kpis, learnings: learnings.sort((a, b) => a.rank - b.rank || a.at - b.at), registros: registros.map(r => ({ area: r.area, file: r.file, rows: r.rows.length })), parseErrors: parseErrors.slice(0, 30), checks: checks(room) };
+  const aiCache = room._aiCache && room._aiCache.result ? room._aiCache : null;
+  if (aiCache && Array.isArray(aiCache.result.orders) && aiCache.result.orders.length) {
+    supplementary.push({
+      area: 'ia',
+      rank: 5,
+      seq: aiCache.updatedAt || now(),
+      file: `IA (${aiCache.model || 'Gemini'})`,
+      rows: aiCache.result.orders,
+      priority: 3,
+      isAi: true,
+    });
+  }
+  const ledger = buildLedger(registros, supplementary);
+  const { orders, kpis } = computeKpis(ledger, aiCache ? aiCache.result : null);
+  const aiState = {
+    enabled: llm.enabled(),
+    status: room._aiInferring ? 'running' : (aiCache ? 'ready' : (room._aiCache && room._aiCache.error ? 'error' : 'idle')),
+    model: (aiCache && aiCache.model) || llm.info(),
+    updatedAt: aiCache ? aiCache.updatedAt : null,
+    summary: (aiCache && aiCache.result && aiCache.result.resumo) || '',
+    inferredFields: kpis.inferredFields || [],
+    alerts: (aiCache && aiCache.result && aiCache.result.kpi_overrides && aiCache.result.kpi_overrides.alertas_gerais) || [],
+    error: (room._aiCache && room._aiCache.error) || null,
+  };
+  room.derived = {
+    orders,
+    kpis,
+    ai: aiState,
+    learnings: learnings.sort((a, b) => a.rank - b.rank || a.at - b.at),
+    registros: registros.map(r => ({ area: r.area, file: r.file, rows: r.rows.length })),
+    parseErrors: parseErrors.slice(0, 30),
+    checks: checks(room),
+  };
 }
 
 function checks(room) {
   const out = {};
-  const files = room.brain.files.filter(x => !['carta', 'kit', 'decisao'].includes(x.kind));
   stagesOf(room).forEach(st => {
     out[st.id] = {};
     C.AREA_KEYS.forEach(k => {
-      out[st.id][k] = mesaInstr(room, st, k).salvar.map(sv => {
-        const re = new RegExp(sv.match, 'i');
-        const f = files.find(x => x.area === k && re.test(x.name));
-        return { nome: sv.nome, ok: !!f, file: f ? f.path : null, registro: !!sv.registro };
+      const { salvar } = C.stageMesa(st, k);
+      out[st.id][k] = salvar.map(s => {
+        const re = new RegExp(s.match, 'i');
+        const f = room.brain.files.find(x => x.area === k && !['kit', 'carta', 'decisao'].includes(x.kind) && re.test(x.name));
+        return { nome: s.nome, ok: !!f, file: f ? f.path : null, registro: !!s.registro };
       });
     });
   });
   return out;
-}
-// Etapa a que um arquivo pertence: a primeira cujo nome esperado combina com ele.
-function stageForFile(room, area, name) {
-  for (const st of stagesOf(room)) {
-    if (!C.AREA_KEYS.includes(area)) break;
-    if (mesaInstr(room, st, area).salvar.some(sv => new RegExp(sv.match, 'i').test(name))) return st.id;
-  }
-  return null;
 }
 
 // ---------------- Jogo ----------------
@@ -173,100 +295,134 @@ function snapshot(room, label) {
 
 async function deliverCards(room) {
   const st = stage(room);
-  if (!st) return;
-  const p = room.storage.connected ? makeProvider(room) : null;
-  if (st.extra) {
-    const key = st.id;
-    if (room.game.delivered[key]) return;
-    room.game.delivered[key] = now();
-    log(room, 'carta', `Rodada extra ${st.extra.n} lançada: ${st.extra.titulo}`);
-    if (p) {
-      try {
-        for (const k of C.AREA_KEYS) {
-          if (!room.mesas[k].active) continue;
-          const ins = mesaInstr(room, st, k);
-          await p.writeText(`${C.AREAS[k].pasta}/Caixa de entrada/EX${st.extra.n} - ${st.extra.titulo}.md`, `# Rodada extra ${st.extra.n} · ${st.extra.titulo}\n\n${ins.passos.join('\n')}\n\nEntrega: ${ins.salvar.map(x => x.nome).join(', ')}\n`);
-        }
-      } catch (e) { log(room, 'erro', `Não foi possível gravar a rodada extra no Company Brain: ${e.message}`); }
-    }
-    return;
-  }
-  for (const id of st.cartas || []) {
+  if (!st || !st.cartas) return;
+  for (const id of st.cartas) {
     if (room.game.delivered[id]) continue;
     const carta = C.CARTAS[id];
+    if (!carta) continue;
     room.game.delivered[id] = now();
-    log(room, 'carta', `Carta ${carta.rodada} · ${carta.titulo} entregue a ${carta.para.map(areaName).join(', ')}`, null, carta.silenciosa ? { silenciosa: carta.para[0] } : null);
-    if (p) {
-      try { for (const k of carta.para) await p.writeText(`${C.AREAS[k].pasta}/Caixa de entrada/${carta.arquivo}`, `# Carta da rodada ${carta.rodada} · ${carta.titulo}\nPara: ${carta.para.map(areaName).join(', ')}\n\n${carta.texto}\n`); }
-      catch (e) { log(room, 'erro', `Não foi possível gravar ${carta.arquivo} no Company Brain: ${e.message}`); }
+    log(room, 'carta', `Carta ${id} · ${carta.titulo} entregue a ${carta.para.map(areaName).join(', ')}`);
+    if (room.storage.connected) {
+      try {
+        const p = makeProvider(room);
+        for (const k of carta.para) await p.writeText(`${C.AREAS[k].pasta}/Caixa de entrada/${carta.arquivo}`, `# Carta ${id} · ${carta.titulo}\n\n${carta.texto}\n`);
+      } catch (e) { log(room, 'erro', `Não foi possível gravar a Carta ${id} no Company Brain: ${e.message}`); }
     }
   }
 }
 
-// Rodada extra: o mediador lança uma pergunta ou ação nova. "agora" entra já; "fila" entra depois da etapa atual.
-async function addExtra(room, p) {
-  if (room.game.stageIndex < 0) throw new Error('Dê play no jogo antes de lançar uma rodada extra');
-  const modelo = C.EXTRA_MODELOS.find(m => m.id === p.modelo) || null;
-  const clean = (v, n) => String(v === undefined || v === null ? '' : v).replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, n);
-  const titulo = clean(p.titulo || (modelo && modelo.titulo), 60).replace(/[\\/:*?"<>|]+/g, ' ');
-  if (!titulo) throw new Error('Dê um título à rodada extra');
-  const alvos = (Array.isArray(p.alvos) ? p.alvos : C.AREA_KEYS).filter(k => C.AREA_KEYS.includes(k) && room.mesas[k].active);
-  if (!alvos.length) throw new Error('Escolha ao menos uma mesa');
-  const areas = {};
-  C.AREA_KEYS.forEach(k => { const v = clean(p.areas && p.areas[k], 600) || (modelo && modelo.areas[k]) || ''; if (v) areas[k] = v; });
-  order(room);
-  const n = room.extras.length + 1;
-  const extra = {
-    n, titulo, geral: clean(p.geral !== undefined ? p.geral : modelo && modelo.geral, 600), areas, todas: clean(p.todas || (modelo && modelo.todas), 600),
-    alvos: alvos.length === C.AREA_KEYS.filter(k => room.mesas[k].active).length ? [] : alvos,
-    min: Math.max(1, Math.min(20, Number(p.min) || (modelo && modelo.min) || 5)), registro: p.registro !== undefined ? !!p.registro : !!(modelo && modelo.registro),
-    pergunta: clean(p.pergunta, 200) || (modelo && modelo.pergunta) || '', opcoes: (Array.isArray(p.opcoes) ? p.opcoes.map(o => clean(o, 120)).filter(Boolean).slice(0, 4) : null) || (modelo && modelo.opcoes) || [],
-    conceito: modelo ? modelo.conceito : (clean(p.aprendizado, 400) ? { nome: 'Aprendizado da rodada extra', texto: clean(p.aprendizado, 400), pergunta: C.EXTRA_CONCEITO.pergunta } : C.EXTRA_CONCEITO),
-    modelo: modelo ? modelo.id : null, criadaEm: now(), rank: rankOfStage(room, room.game.stageIndex) + 0.3,
-  };
-  room.extras.push(extra);
-  // Insere depois da etapa atual e de rodadas extras já na fila.
-  const ord = order(room);
-  let pos = Math.min(room.game.stageIndex + 1, ord.length);
-  if (p.quando !== 'agora') while (pos < ord.length && /^ex\d+$/.test(ord[pos]) && !room.game.delivered[ord[pos]]) pos++;
-  ord.splice(pos, 0, `ex${n}`);
-  log(room, 'extra', `Rodada extra ${n} ${p.quando === 'agora' ? 'lançada agora' : 'na fila'}: ${titulo}`);
-  if (p.quando === 'agora') {
-    await scan(room, true);
-    if (stage(room)) snapshot(room, `Fim: ${stage(room).titulo}`);
-    if (room.game.status === 'ended' || room.game.status === 'paused') room.game.status = 'running';
-    setStage(room, pos);
-    await deliverCards(room);
+async function generateSyntheticForStage(room, opts = {}) {
+  const st = opts.stage || stage(room);
+  if (!st || !room.storage.connected) return { generated: [], areas: [] };
+  const targetAreas = Array.isArray(opts.areas)
+    ? opts.areas.filter(k => C.AREA_KEYS.includes(k))
+    : C.AREA_KEYS.filter(k => synthetic.isSyntheticMesa(room, k));
+  if (!targetAreas.length) return { generated: [], areas: [] };
+
+  const prov = makeProvider(room);
+  const generated = [];
+  const touchedAreas = new Set();
+
+  for (const k of targetAreas) {
+    const a = C.AREAS[k];
+    const ins = C.stageMesa(st, k, room.storage);
+    const expected = (ins && Array.isArray(ins.salvar)) ? ins.salvar : [];
+    const candidates = synthetic.generateFilesForStageArea(room, st, k);
+    for (const file of candidates) {
+      const fullPath = `${a.pasta}/${file.name}`;
+      if (!opts.force) {
+        const matchRule = expected.find(s => new RegExp(s.match, 'i').test(file.name));
+        const alreadyExists = (room.brain.files || []).some(x => (
+          x.area === k
+          && !['kit', 'carta', 'decisao'].includes(x.kind)
+          && (x.path === fullPath || (matchRule && new RegExp(matchRule.match, 'i').test(x.name)))
+        ));
+        if (alreadyExists) continue;
+      }
+      try {
+        await prov.writeText(fullPath, file.content);
+        generated.push({ area: k, path: fullPath, name: file.name });
+        touchedAreas.add(k);
+      } catch (e) {
+        log(room, 'erro', `Não foi possível gerar dado sintético (${fullPath}): ${e.message}`);
+      }
+    }
   }
-  store.save();
-  return { n, posicao: pos };
+
+  if (generated.length) {
+    const areas = [...touchedAreas];
+    log(room, 'brain', `Dados sintéticos (${st.rodada}) gerados automaticamente para: ${areas.map(areaName).join(', ')} (${generated.length} arquivo(s)).`);
+    await scan(room, true, { skipAi: true });
+    store.save();
+    return { generated, areas };
+  }
+  return { generated: [], areas: [] };
+}
+
+const stageLocks = new Set();
+async function withStageLock(room, fn) {
+  if (!room || stageLocks.has(room.id)) return { busy: true, ignored: true };
+  stageLocks.add(room.id);
+  try {
+    return (await fn()) || {};
+  } finally {
+    stageLocks.delete(room.id);
+  }
 }
 
 function setStage(room, idx) {
   room.game.stageIndex = idx; room.game.stageStartedAt = now(); room.game.remainingMs = null; room.game.spotlight = null;
-  // Base da etapa: o que existia no Company Brain quando ela começou. Dentro da etapa, as mesas só dependem disso.
-  room.game.stageOpenedAt = now(); room.game.baseOrders = (room.derived && room.derived.orders) || [];
+  room.game.stageStart = {
+    orders: JSON.parse(JSON.stringify((room.derived && room.derived.orders) || [])),
+    files: (room.brain && room.brain.files ? room.brain.files : []).map(f => f.path),
+  };
   log(room, 'etapa', `Etapa: ${stage(room).titulo}`);
 }
 async function start(room) {
-  if (room.game.status === 'running' || room.game.status === 'paused') return;
-  await scan(room, true);
-  snapshot(room, 'Antes (minuto zero)');
-  room.game.status = 'running';
-  setStage(room, 0);
-  await deliverCards(room); store.save();
+  return withStageLock(room, async () => {
+    if (room.game.status === 'running' || room.game.status === 'paused') return { ignored: true };
+    await scan(room, true);
+    snapshot(room, 'Antes (minuto zero)');
+    room.game.status = 'running';
+    setStage(room, 0);
+    await deliverCards(room);
+    await generateSyntheticForStage(room);
+    store.save();
+    return { stageIndex: room.game.stageIndex };
+  });
 }
 async function next(room) {
-  const st = stage(room);
-  if (!st) return start(room);
-  await scan(room, true);
-  snapshot(room, `Fim: ${st.titulo}`);
-  if (room.game.stageIndex >= stagesOf(room).length - 1) { room.game.status = 'ended'; log(room, 'etapa', 'Jogo encerrado'); store.save(); return; }
-  setStage(room, room.game.stageIndex + 1);
-  if (room.game.status === 'paused') room.game.status = 'running';
-  await deliverCards(room); store.save();
+  return withStageLock(room, async () => {
+    const st = stage(room);
+    if (!st) {
+      if (room.game.status === 'ended') return { ignored: true };
+      await scan(room, true);
+      snapshot(room, 'Antes (minuto zero)');
+      room.game.status = 'running';
+      setStage(room, 0);
+      await deliverCards(room);
+      await generateSyntheticForStage(room);
+      store.save();
+      return { stageIndex: room.game.stageIndex };
+    }
+    await generateSyntheticForStage(room);
+    await scan(room, true);
+    snapshot(room, `Fim: ${st.titulo}`);
+    const list = stagesOf(room);
+    if (room.game.stageIndex >= list.length - 1) { room.game.status = 'ended'; log(room, 'etapa', 'Jogo encerrado'); store.save(); return { ended: true }; }
+    setStage(room, room.game.stageIndex + 1);
+    if (room.game.status === 'paused') room.game.status = 'running';
+    await deliverCards(room);
+    await generateSyntheticForStage(room);
+    store.save();
+    return { stageIndex: room.game.stageIndex };
+  });
 }
-function prev(room) { if (room.game.stageIndex > 0) { setStage(room, room.game.stageIndex - 1); if (room.game.status === 'ended') room.game.status = 'running'; store.save(); } }
+function prev(room) {
+  if (!room || stageLocks.has(room.id)) return { busy: true, ignored: true };
+  if (room.game.stageIndex > 0) { setStage(room, room.game.stageIndex - 1); if (room.game.status === 'ended') room.game.status = 'running'; store.save(); }
+  return { stageIndex: room.game.stageIndex };
+}
 function pause(room) {
   if (room.game.status !== 'running' || !stage(room)) return;
   room.game.remainingMs = remaining(room); room.game.status = 'paused'; store.save();
@@ -281,6 +437,147 @@ function remaining(room) {
   return st.min * 60000 - (now() - room.game.stageStartedAt);
 }
 
+async function addExtra(room, p = {}) {
+  if (!['running', 'paused'].includes(room.game.status)) {
+    throw new Error('Rodada extra só pode ser lançada depois do play');
+  }
+  const mod = p.modelo ? C.EXTRA_MODELOS.find(m => m.id === p.modelo) : null;
+  const n = (room.game.extrasCount || 0) + 1;
+  const id = `ex${n}`;
+  const titulo = String(p.titulo || (mod && mod.titulo) || `Rodada extra ${n}`).trim().slice(0, 80);
+  const geral = String(p.geral !== undefined ? p.geral : (mod && mod.geral) || '').trim().slice(0, 1200);
+  const todas = String(p.todas !== undefined ? p.todas : (mod && mod.todas) || '').trim().slice(0, 800);
+  const areas = p.areas && typeof p.areas === 'object' ? p.areas : ((mod && mod.areas) || {});
+  const pergunta = String(p.pergunta !== undefined ? p.pergunta : (mod && mod.pergunta) || 'Qual é a resposta do time à situação?').trim().slice(0, 240);
+  const opcoes = Array.isArray(p.opcoes) ? p.opcoes.map(x => String(x).trim()).filter(Boolean) : ((mod && mod.opcoes) || []);
+  const alvos = Array.isArray(p.alvos) ? p.alvos.filter(k => C.AREA_KEYS.includes(k)) : [];
+  const min = Math.max(1, Math.min(30, Number(p.min || (mod && mod.min) || 5)));
+  const registro = p.registro !== undefined ? !!p.registro : !!(mod && mod.registro);
+  const conceito = (p.conceito && p.conceito.nome) ? p.conceito : ((mod && mod.conceito) || C.EXTRA_CONCEITO);
+  const extra = { n, titulo, geral, todas, areas, pergunta, opcoes, alvos, registro };
+  const extraStage = {
+    id,
+    rodada: `Extra ${n}`,
+    titulo,
+    fase: 'Operar',
+    min,
+    conceito,
+    ceo: [
+      `Situação lançada: ${geral || titulo}`,
+      'Acompanhe as mesas trabalhando de forma independente com o que já está no Company Brain.',
+      'Ao final, compare as respostas e decisões das quatro áreas.',
+    ],
+    extra,
+  };
+  const insertAt = room.game.stageIndex + 1;
+  room.game.extrasCount = n;
+  room.game.extras = Array.isArray(room.game.extras) ? room.game.extras : [];
+  room.game.extras.push({ insertAt, stage: extraStage });
+
+  if (room.storage.connected) {
+    try {
+      const prov = makeProvider(room);
+      const safeTitle = titulo.replace(/[\\/:*?"<>|]+/g, ' ').trim();
+      for (const k of C.AREA_KEYS) {
+        if (!room.mesas[k] || !room.mesas[k].active) continue;
+        const ins = C.extraStageMesa(extra, k);
+        const content = [
+          `# Rodada Extra ${n} · ${titulo}`,
+          '',
+          geral ? `**Situação:** ${geral}` : '',
+          '',
+          `## Para a Mesa ${C.AREAS[k].nome}`,
+          ...ins.passos.map((s, i) => `${i + 1}. ${s}`),
+          '',
+          `Pergunta do time: ${ins.decisao.pergunta}`,
+        ].filter(Boolean).join('\n') + '\n';
+        await prov.writeText(`${C.AREAS[k].pasta}/Caixa de entrada/EX${n} - ${safeTitle}.md`, content);
+      }
+    } catch (e) {
+      log(room, 'erro', `Não foi possível gravar a Rodada extra ${n} na caixa de entrada: ${e.message}`);
+    }
+  }
+
+  if (p.quando === 'agora') {
+    const cur = stage(room);
+    await scan(room, true, { skipAi: true });
+    if (cur) snapshot(room, `Fim: ${cur.titulo}`);
+    setStage(room, insertAt);
+    if (room.game.status === 'paused') room.game.status = 'running';
+    log(room, 'etapa', `Rodada extra ${n} lançada agora: ${titulo}`);
+    await generateSyntheticForStage(room);
+  } else {
+    log(room, 'etapa', `Rodada extra ${n} na fila: ${titulo}`);
+  }
+  derive(room);
+  store.save();
+  return { id, stage: extraStage };
+}
+
+function findTeamDecision(room, stageId, area) {
+  const list = Array.isArray(room.teamDecisions) ? room.teamDecisions : [];
+  return list.find(d => d.stage === stageId && d.area === area) || null;
+}
+
+async function mesaDecisao(room, area, p = {}) {
+  const st = stage(room);
+  const a = C.AREAS[area];
+  if (!st || !a) throw new Error('Etapa ou mesa inválida');
+  const ins = C.stageMesa(st, area);
+  const dec = ins && ins.decisao;
+  const opcoes = (dec && Array.isArray(dec.opcoes)) ? dec.opcoes : [];
+  let opcao = String(p.opcao || '').trim();
+  let texto = String(p.texto || '').trim();
+  const porque = String(p.porque || '').trim().slice(0, 600);
+  if (opcoes.length) {
+    if (!opcoes.includes(opcao)) throw new Error('Escolha uma das opções válidas da etapa');
+    if (!texto) texto = opcao;
+  } else {
+    texto = (texto || opcao).slice(0, 600);
+    if (!texto) throw new Error('Escreva a decisão do time antes de registrar');
+    opcao = texto;
+  }
+  room.teamDecisions = Array.isArray(room.teamDecisions) ? room.teamDecisions : [];
+  const entry = {
+    stage: st.id,
+    stageTitle: st.titulo,
+    rodada: st.rodada,
+    area,
+    pergunta: (dec && dec.pergunta) || '',
+    opcao,
+    texto,
+    porque,
+    at: now(),
+  };
+  const idx = room.teamDecisions.findIndex(d => d.stage === st.id && d.area === area);
+  if (idx >= 0) room.teamDecisions[idx] = entry;
+  else room.teamDecisions.push(entry);
+
+  if (room.storage.connected) {
+    const num = String(room.game.stageIndex + 1).padStart(2, '0');
+    const safeTitle = st.titulo.replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').trim();
+    const relPath = `${a.pasta}/Decisões do time/${num} - ${safeTitle}.md`;
+    const body = [
+      `# Decisão do time · ${st.titulo}`,
+      `Mesa: ${a.nome}`,
+      dec && dec.pergunta ? `Pergunta: ${dec.pergunta}` : '',
+      `Decisão: ${opcao}`,
+      porque ? `Por quê: ${porque}` : '',
+      `Registrado em: ${new Date(entry.at).toISOString()}`,
+    ].filter(Boolean).join('\n') + '\n';
+    try {
+      const prov = makeProvider(room);
+      await prov.writeText(relPath, body);
+      await scan(room, true, { skipAi: true });
+    } catch (e) {
+      log(room, 'erro', `Não foi possível gravar a decisão da mesa ${a.nome}: ${e.message}`);
+    }
+  }
+  log(room, 'decisao', `${a.nome} registrou decisão em ${st.titulo}`, area);
+  store.save();
+  return entry;
+}
+
 async function recordDecisions(room, rows) {
   const clean = [];
   for (const r of rows || []) {
@@ -289,9 +586,18 @@ async function recordDecisions(room, rows) {
     room.decisions[r.pedido] = { decisao: r.decisao, margem: Number.isFinite(m) ? m : '' };
   }
   for (const [pedido, d] of Object.entries(room.decisions).sort()) clean.push(`${pedido};${d.decisao};${d.margem === '' ? '' : d.margem}`);
-  const list = stagesOf(room);
-  let rodada = 'R1';
-  for (let i = Math.min(room.game.stageIndex, list.length - 1); i >= 0; i--) { if (!list[i].extra && /^R\d/.test(list[i].rodada)) { rodada = list[i].rodada; break; } }
+  const st = stage(room);
+  let rodada = 'R2';
+  if (st) {
+    if (/^R\d/i.test(st.rodada)) rodada = st.rodada;
+    else if (st.id === 'ceo') rodada = 'R2';
+    else if (st.id === 'r3') rodada = 'R3';
+    else if (st.id === 'r4') rodada = 'R4';
+    else {
+      const r1Idx = stagesOf(room).findIndex(x => x.id === 'r1');
+      rodada = room.game.stageIndex <= r1Idx ? 'R1' : 'R3';
+    }
+  }
   const text = `# Registro | CEO | ${rodada}\nAta de decisões gravada pelo aplicativo do jogo.\n\n\`\`\`registro\n${C.CEO_AREA.colunas.join(';')}\n${clean.join('\n')}\n\`\`\`\n`;
   const p = makeProvider(room);
   await p.writeText(`${C.CEO_AREA.pasta}/${rodada} - Registro CEO.md`, text);
@@ -299,170 +605,384 @@ async function recordDecisions(room, rows) {
   await scan(room, true);
 }
 
-async function planB(room, area, name, text) {
-  if (!room.game.planB) throw new Error('O Plano B está desligado pelo mediador');
-  const safe = String(name || '').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 90) || 'Arquivo';
-  const fname = /\.[a-z0-9]{2,4}$/i.test(safe) ? safe : safe + '.md';
-  const p = makeProvider(room);
-  await p.writeText(`${C.AREAS[area].pasta}/${fname}`, String(text || '').slice(0, 200000));
-  log(room, 'arquivo', `${areaName(area)} salvou "${fname}" pelo Plano B (colado no app)`, area);
-  await scan(room, true);
-}
-
-// Arquivo de uma fonte (rodada anterior) que já existia quando a etapa começou.
-function fonteFile(room, l) {
-  const opened = room.game.stageOpenedAt || now();
-  const re = new RegExp(l.match, 'i');
-  return room.brain.files.filter(f => f.area === l.area && !['carta', 'kit', 'decisao'].includes(f.kind) && (f.firstAt || f.seenAt) <= opened && re.test(f.name))
-    .sort((a, b) => b.seq - a.seq);
-}
-// Arquivos que entram no contexto: a versão mais recente da fonte (ou todos os da própria mesa, no briefing ao CEO).
-function fonteUsada(room, l) { const fs = fonteFile(room, l); return /\^r\[12\]/.test(l.match) ? fs : fs.slice(0, 1); }
-function fontesStatus(room, ins) {
-  return ((ins && ins.ler) || []).map(l => {
-    const fs = fonteUsada(room, l);
-    return { nome: l.nome, area: l.area, areaNome: areaName(l.area), ok: fs.length > 0, files: fs.map(f => f.path) };
-  });
-}
-
-// Decisão do time: a mesa responde à pergunta da etapa no próprio jogo. Fica no Company Brain, na pasta da mesa.
-async function mesaDecisao(room, area, p) {
-  const st = stage(room);
-  if (!st) throw new Error('O jogo ainda não começou');
-  const ins = mesaInstr(room, st, area);
-  if (!ins || !ins.decisao) throw new Error('Esta etapa não tem pergunta para o time');
-  const clean = (v, n) => String(v === undefined || v === null ? '' : v).replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, n);
-  const opcao = clean(p.opcao, 160);
-  if (opcao && ins.decisao.opcoes.length && !ins.decisao.opcoes.includes(opcao)) throw new Error('Opção inválida');
-  const texto = clean(p.texto, 400);
-  const porque = clean(p.porque, 400);
-  if (!opcao && !texto) throw new Error('Escolha uma opção ou escreva a resposta do time');
-  room.mesaDecisoes = room.mesaDecisoes || {};
-  const reg = { pergunta: ins.decisao.pergunta, opcao, texto, porque, at: now(), etapa: st.titulo };
-  (room.mesaDecisoes[st.id] = room.mesaDecisoes[st.id] || {})[area] = reg;
-  log(room, 'decisao-mesa', `${areaName(area)} registrou a decisão do time em "${st.titulo}"`, area);
-  if (room.storage.connected) {
-    const idx = stagesOf(room).findIndex(x => x.id === st.id) + 1;
-    const nome = `${String(idx).padStart(2, '0')} - ${st.titulo.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim()}.md`;
-    const resposta = [opcao, texto].filter(Boolean).join(' · ');
-    const txt = `# Decisão do time · Mesa ${C.AREAS[area].n} ${areaName(area)}\nEtapa: ${st.titulo}\nPergunta: ${reg.pergunta}\nDecisão: ${resposta}\n${porque ? `Por quê: ${porque}\n` : ''}Registrada pelo aplicativo do jogo às ${new Date(reg.at).toLocaleTimeString('pt-BR')}.\n`;
-    try { await makeProvider(room).writeText(`${C.AREAS[area].pasta}/Decisões do time/${nome}`, txt); }
-    catch (e) { log(room, 'erro', `Não foi possível gravar a decisão de ${areaName(area)}: ${e.message}`); }
-    await scan(room, true);
+async function saveCheckin(room, area, text) {
+  if (!room.storage.connected) throw new Error('O Company Brain ainda não está conectado pelo mediador.');
+  const a = C.AREAS[area];
+  if (!a) throw new Error('Mesa inválida');
+  const clean = String(text || '').trim();
+  if (clean.length < 15) throw new Error('Cole a resposta gerada pela IA antes de clicar em Salvar.');
+  if (/^(SKILL CHECK-IN\b|Usando o Company Brain \(Manual AfroConnect\), gere o arquivo de check-in)/i.test(clean)) {
+    throw new Error('Você colou o prompt em vez da resposta da IA. Cole o prompt na Conversa B da IA, copie o texto que ela gerar e cole aqui.');
   }
-  store.save();
-  return reg;
-}
-function decisaoTexto(d) { return d ? [d.opcao, d.texto].filter(Boolean).join(' · ') + (d.porque ? ` (por quê: ${d.porque})` : '') : ''; }
-function decisoesLista(room) {
-  const out = [];
-  stagesOf(room).forEach(st => {
-    const porArea = (room.mesaDecisoes || {})[st.id];
-    if (porArea) C.AREA_KEYS.forEach(k => { if (porArea[k]) out.push({ stage: st.id, titulo: st.titulo, area: k, pergunta: porArea[k].pergunta, resposta: decisaoTexto(porArea[k]) }); });
-  });
-  return out;
+  const fname = `00 - Check-in Mesa ${a.n}.md`;
+  const relPath = `${a.pasta}/${fname}`;
+  const p = makeProvider(room);
+  await p.writeText(relPath, clean.slice(0, 60000));
+  log(room, 'arquivo', `${areaName(area)} salvou o check-in "${fname}" no Company Brain`, area);
+  await scan(room, true);
+  const ck = room.derived && room.derived.checks && room.derived.checks.conexao && room.derived.checks.conexao[area];
+  return { path: relPath, file: fname, found: !!(ck && ck.some(c => c.ok)) };
 }
 
-// Contexto para a IA da mesa: só o que existia no Company Brain quando a etapa começou.
-// Dentro de uma rodada, nenhuma mesa depende do que outra está fazendo agora.
-function contextFor(room, area) {
+async function planB(room, area, payloadOrName, legacyText) {
+  if (!room.game.planB) throw new Error('O Plano B está desligado pelo mediador');
+  if (!room.storage.connected) throw new Error('O Company Brain ainda não está conectado pelo mediador.');
+  const a = C.AREAS[area];
+  if (!a) throw new Error('Mesa inválida');
+
+  const opts = (payloadOrName && typeof payloadOrName === 'object')
+    ? payloadOrName
+    : { name: payloadOrName, text: legacyText, useAi: false };
+
+  const clean = String(opts.text || '').trim();
+  if (!clean) throw new Error('Cole o texto gerado pela IA antes de salvar.');
+
   const st = stage(room);
-  const ins = area && st ? mesaInstr(room, st, area) : null;
-  const opened = room.game.stageOpenedAt || now();
-  const lines = ['CONTEXTO DO COMPANY BRAIN NO INÍCIO DESTA ETAPA (cópia manual: é o que um RAG faria automaticamente)', ''];
-  const fmt = v => (v === null || v === undefined || v === '' ? '' : v);
-  if (ins && ins.ler && ins.ler.length) {
-    lines.push('FONTES DESTA RODADA (arquivos de rodadas anteriores):', '');
-    for (const l of ins.ler) {
-      const fs = fonteUsada(room, l);
-      if (!fs.length) { lines.push(`--- ${areaName(l.area)}: ${l.nome} ---`, '(não encontrado no Company Brain: use a regra do Manual e registre esta lacuna)', ''); continue; }
-      for (const f of fs) {
-        const t = (room._texts[f.path] && room._texts[f.path].text) || '';
-        lines.push(`--- ${f.path} ---`, t.slice(0, 3500), '');
-      }
+  const expectedFiles = st ? (C.stageMesa(st, area, room.storage).salvar || []) : [];
+  const decision = st ? findTeamDecision(room, st.id, area) : null;
+  const p = makeProvider(room);
+
+  let mode = 'direct';
+  let resumo = '';
+  let filesToSave = [];
+
+  if (opts.useAi === true) {
+    if (!llm.enabled()) {
+      throw new Error('IA do aplicativo não configurada no servidor (defina GEMINI_API_KEY) ou use "Salvar texto direto".');
+    }
+    const organized = await planb.organizeWithAi({
+      stage: st,
+      areaObj: a,
+      expectedFiles,
+      decision,
+      text: clean,
+    });
+    mode = 'ai';
+    resumo = organized.resumo;
+    filesToSave = organized.files;
+  } else {
+    const manualName = String(opts.name || '').trim();
+    const marked = !manualName ? planb.splitMarkedFiles(clean, expectedFiles) : [];
+    if (marked.length) {
+      filesToSave = marked;
+      resumo = `Texto dividido pelos marcadores ### ARQUIVO em ${marked.length} arquivo(s) na pasta ${a.pasta}.`;
+    } else {
+      const fname = manualName
+        ? planb.sanitizeFilename(manualName)
+        : planb.pickBestExpectedFilename(clean, expectedFiles, st ? `${st.rodada} - ${a.nome}.md` : 'Arquivo.md');
+      filesToSave = [{ filename: fname, content: clean.slice(0, 200000) }];
+      resumo = `Texto salvo diretamente em ${a.pasta}/${fname}.`;
     }
   }
-  const o = room.game.baseOrders && room.game.baseOrders.length ? room.game.baseOrders : (room.game.stageOpenedAt ? [] : (room.derived.orders || []));
+
+  const saved = [];
+  for (const f of filesToSave) {
+    const relPath = `${a.pasta}/${f.filename}`;
+    await p.writeText(relPath, f.content.slice(0, 200000));
+    saved.push({ filename: f.filename, path: relPath, chars: f.content.length });
+  }
+
+  const namesList = saved.map(s => `"${s.filename}"`).join(', ');
+  log(
+    room,
+    'arquivo',
+    `${areaName(area)} salvou ${namesList} pelo Plano B (${mode === 'ai' ? 'organizado pela IA do app' : 'salvo direto no app'})`,
+    area,
+  );
+  await scan(room, true);
+  return {
+    mode,
+    model: mode === 'ai' ? llm.info() : null,
+    resumo,
+    saved,
+  };
+}
+
+function fontesFor(room, st, area) {
+  if (!st || !area || !C.AREAS[area]) return [];
+  const ins = C.stageMesa(st, area);
+  const ler = (ins && Array.isArray(ins.ler)) ? ins.ler : [];
+  const stageStartFiles = room.game && room.game.stageStart && Array.isArray(room.game.stageStart.files)
+    ? new Set(room.game.stageStart.files)
+    : null;
+  return ler.map(l => {
+    const re = new RegExp(l.match, 'i');
+    const matched = (room.brain.files || []).filter(f =>
+      f.area === l.area
+      && !['kit', 'carta', 'decisao'].includes(f.kind)
+      && re.test(f.name)
+      && (!stageStartFiles || stageStartFiles.has(f.path))
+    );
+    return {
+      nome: l.nome,
+      area: l.area,
+      ok: matched.length > 0,
+      files: matched.map(f => f.path),
+    };
+  });
+}
+
+function contextFor(room, area) {
+  const lines = ['CONTEXTO RECUPERADO DO COMPANY BRAIN (cópia manual: é o que um RAG faria automaticamente)', ''];
+  const fmt = v => (v === null || v === undefined || v === '' ? '' : v);
+  const st = stage(room);
+  const useStageStart = st && (/^r[1-4]$/.test(st.id) || /^ex\d+$/.test(st.id)) && room.game && room.game.stageStart;
+  const o = useStageStart ? (room.game.stageStart.orders || []) : (room.derived.orders || []);
   if (o.length) {
-    lines.push('Pedidos (versão vigente no início desta etapa, consolidada dos registros):');
+    lines.push('Pedidos (versão vigente, consolidada dos registros):');
     lines.push('pedido;cliente;qtd;preco;desconto;prazo;status;estoque;compra;custo_compra;logistica;previsao;viabilidade;custo_real;receita;custo;margem%;parecer;recebido;pago;decisao;contato;dia_entrega;entregues;nota;ocorrencia');
     o.forEach(x => lines.push([x.pedido, x.cliente, x.qtd, x.preco, x.desconto, x.prazo, x.status, x.estoque, x.compra, x.custo_compra, x.logistica, x.previsao, x.viabilidade, x.custo_real, x.receita, x.custo, x.margem === null ? '' : (x.margem * 100).toFixed(2), x.parecer, x.recebido, x.pago, x.decisao, x.contato, x.dia_entrega, x.entregues, x.nota, x.ocorrencia].map(fmt).join(';')));
     lines.push('');
-  } else lines.push('Ainda não havia registros de pedidos no Company Brain no início desta etapa.', '');
-  if (!(ins && ins.ler && ins.ler.length)) {
-    const recent = room.brain.files.filter(f => (C.AREA_KEYS.includes(f.area) || f.area === 'ceo') && !['kit', 'decisao'].includes(f.kind) && (f.firstAt || f.seenAt) <= opened)
-      .filter(f => !(f.kind === 'carta' && area && C.AREAS[area] && !f.path.startsWith(C.AREAS[area].pasta)))
-      .filter(f => !area || f.area === area || f.area === 'ceo' || (st && (st.id === 'cockpit' || st.extra)))
-      .sort((a, b) => b.seq - a.seq).slice(0, 8);
+  } else lines.push('Ainda não há registros de pedidos no Company Brain.', '');
+
+  const fontes = st && area ? fontesFor(room, st, area) : [];
+  if (fontes.length) {
+    lines.push('Fontes desta etapa:');
+    for (const src of fontes) {
+      if (!src.files.length) {
+        lines.push(`--- ${src.nome} ---`, '(não encontrado no Company Brain)', '');
+      } else {
+        for (const p of src.files) {
+          const t = (room._texts[p] && room._texts[p].text) || '';
+          lines.push(`--- ${p} ---`, t.slice(0, 1200), '');
+        }
+      }
+    }
+  } else {
+    const allowedAtStart = useStageStart && Array.isArray(room.game.stageStart.files)
+      ? new Set(room.game.stageStart.files)
+      : null;
+    const recent = room.brain.files
+      .filter(f => (C.AREA_KEYS.includes(f.area) || f.area === 'ceo') && !['kit', 'decisao'].includes(f.kind))
+      .filter(f => !allowedAtStart || allowedAtStart.has(f.path))
+      .sort((a, b) => b.seq - a.seq)
+      .slice(0, 8);
     if (recent.length) {
       lines.push('Arquivos mais recentes:');
-      for (const f of recent) lines.push(`--- ${f.path} ---`, ((room._texts[f.path] && room._texts[f.path].text) || '').slice(0, 1200), '');
+      for (const f of recent) {
+        if (f.kind === 'carta' && area && C.AREAS[area] && !f.path.startsWith(C.AREAS[area].pasta)) continue;
+        const t = (room._texts[f.path] && room._texts[f.path].text) || '';
+        lines.push(`--- ${f.path} ---`, t.slice(0, 1200), '');
+      }
     }
   }
   lines.push('fonte: Company Brain AfroConnect');
   return lines.join('\n');
 }
 
+function formatExecutiveSummary(stageInfo, kpis, orders) {
+  const lines = [];
+  if (stageInfo) lines.push(`Etapa atual: ${stageInfo.rodada} · ${stageInfo.titulo}`);
+  const fmtMoney = v => (v === null || v === undefined ? 'sem dados' : `R$ ${Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 0 })}`);
+  const fmtPct = v => (v === null || v === undefined ? 'sem dados' : `${(v * 100).toFixed(2).replace('.', ',')}%`);
+  if (kpis) {
+    lines.push(`KPIs vigentes: Margem PED-001=${fmtPct(kpis.margemAncora)} | Carteira=${fmtMoney(kpis.carteira)} | Propostas=${fmtMoney(kpis.pipeline)} | Receita realizada=${fmtMoney(kpis.receitaRealizada)} | Resultado realizado=${fmtMoney(kpis.resultado)} | Caixa líquido=${fmtMoney(kpis.caixa)} | Pontualidade=${fmtPct(kpis.pontualidade)} | Satisfação=${kpis.satisfacao ?? 'sem dados'} | Alertas=${kpis.alertas || 0}`);
+  }
+  if (orders && orders.length) {
+    lines.push('Pedidos vigentes:');
+    orders.forEach(o => {
+      const al = o.alertas && o.alertas.length ? ` | alertas: ${o.alertas.join('; ')}` : '';
+      lines.push(`- ${o.pedido} (${o.cliente || 'sem cliente'}): status=${o.status || '—'}, decisão=${o.decisao || '—'}, receita=${fmtMoney(o.receita)}, custo=${fmtMoney(o.custo)}, margem=${fmtPct(o.margem)}, custo_real=${fmtMoney(o.custo_real)}, nota=${o.nota ?? '—'}${al}`);
+    });
+  } else {
+    lines.push('Ainda não há pedidos registrados no Company Brain nesta etapa.');
+  }
+  return lines.join('\n');
+}
+
 async function ragQuery(room, q, useLlm) {
   const docs = room.brain.files.filter(f => room._texts[f.path] && room._texts[f.path].text && f.kind !== 'kit').map(f => ({ path: f.path, area: f.area, text: room._texts[f.path].text }));
   const index = rag.buildIndex(docs);
-  const hits = rag.search(index, q, 5);
+  const hits = rag.search(index, q, 6);
   const prompt = rag.augmentedPrompt(q, hits);
+  const model = llm.info();
   let answer = null, error = null;
-  if (useLlm && llm.enabled()) { try { answer = await llm.ask(prompt); } catch (e) { error = e.message; } }
-  return { q, chunks: index.n, docs: docs.length, hits, prompt, answer, error };
+  if (useLlm) {
+    if (!llm.enabled()) {
+      error = 'IA Gemini não configurada no servidor (defina GEMINI_API_KEY).';
+    } else {
+      try {
+        const summary = formatExecutiveSummary(stage(room), room.derived.kpis, room.derived.orders);
+        const enrichedPrompt = `${prompt}\n\nRESUMO EXECUTIVO DO COCKPIT ATUAL:\n${summary}`;
+        answer = await llm.ask(enrichedPrompt);
+      } catch (e) {
+        error = e.message;
+      }
+    }
+  }
+  return { q, chunks: index.n, docs: docs.length, hits, prompt, answer, model, error };
+}
+
+// ---------------- Exportação para banco de dados (Firestore) ----------------
+function cleanObj(v) {
+  if (v === undefined) return null;
+  if (v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map(cleanObj);
+  const out = {};
+  for (const [k, val] of Object.entries(v)) {
+    if (val !== undefined) out[k] = cleanObj(val);
+  }
+  return out;
+}
+
+function exportSnapshot(room) {
+  const st = stage(room);
+  const safeConfig = {};
+  if (room.storage && room.storage.config) {
+    for (const k of ['repo', 'branch', 'basePath', 'folder', 'rootName', 'rootId']) {
+      if (typeof room.storage.config[k] === 'string' && room.storage.config[k]) {
+        safeConfig[k] = room.storage.config[k].slice(0, 160);
+      }
+    }
+  }
+  return cleanObj({
+    id: room.id,
+    name: String(room.name || 'Sessão Company Brain').slice(0, 80),
+    createdAtMs: Number(room.createdAt) || now(),
+    status: room.game.status || 'setup',
+    stageIndex: Number.isInteger(room.game.stageIndex) ? room.game.stageIndex : -1,
+    stageId: st ? String(st.id).slice(0, 40) : '',
+    stageTitle: st ? String(st.titulo).slice(0, 120) : (room.game.status === 'ended' ? 'Jogo encerrado' : 'Antes de começar'),
+    stageRodada: st ? String(st.rodada).slice(0, 40) : '',
+    telaoCode: String(room.telaoCode || '').slice(0, 16),
+    mesas: Object.fromEntries(C.AREA_KEYS.map(k => [k, { code: room.mesas[k].code, active: !!room.mesas[k].active }])),
+    storage: {
+      provider: room.storage.provider || '',
+      connected: !!room.storage.connected,
+      account: String(room.storage.account || '').slice(0, 120),
+      root: String(room.storage.root || '').slice(0, 200),
+      seeded: !!room.storage.seeded,
+      config: safeConfig,
+    },
+    game: {
+      status: room.game.status || 'setup',
+      stageIndex: Number.isInteger(room.game.stageIndex) ? room.game.stageIndex : -1,
+      stageStartedAt: typeof room.game.stageStartedAt === 'number' ? room.game.stageStartedAt : null,
+      remainingMs: typeof room.game.remainingMs === 'number' ? room.game.remainingMs : remaining(room),
+      delivered: room.game.delivered || {},
+      spotlight: room.game.spotlight || null,
+      spotlightAt: typeof room.game.spotlightAt === 'number' ? room.game.spotlightAt : null,
+      planB: !!room.game.planB,
+      extrasCount: Number.isInteger(room.game.extrasCount) ? room.game.extrasCount : 0,
+      extras: Array.isArray(room.game.extras) ? room.game.extras.slice(0, 20) : [],
+      stageStart: room.game.stageStart ? {
+        orders: Array.isArray(room.game.stageStart.orders) ? room.game.stageStart.orders.slice(0, 80) : [],
+        files: Array.isArray(room.game.stageStart.files) ? room.game.stageStart.files.slice(0, 200) : [],
+      } : null,
+    },
+    decisions: room.decisions || {},
+    teamDecisions: (Array.isArray(room.teamDecisions) ? room.teamDecisions : []).slice(0, 120),
+    kpis: room.derived && room.derived.kpis ? room.derived.kpis : null,
+    orders: ((room.derived && room.derived.orders) || []).slice(0, 80),
+    snapshots: (room.snapshots || []).slice(-40),
+    learnings: ((room.derived && room.derived.learnings) || []).slice(0, 100),
+    timeline: (room.timeline || []).slice(-120).filter(ev => ev.type !== 'erro'),
+    filesSummary: (room.brain.files || []).slice(0, 200).map(f => ({
+      path: String(f.path || '').slice(0, 200),
+      name: String(f.name || '').slice(0, 120),
+      area: String(f.area || 'outro').slice(0, 32),
+      kind: String(f.kind || 'documento').slice(0, 32),
+      size: Number(f.size) || 0,
+      modified: String(f.modified || new Date(f.seenAt || now()).toISOString()).slice(0, 40),
+    })),
+    brainTotal: (room.brain.files || []).length,
+    lastScan: typeof room.brain.lastScan === 'number' ? room.brain.lastScan : null,
+  });
 }
 
 // ---------------- Estado público ----------------
 function filesFor(room, role, area) {
-  const all = room.brain.files.map(f => ({ path: f.path, name: f.name, area: f.area, kind: f.kind, size: f.size, modified: f.modified || new Date(f.seenAt).toISOString() }));
+  const all = room.brain.files.map(f => ({ id: role === 'owner' ? (f.id || null) : undefined, path: f.path, name: f.name, area: f.area, kind: f.kind, size: f.size, modified: f.modified || new Date(f.seenAt).toISOString() }));
   if (role === 'owner') return all;
   if (role === 'mesa') return all.filter(f => f.area === area || f.area === 'conhecimento' || f.area === 'raiz' || (f.area === 'ceo' && f.kind === 'registro'));
   return all.filter(f => f.area === 'conhecimento' || f.area === 'raiz');
 }
 
 function publicState(room, role, area) {
-  const st = stage(room);
+  const list = stagesOf(room);
+  const st = list[room.game.stageIndex] || null;
   const isOwner = role === 'owner';
+  const showAllDecisions = isOwner || room.game.status === 'ended' || (st && st.id === 'cockpit');
+  const allTeamDecs = Array.isArray(room.teamDecisions) ? room.teamDecisions : [];
+  const r2Idx = list.findIndex(s => s.id === 'r2a' || s.id === 'r2');
+  const gdriveTok = room._secrets && room._secrets.gdrive;
+  const hasGdriveToken = !!(gdriveTok && gdriveTok.access_token && Date.now() < (gdriveTok.expires_at || 0));
   const base = {
     role, area: area || null, now: now(),
     room: { id: room.id, name: room.name, createdAt: room.createdAt },
-    mesas: Object.fromEntries(C.AREA_KEYS.map(k => [k, { active: room.mesas[k].active, code: isOwner ? room.mesas[k].code : undefined, online: (room._presence && room._presence[k]) || 0 }])),
+    mesas: Object.fromEntries(C.AREA_KEYS.map(k => [k, {
+      active: room.mesas[k].active,
+      code: isOwner ? room.mesas[k].code : undefined,
+      online: (room._presence && room._presence[k]) || 0,
+      synthetic: synthetic.isSyntheticMesa(room, k),
+      syntheticReason: synthetic.syntheticReason(room, k),
+    }])),
     telaoCode: isOwner ? room.telaoCode : undefined,
-    storage: { provider: room.storage.provider, connected: room.storage.connected, account: room.storage.account, root: room.storage.root, seeded: room.storage.seeded, error: isOwner ? room.storage.error : undefined, config: isOwner ? room.storage.config : undefined, hasGithubToken: isOwner ? !!room._secrets.githubToken : undefined },
-    game: { status: room.game.status, stageIndex: room.game.stageIndex, remainingMs: remaining(room), stageMin: st ? st.min : null, spotlight: room.game.spotlight, spotlightAt: room.game.spotlightAt, planB: room.game.planB, delivered: Object.keys(room.game.delivered) },
-    stages: stagesOf(room).map(s => ({ id: s.id, titulo: s.titulo, rodada: s.rodada, fase: s.fase, min: s.min, conceito: s.conceito, extra: !!s.extra })),
-    stage: st ? { id: st.id, titulo: st.titulo, rodada: st.rodada, fase: st.fase, min: st.min, conceito: st.conceito, ceo: st.ceo, cartas: st.cartas || [], extra: st.extra ? { n: st.extra.n, titulo: st.extra.titulo, geral: st.extra.geral, alvos: st.extra.alvos } : null } : null,
+    storage: {
+      provider: room.storage.provider,
+      connected: room.storage.connected,
+      account: room.storage.account,
+      root: room.storage.root,
+      seeded: room.storage.seeded,
+      error: isOwner ? room.storage.error : undefined,
+      config: isOwner ? room.storage.config : undefined,
+      hasGithubToken: isOwner ? !!room._secrets.githubToken : undefined,
+      hasGdriveToken: isOwner ? hasGdriveToken : undefined,
+      gdriveRootId: isOwner ? ((room.storage.state && room.storage.state.rootId) || (room.storage.config && room.storage.config.rootId) || null) : undefined,
+    },
+    game: { status: room.game.status, stageIndex: room.game.stageIndex, remainingMs: remaining(room), stageMin: st ? st.min : null, spotlight: room.game.spotlight, spotlightAt: room.game.spotlightAt, planB: room.game.planB, delivered: Object.keys(room.game.delivered), stageBusy: stageLocks.has(room.id) },
+    stages: list.map(s => ({ id: s.id, titulo: s.titulo, rodada: s.rodada, fase: s.fase, min: s.min, conceito: s.conceito, extra: s.extra || null })),
+    stage: st ? { id: st.id, titulo: st.titulo, rodada: st.rodada, fase: st.fase, min: st.min, conceito: st.conceito, ceo: st.ceo, cartas: st.cartas || [], extra: st.extra || null } : null,
     brain: { lastScan: room.brain.lastScan, error: room.brain.error, scanning: room.brain.scanning, total: room.brain.files.length, porArea: Object.fromEntries([...C.AREA_KEYS, 'ceo'].map(k => [k, room.brain.files.filter(f => f.area === k && !['kit', 'carta', 'decisao'].includes(f.kind)).length])) },
     files: filesFor(room, role, area),
     checks: st ? room.derived.checks[st.id] : null,
     allChecks: room.derived.checks,
-    kpis: room.derived.kpis, orders: room.derived.orders, snapshots: room.snapshots,
+    decididas: Object.fromEntries(C.AREA_KEYS.map(k => [k, !!(st && findTeamDecision(room, st.id, k))])),
+    decisoesMesas: showAllDecisions ? allTeamDecs : allTeamDecs.filter(d => d.area === area),
+    kpis: room.derived.kpis, ai: room.derived.ai, orders: room.derived.orders, snapshots: room.snapshots,
     learnings: room.derived.learnings, parseErrors: isOwner ? room.derived.parseErrors : (room.derived.parseErrors || []).filter(e => e.area === area),
-    timeline: room.timeline.slice(-60).filter(ev => role === 'owner' || ev.type !== 'erro').map(ev => (ev.silenciosa && role !== 'owner' && area !== ev.silenciosa && room.game.stageIndex <= order(room).indexOf(ev.stage) ? { ...ev, text: 'Uma carta foi entregue a uma das mesas' } : ev)),
-    decididas: st ? Object.fromEntries(C.AREA_KEYS.map(k => [k, !!((room.mesaDecisoes || {})[st.id] || {})[k]])) : {},
-    decisoesMesas: isOwner || (st && st.id === 'cockpit') || room.game.status === 'ended' ? decisoesLista(room) : decisoesLista(room).filter(d => d.area === area),
+    timeline: room.timeline.slice(-60).filter(ev => role === 'owner' || ev.type !== 'erro').map(ev => (
+      ev.type === 'carta' && role !== 'owner' && /Carta (B|R2ops)\b/.test(ev.text) && area !== 'ops' && r2Idx >= 0 && room.game.stageIndex <= r2Idx
+        ? { ...ev, text: 'Uma carta foi entregue a uma das mesas' }
+        : ev
+    )),
     decisions: room.decisions,
     llm: llm.info(), desafio: C.DESAFIO7, perguntas: C.PERGUNTAS_CEO, code: C.CODE,
     areas: Object.fromEntries(C.AREA_KEYS.map(k => [k, { ...C.AREAS[k] }])),
   };
   if (role === 'mesa' && area) {
     const a = C.AREAS[area];
-    const ins = mesaInstr(room, st, area);
-    base.mesa = { ...a, install: C.installPrompt(a), instr: ins, fontes: fontesStatus(room, ins),
-      decisao: st ? ((room.mesaDecisoes || {})[st.id] || {})[area] || null : null,
-      cartas: Object.keys(room.game.delivered).filter(id => C.CARTAS[id] && C.CARTAS[id].para.includes(area)).map(id => ({ id, rodada: C.CARTAS[id].rodada, tipo: C.CARTAS[id].tipo, titulo: C.CARTAS[id].titulo, texto: C.CARTAS[id].texto, fala: C.CARTAS[id].fala || null })) };
+    base.mesa = {
+      ...a,
+      install: C.installPrompt(a, room.storage),
+      prova1: C.PROVA1,
+      prova1Challenge: C.PROVA1_AREA_CHALLENGE[area] || '',
+      prova1Action: C.prova1ActionPrompt(a, room.storage),
+      prova1Quick: C.prova1QuickPrompts(a),
+      checkinPrompt: C.checkinPrompt(a, room.storage),
+      checkinFile: `00 - Check-in Mesa ${a.n}.md`,
+      checkinManualTip: C.checkinManualSaveTip(room.storage, a),
+      roles: C.MESA_ROLES,
+      aiGuides: C.AI_SETUP_GUIDES,
+      instr: st ? C.stageMesa(st, area, room.storage) : null,
+      fontes: st ? fontesFor(room, st, area) : [],
+      decisao: st ? findTeamDecision(room, st.id, area) : null,
+      cartas: Object.keys(room.game.delivered)
+        .filter(id => C.CARTAS[id] && C.CARTAS[id].para.includes(area))
+        .map(id => ({ id, rodada: C.CARTAS[id].rodada, titulo: C.CARTAS[id].titulo, texto: C.CARTAS[id].texto, fala: C.CARTAS[id].fala || null })),
+    };
   }
   if (isOwner) {
-    base.ownerView = { instr: st ? Object.fromEntries(C.AREA_KEYS.map(k => [k, mesaInstr(room, st, k)])) : null,
-      modelos: C.EXTRA_MODELOS.map(m => ({ id: m.id, titulo: m.titulo, min: m.min, registro: m.registro, geral: m.geral, areas: m.areas, todas: m.todas || '', pergunta: m.pergunta || '', opcoes: m.opcoes || [] })),
-      decisoesAgora: st ? Object.fromEntries(C.AREA_KEYS.map(k => [k, decisaoTexto(((room.mesaDecisoes || {})[st.id] || {})[k])])) : {},
-      extras: (room.extras || []).map(e => ({ n: e.n, titulo: e.titulo, min: e.min, alvos: e.alvos, iniciada: !!room.game.delivered[`ex${e.n}`] })),
-      cartas: Object.keys(C.CARTAS).map(id => ({ id, rodada: C.CARTAS[id].rodada, tipo: C.CARTAS[id].tipo, titulo: C.CARTAS[id].titulo, para: C.CARTAS[id].para, delivered: !!room.game.delivered[id], texto: C.CARTAS[id].texto, fala: C.CARTAS[id].fala || null })) };
+    base.ownerView = {
+      instr: st ? Object.fromEntries(C.AREA_KEYS.map(k => [k, C.stageMesa(st, k, room.storage)])) : null,
+      cartas: Object.keys(C.CARTAS).map(id => ({ id, rodada: C.CARTAS[id].rodada, titulo: C.CARTAS[id].titulo, para: C.CARTAS[id].para, delivered: !!room.game.delivered[id], texto: C.CARTAS[id].texto, fala: C.CARTAS[id].fala || null })),
+      extraModelos: C.EXTRA_MODELOS,
+    };
+    base.persist = exportSnapshot(room);
   }
   if (room.game.spotlight) base.spotlightFiles = room.brain.files.filter(f => f.area === room.game.spotlight && !['kit', 'carta', 'decisao'].includes(f.kind)).map(f => f.name);
-  if (role === 'telao' && st && st.cartas) base.telaoCartas = st.cartas.filter(id => !C.CARTAS[id].silenciosa).map(id => ({ id, rodada: C.CARTAS[id].rodada, tipo: C.CARTAS[id].tipo, titulo: C.CARTAS[id].titulo, para: C.CARTAS[id].para, fala: C.CARTAS[id].fala || null }));
+  if (role === 'telao' && st && st.cartas) base.telaoCartas = st.cartas.filter(id => C.CARTAS[id] && !C.CARTAS[id].silenciosa).map(id => ({ id, titulo: C.CARTAS[id].titulo, fala: C.CARTAS[id].fala || null }));
   return base;
 }
 
-module.exports = { connectStorage, seed, scan, start, next, prev, pause, resume, recordDecisions, planB, contextFor, ragQuery, publicState, log, stage, stagesOf, addExtra, mesaDecisao, fontesStatus };
+module.exports = { connectStorage, seed, scan, inferMetrics, classify, derive, start, next, prev, pause, resume, addExtra, mesaDecisao, recordDecisions, saveCheckin, planB, generateSyntheticForStage, contextFor, ragQuery, exportSnapshot, publicState, log, stage, stagesOf };

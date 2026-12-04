@@ -4,39 +4,43 @@ const C = require('./content');
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 
 const ALIASES = {
-  pedido: ['pedido', 'id', 'pedido_id', 'order', 'n_pedido', 'codigo'],
-  cliente: ['cliente', 'cliente_e_segmento', 'segmento', 'cliente_segmento', 'nome'],
-  qtd: ['qtd', 'quantidade', 'kits', 'qtd_kits', 'quant'],
+  pedido: ['pedido', 'id', 'pedido_id', 'order', 'n_pedido', 'codigo', 'cod_pedido'],
+  cliente: ['cliente', 'cliente_e_segmento', 'segmento', 'cliente_segmento', 'nome', 'empresa'],
+  qtd: ['qtd', 'quantidade', 'kits', 'qtd_kits', 'quant', 'qtd_pedida', 'unidades'],
   preco: ['preco', 'preco_kit', 'preco_por_kit', 'preco_r', 'valor_unitario', 'preco_unitario'],
   desconto: ['desconto', 'desconto_pct', 'desc', 'desconto_percentual'],
-  prazo: ['prazo', 'prazo_prometido', 'prazo_dia', 'prazo_prometido_dia', 'dia_prometido'],
-  status: ['status', 'situacao'],
+  prazo: ['prazo', 'prazo_prometido', 'prazo_dia', 'prazo_prometido_dia', 'dia_prometido', 'prazo_entrega'],
+  status: ['status', 'situacao', 'status_pedido', 'estado'],
   estoque: ['estoque', 'kits_do_estoque', 'kits_estoque', 'qtd_estoque'],
   compra: ['compra', 'kits_comprados', 'kits_compra', 'qtd_compra', 'comprados'],
   custo_compra: ['custo_compra', 'custo_da_compra', 'custo_compra_r_kit', 'custo_compra_kit', 'preco_compra'],
-  logistica: ['logistica', 'logistica_r', 'frete'],
+  logistica: ['logistica', 'logistica_r', 'frete', 'custo_logistica'],
   previsao: ['previsao', 'previsao_de_entrega', 'previsao_entrega', 'previsao_dia', 'dia_previsto'],
   viabilidade: ['viabilidade', 'status_plano'],
-  custo_real: ['custo_real', 'custo_real_r', 'custo_efetivo'],
-  parecer: ['parecer', 'recomendacao'],
-  recebido: ['recebido', 'recebido_r', 'entrada', 'recebimento'],
-  pago: ['pago', 'pago_r', 'saida', 'pagamento'],
-  contato: ['contato', 'ultimo_contato', 'ultimo_contato_resumo', 'resumo'],
-  dia_entrega: ['dia_entrega', 'dia_da_entrega', 'entrega_dia', 'data_entrega', 'entrega'],
-  entregues: ['entregues', 'kits_entregues', 'qtd_entregue', 'entregue'],
-  nota: ['nota', 'nota_do_cliente', 'satisfacao', 'nota_cliente'],
-  ocorrencia: ['ocorrencia', 'ocorrencia_aberta', 'incidente'],
-  decisao: ['decisao', 'decisao_do_ceo', 'acao'],
+  custo_real: ['custo_real', 'custo_real_r', 'custo_efetivo', 'custo_final', 'custo_realizado', 'custo_total_real'],
+  parecer: ['parecer', 'recomendacao', 'parecer_financeiro'],
+  recebido: ['recebido', 'recebido_r', 'entrada', 'recebimento', 'valor_recebido', 'receita_recebida'],
+  pago: ['pago', 'pago_r', 'saida', 'pagamento', 'valor_pago', 'desembolso'],
+  contato: ['contato', 'ultimo_contato', 'ultimo_contato_resumo', 'resumo', 'feedback', 'observacao'],
+  dia_entrega: ['dia_entrega', 'dia_da_entrega', 'entrega_dia', 'data_entrega', 'entrega', 'dia_entregue', 'entregue_em', 'dia_real', 'dia_realizado'],
+  entregues: ['entregues', 'kits_entregues', 'qtd_entregue', 'entregue', 'qtd_entregues', 'unidades_entregues'],
+  nota: ['nota', 'nota_do_cliente', 'satisfacao', 'nota_cliente', 'avaliacao', 'csat', 'nps', 'score'],
+  ocorrencia: ['ocorrencia', 'ocorrencia_aberta', 'incidente', 'reclamacao', 'problema'],
+  decisao: ['decisao', 'decisao_do_ceo', 'acao', 'aprovacao'],
   margem_aprovacao: ['margem_aprovacao', 'margem_na_aprovacao', 'margem_aprovada', 'margem'],
 };
 const ALIAS_MAP = {};
 for (const [k, list] of Object.entries(ALIASES)) for (const a of list) ALIAS_MAP[a] = k;
 const NUMERIC = new Set(['qtd', 'preco', 'desconto', 'prazo', 'estoque', 'compra', 'custo_compra', 'logistica', 'previsao', 'custo_real', 'recebido', 'pago', 'dia_entrega', 'entregues', 'nota', 'margem_aprovacao']);
 
-function parseNumber(v) {
+function parseNumber(v, col) {
   let s = String(v || '').trim();
-  if (!s || /^(-|n\/?a|null|vazio|\.\.\.)$/i.test(s)) return null;
-  s = s.replace(/r\$|\s|%|dias?|kits?/gi, '');
+  if (!s || /^(-|—|–|n\/?a|null|vazio|\.\.\.|sem\s+dados)$/i.test(s)) return null;
+  if (col === 'nota') {
+    const frac = s.match(/(\d+(?:[.,]\d+)?)\s*(?:\/\s*5|de\s*5|estrelas?)/i);
+    if (frac) s = frac[1];
+  }
+  s = s.replace(/r\$|\s|%|dias?|kits?|unidades?|estrelas?/gi, '').replace(/[.,;:]+$/, '');
   if (!s) return null;
   if (s.includes(',') && s.includes('.')) s = s.replace(/\./g, '').replace(',', '.');
   else if (s.includes(',')) s = s.replace(',', '.');
@@ -47,11 +51,11 @@ function parseNumber(v) {
 function canonEnum(col, v) {
   const s = norm(v);
   if (!s) return null;
-  if (col === 'status') { if (s.includes('aceit')) return 'Aceito'; if (s.includes('recus')) return 'Recusado'; if (s.includes('negoc')) return 'Em negociação'; if (s.includes('propost') || s.includes('cotac') || s === 'quote') return 'Proposta'; return null; }
+  if (col === 'status') { if (s.includes('aceit') || s.includes('fechad') || s.includes('confirmad')) return 'Aceito'; if (s.includes('recus') || s.includes('perdid') || s.includes('cancel')) return 'Recusado'; if (s.includes('negoc')) return 'Em negociação'; if (s.includes('propost') || s.includes('cotac') || s === 'quote') return 'Proposta'; return null; }
   if (col === 'viabilidade') { if (s.includes('inviav')) return 'Inviável'; if (s.includes('risco')) return 'Em risco'; if (s.includes('viav')) return 'Viável'; return null; }
   if (col === 'parecer') { if (s.includes('recomend')) return 'Recomendo'; if (s.includes('segur') || s === 'hold') return 'Segurar'; if (s.includes('rejeit')) return 'Rejeitar'; return null; }
   if (col === 'decisao') { if (s.includes('aprov')) return 'Aprovado'; if (s.includes('revis')) return 'Revisar'; if (s.includes('rejeit')) return 'Rejeitado'; return null; }
-  if (col === 'ocorrencia') { if (/^(sim|s|aberta|open|yes)$/.test(s) || s.includes('aberta')) return 'Sim'; if (/^(nao|n|fechada|closed|no)$/.test(s) || s.includes('fechad')) return 'Não'; return null; }
+  if (col === 'ocorrencia') { if (/^(sim|s|aberta|open|yes|atraso|atrasado)$/.test(s) || s.includes('aberta')) return 'Sim'; if (/^(nao|n|fechada|closed|no|nenhuma|sem)$/.test(s) || s.includes('fechad') || s.includes('resolv')) return 'Não'; return null; }
   return null;
 }
 const ENUMS = new Set(['status', 'viabilidade', 'parecer', 'decisao', 'ocorrencia']);
@@ -98,7 +102,11 @@ function parseRegistro(text, areaKey) {
       if (!col || col === 'pedido' || !allowed.has(col)) return;
       const raw = cells[j];
       if (raw === undefined || String(raw).trim() === '') return;
-      if (NUMERIC.has(col)) { const n = parseNumber(raw); if (n !== null) row[col] = n; else out.errors.push(`${pedido}: valor inválido em ${col} ("${raw}")`); }
+      if (col === 'entregues' && /^(sim|completo|completa|total|entregue|ok|100%)$/i.test(String(raw).trim())) {
+        row.entregue_completo = true;
+        return;
+      }
+      if (NUMERIC.has(col)) { const n = parseNumber(raw, col); if (n !== null) row[col] = n; else out.errors.push(`${pedido}: valor inválido em ${col} ("${raw}")`); }
       else if (ENUMS.has(col)) { const e = canonEnum(col, raw); if (e) row[col] = e; else out.errors.push(`${pedido}: valor fora da lista em ${col} ("${raw}")`); }
       else row[col] = String(raw).trim();
     });
@@ -109,6 +117,96 @@ function parseRegistro(text, areaKey) {
   const fo = text.match(/^\s*[*_]*fontes?[*_]*\s*[:\-]\s*[*_]*\s*(.+)$/im);
   if (fo) out.fonte = fo[1].trim();
   return out;
+}
+
+// Extrai tabelas de pedidos em relatórios/documentos narrativos (qualquer coluna válida de pedido).
+function parseAnyTables(text) {
+  return parseRegistro(text, null).rows;
+}
+
+// Extrai fatos explícitos por pedido em textos narrativos/listas Markdown (ex.: "PED-001 entregue no dia 9, nota 5").
+function extractProseOrderFacts(text) {
+  if (!text) return [];
+  const byPed = new Map();
+  const ensure = p => {
+    if (!byPed.has(p)) byPed.set(p, { pedido: p });
+    return byPed.get(p);
+  };
+  let activePed = null;
+  let inCode = false;
+  const lines = String(text).split(/\r?\n/);
+
+  for (const rawLine of lines) {
+    if (/^\s*```/.test(rawLine)) { inCode = !inCode; continue; }
+    if (inCode) continue;
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    // Cabeçalho ou item dedicado a um único pedido
+    const peds = [...line.matchAll(/\bPED\s*-?\s*(\d{1,4})\b/gi)].map(m => `PED-${m[1].padStart(3, '0')}`);
+    const uniquePeds = [...new Set(peds)];
+    if (/^#{1,4}\s+/.test(line)) {
+      activePed = uniquePeds.length === 1 ? uniquePeds[0] : null;
+    }
+    const targetPed = uniquePeds.length === 1 ? uniquePeds[0] : (uniquePeds.length === 0 ? activePed : null);
+    if (!targetPed) continue;
+
+    // Ignorar linhas puramente de tabela já cobertas por parseAnyTables
+    if ((line.match(/\|/g) || []).length >= 3 || (line.match(/;/g) || []).length >= 3) continue;
+
+    const row = ensure(targetPed);
+
+    // Dia de entrega: "entregue no dia 9", "entrega: dia 11", "dia de entrega: 9"
+    const mDia = line.match(/(?:entregue[s]?\s+(?:no\s+)?dia|dia\s+(?:de|da)\s+entrega\s*[:\-]?\s*(?:dia\s*)?|entrega\s+realizada\s+(?:no\s+)?dia)\s*(\d{1,2})\b/i);
+    if (mDia && row.dia_entrega === undefined) {
+      const d = Number(mDia[1]);
+      if (d >= 1 && d <= 31) row.dia_entrega = d;
+    }
+
+    // Kits entregues: "200 kits entregues", "entregues: 200", "entrega completa"
+    const mEnt = line.match(/(?:entregues?\s*[:\-]\s*(\d+)\b|(\d+)\s*kits?\s+entregues?)/i);
+    if (mEnt && row.entregues === undefined) {
+      const q = Number(mEnt[1] || mEnt[2]);
+      if (q > 0 && q <= 10000) row.entregues = q;
+    } else if (/entregue[s]?\s+complet[oa]s?|entrega\s+completa/i.test(line) && row.entregues === undefined) {
+      row.entregue_completo = true;
+    }
+
+    // Nota / satisfação (1 a 5): "Nota 5", "Nota: 4/5", "satisfação: 3"
+    const mNota = line.match(/(?:nota(?:\s+do\s+cliente)?|satisfa[çc][ãa]o|avalia[çc][ãa]o|csat)\s*[:\-]?\s*([1-5](?:[.,]\d+)?)(?:\s*\/\s*5|\s*estrelas?)?\b/i);
+    if (mNota && row.nota === undefined) {
+      const n = Number(mNota[1].replace(',', '.'));
+      if (n >= 1 && n <= 5) row.nota = n;
+    }
+
+    // Custo real: "custo real: R$ 21.000", "custo real de R$ 5.850"
+    const mCusto = line.match(/custo\s+real\s*(?:[:\-]|de)?\s*R?\$?\s*([\d.,]+)/i);
+    if (mCusto && row.custo_real === undefined) {
+      const c = parseNumber(mCusto[1]);
+      if (c !== null && c >= 0) row.custo_real = c;
+    }
+
+    // Recebido / Pago
+    const mRec = line.match(/(?:valor\s+)?recebido\s*(?:[:\-]|de)?\s*R?\$?\s*([\d.,]+)/i);
+    if (mRec && row.recebido === undefined) {
+      const v = parseNumber(mRec[1]);
+      if (v !== null && v >= 0) row.recebido = v;
+    }
+    const mPago = line.match(/(?:valor\s+)?pago\s*(?:[:\-]|de)?\s*R?\$?\s*([\d.,]+)/i);
+    if (mPago && row.pago === undefined) {
+      const v = parseNumber(mPago[1]);
+      if (v !== null && v >= 0) row.pago = v;
+    }
+
+    // Ocorrência explícita
+    const mOc = line.match(/ocorr[êe]ncia\s*[:\-]\s*(sim|n[ãa]o|aberta|fechada|resolvida)/i);
+    if (mOc && row.ocorrencia === undefined) {
+      const e = canonEnum('ocorrencia', mOc[1]);
+      if (e) row.ocorrencia = e;
+    }
+  }
+
+  return [...byPed.values()].filter(r => Object.keys(r).length > 1);
 }
 
 function extractLearning(text) {
@@ -127,4 +225,4 @@ function stageRank(name) {
   return r;
 }
 
-module.exports = { parseRegistro, extractLearning, parseNumber, canonEnum, normPedido, stageRank, norm };
+module.exports = { parseRegistro, parseAnyTables, extractProseOrderFacts, extractLearning, parseNumber, canonEnum, normPedido, stageRank, norm };
