@@ -8,7 +8,7 @@ O jogo pode ser aplicado em eventos, workshops ou em casa.
 
 ## Como funciona
 
-1. **O mediador cria a sala** e recebe uma chave secreta (fica no navegador dele). Não há login.
+1. **O mediador entra com a conta Google corporativa e cria a sala.** O login é pedido só para criar um jogo e ver as partidas salvas da conta. Mesas, telão, sala do mediador, Modo Demo, Live Mode e Jogue em casa abrem sem login. A sala recebe uma chave secreta, que fica no navegador do mediador.
 2. **Escolhe onde fica o Company Brain** (GitHub, Google Drive, OneDrive ou pasta local) e clica em **Criar estrutura**: o jogo grava o Manual da empresa (código de verificação `BAOBA-26`), as pastas das mesas, as caixas de entrada e os kits com os prompts.
 3. **O jogo gera um código de 6 caracteres por mesa** (e um código de telão). Cada mesa entra com o código ou pelo QR code, em quantos aparelhos quiser. **Mesa sem pessoas vira agente de IA** (veja abaixo), para nenhum processo ficar sem dono.
 4. **O mediador dá play.** Todas as telas mudam juntas. Cada mesa recebe a carta da rodada (só ela recebe), as fontes de rodadas anteriores, dois prompts para copiar e a **pergunta que o time decide**. **Em toda etapa as quatro mesas têm o que fazer, e dentro de uma rodada nenhuma mesa depende de outra.**
@@ -163,13 +163,22 @@ fonte: Carta R1 - Um cliente grande na porta
 
 Cada área só altera as próprias colunas. Vale a versão mais recente (rodadas R1, R2, R3 e R4, com as rodadas extras logo depois da etapa em que foram lançadas, e depois a data do arquivo). A linha `aprendizado:` de qualquer arquivo das mesas aparece no cockpit.
 
-## IA opcional no cockpit
+## IA do jogo (Gemini 4)
 
-Sem configuração, "Pergunte ao Company Brain" recupera os trechos mais relevantes (BM25) e monta o **prompt aumentado** para colar em qualquer IA. Para o mediador receber a resposta direto no cockpit, defina `LLM_PROVIDER` (`anthropic` ou `openai`), `LLM_API_KEY` e `LLM_MODEL`. A mesma configuração é usada pelos agentes de IA para escrever os documentos das mesas sem pessoas.
+Sem configuração, "Pergunte ao Company Brain" recupera os trechos mais relevantes (BM25) e monta o **prompt aumentado** para colar em qualquer IA. Com `GEMINI_API_KEY`, o jogo usa o **Gemini 4 Argon** (`gemini-4-argon`), o modelo principal de raciocínio da geração Gemini 4. Se a chave não tiver acesso a ele, cada chamada tenta uma vez o modelo reserva `GEMINI_FALLBACK_MODEL` (padrão: `gemini-3.8-flash`). Para trocar o modelo, use `GEMINI_MODEL`; para usar Anthropic ou OpenAI, defina `LLM_PROVIDER`, `LLM_API_KEY` e `LLM_MODEL`.
+
+Cada chamada de IA tem instrução e nível de raciocínio de acordo com a função (no Gemini 4 a temperatura é ignorada; quem regula qualidade, tempo e custo é o nível de raciocínio):
+
+| Função | O que a IA faz | Raciocínio |
+|---|---|---|
+| Pergunte ao Company Brain | Responde como um conselheiro que leu tudo: resposta direta, leitura dos números e do comportamento das áreas, fontes e próximos passos, em tom de conversa. Lê o dossiê completo da partida (indicadores e evolução, pedidos, decisões do CEO e das mesas, entregas, aprendizados, linha do tempo e o texto de todos os documentos), os trechos da busca e as perguntas anteriores da mesma conversa. | alto |
+| Inferência de indicadores | Extrai dos documentos, em JSON, os dados de pedidos que faltam nos registros, sem sobrescrever o que foi registrado. | médio |
+| Plano B | Organiza o texto colado pela mesa nos arquivos esperados da etapa, sem inventar dados. | médio |
+| Agentes das mesas sem pessoas | Escrevem os documentos de trabalho da mesa com dados sintéticos coerentes. | baixo |
 
 ## Variáveis de ambiente
 
-Veja `.env.example`. As principais: `PORT`, `PUBLIC_URL`, `LOCAL_BRAINS_DIR`, `ALLOW_LOCAL_ABSOLUTE`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT`, `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL`, `AGENT_STEP_MS`, `SCAN_INTERVAL_MS`, `PERSIST`, `DATA_DIR`.
+Veja `.env.example`. As principais: `PORT`, `PUBLIC_URL`, `LOCAL_BRAINS_DIR`, `ALLOW_LOCAL_ABSOLUTE`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL`, `AGENT_STEP_MS`, `SCAN_INTERVAL_MS`, `PERSIST`, `DATA_DIR`.
 
 ## Jogue em casa
 

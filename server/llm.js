@@ -1,18 +1,31 @@
-// Motor de IA no servidor para "Pergunte ao Company Brain".
+// Motor de IA no servidor: "Pergunte ao Company Brain", inferência de indicadores, Plano B e agentes das mesas.
 // Usa Google Gemini (@google/genai) por padrão quando GEMINI_API_KEY está configurada,
 // mantendo compatibilidade opcional com Anthropic e OpenAI via LLM_PROVIDER.
-const { GoogleGenAI } = require('@google/genai');
+const { GoogleGenAI, ThinkingLevel } = require('@google/genai');
 
-const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+// Gemini 4 Argon: o modelo principal de raciocínio da geração Gemini 4 na Gemini API.
+// Se a chave não tiver acesso a ele, o jogo tenta uma vez o modelo reserva (GEMINI_FALLBACK_MODEL).
+const DEFAULT_GEMINI_MODEL = 'gemini-4-argon';
+const DEFAULT_FALLBACK_MODEL = 'gemini-3.8-flash';
+// O Gemini 4 usa parte do limite de saída para pensar; o guia de migração pede pelo menos 32K.
+const GEMINI_MAX_OUTPUT = 32768;
 
+// Cada chamada de IA tem um perfil de acordo com a função. No Gemini 4, a temperatura é ignorada:
+// quem controla qualidade, tempo e custo é o nível de raciocínio.
+const PERFIS = {
+  analista: { thinking: 'high', maxTokens: 4000, timeoutMs: 180000 }, // Pergunte ao Company Brain: leitura profunda e resposta natural
+  extracao: { thinking: 'medium', maxTokens: 6000, timeoutMs: 150000 }, // inferência estruturada de indicadores (JSON fiel aos documentos)
+  arquivista: { thinking: 'medium', maxTokens: 6000, timeoutMs: 120000 }, // Plano B: organizar o texto colado sem inventar nada
+  agente: { thinking: 'low', maxTokens: 1500, timeoutMs: 90000 }, // agentes das mesas sem pessoas: textos de trabalho curtos e rápidos
+};
+const NIVEL = { low: ThinkingLevel.LOW, medium: ThinkingLevel.MEDIUM, high: ThinkingLevel.HIGH };
+const perfilDe = options => PERFIS[(options && options.perfil) || 'analista'] || PERFIS.analista;
+
+// Instrução de reserva. Cada chamada do jogo envia a própria instrução, de acordo com a função
+// (analista do Pergunte ao Company Brain, extração de indicadores, arquivista do Plano B, agente da mesa).
 const DEFAULT_SYSTEM_INSTRUCTION = [
-  'Você é o analista executivo do Company Brain da AfroConnect (empresa fictícia do business game The AI First Company).',
-  'Responda sempre em português do Brasil, de forma clara, objetiva e concisa.',
-  'Ancore suas respostas estritamente nos trechos recuperados do Company Brain e no resumo executivo fornecido.',
-  'Cite as fontes inline usando colchetes no formato [1], [2], etc., correspondendo aos trechos recuperados.',
-  'Separe explicitamente o que é FATO (consta nos documentos) do que é RECOMENDAÇÃO ou HIPÓTESE, quando pertinente.',
-  'Se os documentos disponíveis até o momento não tiverem evidência suficiente para responder, informe exatamente o que ainda falta registrar sem inventar números ou fatos.',
-  'Use parágrafos curtos ou listas simples quando facilitar a leitura executiva.',
+  'Você é a IA do business game The AI First Company, que trabalha com o Company Brain da AfroConnect (empresa fictícia).',
+  'Responda em português do Brasil, com tom humano e profissional, ancorado no material enviado, sem inventar números ou fatos e sem travessão (—).',
 ].join('\n');
 
 let cachedGeminiKey = null;
@@ -25,6 +38,7 @@ function getGeminiClient(apiKey) {
       apiKey,
       httpOptions: {
         headers: { 'User-Agent': 'aistudio-build' },
+        timeout: 180000,
       },
     });
   }
@@ -82,27 +96,44 @@ function formatError(err) {
   return `Não foi possível gerar resposta com a IA: ${msg}`;
 }
 
+function isModelUnavailable(err) {
+  const status = Number(err && (err.status || err.statusCode || (err.error && err.error.code)));
+  const msg = String((err && err.message) || '');
+  return status === 404 || /NOT_FOUND|is not found|not supported for generateContent|model.*(unavailable|not available)/i.test(msg);
+}
+function isThinkingConfigError(err) {
+  return /thinking/i.test(String((err && err.message) || '')) && /INVALID_ARGUMENT|400|not supported|unsupported/i.test(String((err && err.message) || ''));
+}
+
 async function askGemini(c, prompt, options = {}) {
   const ai = getGeminiClient(c.key);
+  const perfil = perfilDe(options);
   const systemInstruction = options.systemInstruction || DEFAULT_SYSTEM_INSTRUCTION;
-  const config = { systemInstruction };
+  const level = NIVEL[options.thinkingLevel || perfil.thinking] || ThinkingLevel.MEDIUM;
+  const config = { systemInstruction, maxOutputTokens: GEMINI_MAX_OUTPUT, thinkingConfig: { thinkingLevel: level } };
   if (options.responseMimeType) config.responseMimeType = options.responseMimeType;
   if (options.responseSchema) config.responseSchema = options.responseSchema;
+  let model = c.model;
+  const fallback = (process.env.GEMINI_FALLBACK_MODEL || DEFAULT_FALLBACK_MODEL).trim();
   let lastErr = null;
   const maxAttempts = 3;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       const response = await ai.models.generateContent({
-        model: c.model,
+        model,
         contents: prompt,
-        config,
+        config: { ...config, httpOptions: { timeout: perfil.timeoutMs } },
       });
       const text = (response && typeof response.text === 'string' ? response.text : '').trim();
       if (!text) throw new Error('A IA retornou uma resposta vazia.');
       return text;
     } catch (err) {
       lastErr = err;
+      // Modelo indisponível para a chave: tenta uma vez o modelo reserva.
+      if (attempt < maxAttempts && model !== fallback && fallback && isModelUnavailable(err)) { model = fallback; continue; }
+      // Modelo que não aceita o nível de raciocínio pedido: repete sem ele.
+      if (attempt < maxAttempts && config.thinkingConfig && isThinkingConfigError(err)) { delete config.thinkingConfig; continue; }
       if (attempt < maxAttempts && isRetryableError(err)) {
         await new Promise(r => setTimeout(r, attempt * 700));
         continue;
@@ -123,8 +154,9 @@ async function ask(prompt, options = {}) {
     return askGemini(c, prompt, options);
   }
 
+  const perfil = perfilDe(options);
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 45000);
+  const t = setTimeout(() => ctrl.abort(), perfil.timeoutMs);
   try {
     if (c.provider === 'anthropic') {
       const r = await fetch('https://api.anthropic.com/v1/messages', {
@@ -133,7 +165,7 @@ async function ask(prompt, options = {}) {
         headers: { 'x-api-key': c.key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
         body: JSON.stringify({
           model: c.model,
-          max_tokens: options.maxTokens || 1400,
+          max_tokens: options.maxTokens || perfil.maxTokens,
           system: options.systemInstruction || DEFAULT_SYSTEM_INSTRUCTION,
           messages: [{ role: 'user', content: prompt }],
         }),
@@ -145,6 +177,7 @@ async function ask(prompt, options = {}) {
     if (c.provider === 'openai') {
       const body = {
         model: c.model,
+        max_tokens: options.maxTokens || perfil.maxTokens,
         messages: [
           { role: 'system', content: options.systemInstruction || DEFAULT_SYSTEM_INSTRUCTION },
           { role: 'user', content: prompt },
@@ -190,9 +223,9 @@ async function askJson(prompt, options = {}) {
   const raw = await ask(prompt, {
     ...options,
     responseMimeType: 'application/json',
-    maxTokens: options.maxTokens || 2400,
+    perfil: options.perfil || 'extracao',
   });
   return parseJsonPayload(raw);
 }
 
-module.exports = { enabled, ask, askJson, info, DEFAULT_GEMINI_MODEL, DEFAULT_SYSTEM_INSTRUCTION };
+module.exports = { enabled, ask, askJson, info, cfg, DEFAULT_GEMINI_MODEL, DEFAULT_FALLBACK_MODEL, DEFAULT_SYSTEM_INSTRUCTION, PERFIS };

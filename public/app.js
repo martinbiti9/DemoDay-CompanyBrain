@@ -23,7 +23,9 @@
         if (inList) { out.push('</ul>'); inList = false; }
         continue;
       }
-      const m = line.match(/^[-*•]\s+(.*)$/);
+      const h = line.match(/^#{1,6}\s+(.*)$/);
+      if (h) { if (inList) { out.push('</ul>'); inList = false; } out.push(`<p><strong>${inline(h[1])}</strong></p>`); continue; }
+      const m = line.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/);
       if (m) {
         if (!inList) { out.push('<ul>'); inList = true; }
         out.push(`<li>${inline(m[1])}</li>`);
@@ -880,7 +882,45 @@
           </div></div>
       </div>
       <div class="painel" style="margin-top:1rem"><h2>Decisões do CEO</h2>${dec}</div>
+      ${extrasPanel()}
       <div class="painel"><h2>Linha do tempo</h2>${timelineHtml()}</div>`;
+  }
+
+  // ---------- Rodadas extras ----------
+  const extraForm = { modelo: null, titulo: '', geral: '', min: 5, registro: false, alvos: {}, areas: {}, todas: '', pergunta: '', opcoes: [] };
+  function loadModelo(id) {
+    const m = ((S.ownerView || {}).extraModelos || []).find(x => x.id === id);
+    extraForm.modelo = m ? m.id : null;
+    extraForm.titulo = m ? m.titulo : ''; extraForm.geral = m ? m.geral : ''; extraForm.min = m ? m.min : 5; extraForm.registro = m ? !!m.registro : false;
+    extraForm.todas = m ? (m.todas || '') : '';
+    extraForm.pergunta = m ? (m.pergunta || '') : ''; extraForm.opcoes = m ? (m.opcoes || []) : [];
+    AREAS.forEach(k => { extraForm.areas[k] = m ? ((m.areas || {})[k] || m.todas || '') : ''; extraForm.alvos[k] = true; });
+  }
+  function extrasPanel() {
+    const ov = S.ownerView || {}; const started = S.game.stageIndex >= 0 && ['running', 'paused'].includes(S.game.status);
+    const ativas = AREAS.filter(k => S.mesas[k].active);
+    if (!Object.keys(extraForm.alvos).length) AREAS.forEach(k => { extraForm.alvos[k] = true; });
+    const lancadas = (S.stages || []).map((s, i) => ({ s, i })).filter(x => x.s.extra);
+    const lista = lancadas.map(({ s, i }) => { const iniciada = i <= S.game.stageIndex; const alvos = s.extra.alvos || [];
+      return `<li><strong>Extra ${s.extra.n}:</strong> ${esc(s.extra.titulo || s.titulo)} <span class="selo ${iniciada ? 'ok' : 'ao-vivo'}">${iniciada ? 'lançada' : 'na fila'}</span> <span class="small muted">${s.min} min · ${alvos.length && alvos.length < ativas.length ? alvos.map(k => areaNome(S, k)).join(', ') : 'todas as mesas'}</span></li>`; }).join('');
+    return `<div class="painel" id="extras"><h2>Rodadas extras sob demanda</h2>
+      <p class="muted">Lance uma pergunta ou ação nova a qualquer momento. Todas as mesas recebem uma tarefa e salvam a resposta no Company Brain. As mesas do alvo respondem; as demais avaliam o impacto na própria área. Ninguém depende de outra mesa dentro da rodada, e as mesas com agente de IA também jogam a rodada extra.</p>
+      <div class="linha-acoes" style="margin-bottom:.9rem">${(ov.extraModelos || []).map(m => `<button class="btn mini ${extraForm.modelo === m.id ? 'escuro' : 'fantasma'}" data-modelo="${m.id}">${esc(m.titulo)}</button>`).join('')}<button class="btn mini ${extraForm.modelo === null && extraForm.titulo === '' ? 'escuro' : 'fantasma'}" data-modelo="">Em branco</button></div>
+      <div class="grade-2" style="align-items:start">
+        <div>
+          <div class="campo"><label for="ex-titulo">Título</label><input id="ex-titulo" data-ex="titulo" maxlength="60" value="${esc(extraForm.titulo)}" placeholder="Ex.: Pergunta do CEO"></div>
+          <div class="campo"><label for="ex-geral">Situação ou pergunta para todas as mesas</label><textarea id="ex-geral" data-ex="geral" rows="3" maxlength="600">${esc(extraForm.geral)}</textarea></div>
+          <div class="campo"><label for="ex-perg">Pergunta que cada time responde no jogo</label><input id="ex-perg" data-ex="pergunta" maxlength="200" value="${esc(extraForm.pergunta)}" placeholder="Ex.: O PED-007 cabe sem prejudicar quem já comprou?">${extraForm.opcoes.length ? `<p class="dica">Opções do modelo: ${extraForm.opcoes.map(esc).join(' · ')}</p>` : ''}</div>
+          <div class="campo"><label for="ex-todas">Tarefa padrão (vale para a mesa sem tarefa própria)</label><textarea id="ex-todas" data-ex="todas" rows="2" maxlength="600" placeholder="Ex.: Responda usando só o Company Brain e citando a fonte.">${esc(extraForm.todas)}</textarea></div>
+          <div class="linha-acoes" style="margin-bottom:.8rem"><label class="small" for="ex-min">Duração</label><input id="ex-min" data-ex="min" type="number" min="1" max="20" value="${esc(extraForm.min)}" style="width:4.5rem;border:1.5px solid var(--linha);border-radius:6px;padding:.3rem .4rem"> <span class="small">min</span>
+            <label class="small" style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" data-ex="registro" ${extraForm.registro ? 'checked' : ''}> Pedir registro de pedidos (entra no cockpit)</label></div>
+          <fieldset style="border:0;padding:0;margin:0"><legend class="small" style="font-weight:650">Mesas do alvo</legend><div class="linha-acoes">${ativas.map(k => `<label class="small" style="display:flex;gap:.35rem;align-items:center"><input type="checkbox" data-ex-alvo="${k}" ${extraForm.alvos[k] !== false ? 'checked' : ''}> ${esc(S.areas[k].nome)}</label>`).join('')}</div></fieldset>
+        </div>
+        <div>${ativas.map(k => `<div class="campo"><label for="ex-area-${k}" style="color:${COR[k]}">Tarefa de ${esc(S.areas[k].nome)}</label><textarea id="ex-area-${k}" data-ex-area="${k}" rows="2" maxlength="600" placeholder="Vazio usa a tarefa padrão">${esc(extraForm.areas[k] || '')}</textarea></div>`).join('')}</div>
+      </div>
+      <div class="linha-acoes"><button class="btn primario" data-act="extra-agora" ${started ? '' : 'disabled title="Dê play primeiro"'}>Lançar agora</button><button class="btn" data-act="extra-fila" ${started ? '' : 'disabled'}>Colocar depois desta etapa</button><span class="dica">${started ? 'Lançar agora tira a foto da etapa atual e muda todas as telas.' : 'Disponível depois do play.'}</span></div>
+      ${lista ? `<ul style="margin-top:.9rem">${lista}</ul>` : ''}
+    </div>`;
   }
 
   function timelineHtml() {
@@ -1606,6 +1646,13 @@
       const vozes = (S.learnings || []).filter(l => stageOfLearning(l) === st.id);
       return `<div class="aprendizado"><div class="etq">${esc(st.conceito.nome)}<div class="small muted" style="font-stretch:100%;font-weight:500">${esc(st.titulo)}</div></div><div><p class="small">${esc(st.conceito.texto)}</p>${vozes.map(v => `<p class="voz" style="--c:${COR[v.area]}"><strong>${esc(areaNome(S, v.area))}:</strong> ${esc(v.text)}</p>`).join('')}</div></div>`;
     }).join('');
+    const respostaDe = d => [d.opcao, d.texto && d.texto !== d.opcao ? d.texto : ''].filter(Boolean).join(' · ') + (d.porque ? ` (por quê: ${d.porque})` : '');
+    const decBlocks = S.stages.map(st => {
+      const ds = (S.decisoesMesas || []).filter(d => d.stage === st.id);
+      if (!ds.length) return '';
+      const mesma = ds.every(x => x.pergunta === ds[0].pergunta);
+      return `<div class="aprendizado"><div class="etq">${esc(st.titulo)}<div class="small muted" style="font-stretch:100%;font-weight:500">${esc(mesma && ds[0].pergunta ? ds[0].pergunta : 'Pergunta de cada mesa')}</div></div><div>${ds.map(d => `<p class="voz" style="--c:${COR[d.area]}"><strong>${esc(areaNome(S, d.area))}${d.agente ? ' (agente IA)' : ''}:</strong> ${esc(respostaDe(d))}${mesma ? '' : ` <span class="small muted">(${esc(d.pergunta)})</span>`}</p>`).join('')}</div></div>`;
+    }).join('');
     const sugest = (S.perguntas || []).map(p => `<button class="btn mini fantasma" data-ragq="${esc(p)}">${esc(p)}</button>`).join('');
     const r = rag.res;
     const aiRunning = ai.status === 'running';
@@ -1642,13 +1689,15 @@
         <div class="passos-rag"><div><strong>1. Indexar</strong>os documentos viram trechos</div><div><strong>2. Recuperar</strong>buscamos os trechos mais parecidos com a pergunta</div><div><strong>3. Aumentar</strong>os trechos entram no prompt</div><div><strong>4. Gerar</strong>a IA Gemini responde citando as fontes</div></div>
         <form id="rag-form" class="linha-acoes" style="margin-bottom:.6rem"><input id="rag-q" style="flex:1;min-width:240px;border:1.5px solid var(--linha);border-radius:999px;padding:.6rem 1rem" placeholder="Ex.: Por que a margem do PED-001 caiu?" value="${esc(rag.q)}" ${rag.busy ? 'disabled' : ''}><button class="btn primario" type="submit" ${rag.busy ? 'disabled' : ''}>${rag.busy ? 'Consultando Gemini…' : 'Perguntar'}</button></form>
         <div class="linha-acoes" style="margin-bottom:.8rem">${sugest}</div>
+        ${(rag.hist || []).length && !rag.busy ? `<p class="small muted" style="margin:-.3rem 0 .7rem">A próxima pergunta continua a conversa (${rag.hist.length} pergunta(s) anteriores). <button type="button" class="btn mini fantasma" data-act="rag-nova">Começar nova conversa</button></p>` : ''}
         ${rag.busy ? '<div class="rag-loading" role="status" style="margin-bottom:.8rem"><span class="rag-spinner" aria-hidden="true"></span><span>Buscando evidências no Company Brain e gerando resposta com Gemini…</span></div>' : ''}
-        ${r ? `<p class="small muted">${r.docs} documento(s) indexados em ${r.chunks} trecho(s). Recuperados ${r.hits.length}.</p>
+        ${r ? `<p class="small muted">${r.docs} documento(s) indexados em ${r.chunks} trecho(s). Recuperados ${r.hits.length}.${r.dossie ? ` A IA também leu o dossiê completo da partida (${Math.round(r.dossie / 1000)} mil caracteres: indicadores, pedidos, decisões, linha do tempo e documentos).` : ''}</p>
           ${r.answer ? `<article class="rag-answer" style="margin-bottom:.85rem" aria-label="Resposta da IA Gemini"><div class="rag-answer-head"><div><strong>Resposta do Company Brain</strong><span class="rag-answer-model">${esc(r.model || S.llm || 'Gemini')}</span></div><button type="button" class="btn mini fantasma" data-copy="${copyId(r.answer)}">Copiar resposta</button></div><div class="rag-answer-body">${formatRagAnswer(r.answer)}</div></article>` : ''}
           ${r.error ? `<div class="aviso">${esc(r.error)}</div>` : ''}
           ${r.hits.map(h => `<div class="rag-trecho"><div class="src">[${h.n}] ${esc(h.path)} · relevância ${String(h.score).replace('.', ',')}</div><div class="small">${esc(h.text)}</div></div>`).join('') || '<p class="muted">Nenhum trecho relevante. Tente outras palavras.</p>'}
-          <details class="prompt"><summary>Prompt aumentado (enviado ao Gemini)<button class="btn mini" data-copy="${copyId(r.prompt)}">Copiar</button></summary><pre>${esc(r.prompt)}</pre></details>` : ''}
+          <details class="prompt"><summary>Prompt aumentado (para usar em outra IA)<button class="btn mini" data-copy="${copyId(r.prompt)}">Copiar</button></summary><pre>${esc(r.prompt)}</pre></details>` : ''}
       </div>
+      ${decBlocks ? `<div class="painel"><h3>Decisões das mesas</h3><p class="small muted">O que cada time decidiu em cada etapa, registrado no jogo e no Company Brain.</p><div class="aprendizados">${decBlocks}</div></div>` : ''}
       <div class="painel"><h3>O que aprendemos sobre Company Brain</h3><div class="aprendizados">${learnBlocks}</div></div>
       <div class="grade-2" style="align-items:start">
         <div class="painel"><h3>Linha do tempo</h3>${timelineHtml()}</div>
@@ -1851,7 +1900,7 @@
         description: 'Simulação em tempo real da operação AfroConnect no Company Brain.',
       };
     }
-    if (authState && authState.status !== 'ready') {
+    if (authState && authState.status !== 'ready' && ['criar', 'jogos', 'jogo'].includes(r.path)) {
       return {
         title: authState.needsCorporateEmail ? 'Cadastro · Company Brain' : 'Entrar · Company Brain',
         description: 'Acesse o Company Brain com sua conta Google corporativa.',
@@ -1941,10 +1990,12 @@
       return;
     }
 
-    // Gate de autenticação Google + cadastro de lead corporativo para acessar o jogo e o Modo Demo
+    // Login Google (com cadastro corporativo) só para criar um jogo e ver as partidas salvas da conta.
+    // Mesas, telão, sala do mediador, Modo Demo, Live Mode e Jogue em casa abrem sem login.
     const authApi = window.CompanyBrainAuth;
     const authState = authApi ? authApi.getState() : { status: 'loading' };
-    if (authState.status !== 'ready') {
+    const precisaLogin = ['criar', 'jogos', 'jogo'].includes(r.path);
+    if (precisaLogin && authState.status !== 'ready') {
       applyPageMeta(resolvePageMeta(r, authState));
       const sig = JSON.stringify([authState.status, authState.user?.uid || '', authState.busy, authState.error || '', authState.needsCorporateEmail]);
       if (shell !== 'auth-gate' || authGateSig !== sig) {
@@ -2003,7 +2054,7 @@
   document.addEventListener('click', async e => {
     const logoutBtn = e.target.closest('[data-auth-logout]');
     if (logoutBtn) { e.preventDefault(); window.CompanyBrainAuth?.logout(); return; }
-    const t = e.target.closest('[data-act],[data-copy],[data-tab],[data-prov],[data-oauth],[data-spot],[data-ragq],[data-setup-ai],[data-setup-toggle],[data-prova1-copy-action],[data-checkin-copy-prompt],[data-resume-game],[data-delete-ask],[data-delete-confirm],[data-delete-cancel],[data-jv-tab],[data-export-csv],[data-export-json],[data-gdrive-pick-id],[data-gdrive-trash],[data-operador]');
+    const t = e.target.closest('[data-act],[data-copy],[data-tab],[data-prov],[data-oauth],[data-spot],[data-ragq],[data-setup-ai],[data-setup-toggle],[data-prova1-copy-action],[data-checkin-copy-prompt],[data-resume-game],[data-delete-ask],[data-delete-confirm],[data-delete-cancel],[data-jv-tab],[data-export-csv],[data-export-json],[data-gdrive-pick-id],[data-gdrive-trash],[data-operador],[data-modelo]');
     if (!t) return;
     if (t.dataset.gdrivePickId) {
       gdriveUi.selectedFolder = { id: t.dataset.gdrivePickId, name: t.dataset.gdrivePickName || 'Pasta selecionada' };
@@ -2094,6 +2145,7 @@
     }
     if (t.dataset.spot) { const r = await emit('admin:spotlight', { area: S.game.spotlight === t.dataset.spot ? null : t.dataset.spot }); if (!r.ok) toast(r.erro); return; }
     if (t.dataset.ragq) { rag.q = t.dataset.ragq; return doRag(); }
+    if (t.dataset.modelo !== undefined) { loadModelo(t.dataset.modelo); regions.delete('s-corpo'); return render(); }
     if (t.dataset.operador) { const r = await emit('admin:operador', { area: t.dataset.operador, agente: t.dataset.agente === '1' }); if (!r.ok) toast(r.erro); else toast(t.dataset.agente === '1' ? 'O agente de IA assumiu a mesa' : 'A mesa voltou para as pessoas'); return; }
     const act = t.dataset.act; let r;
     switch (act) {
@@ -2236,6 +2288,19 @@
         break;
       }
       case 'telao-grafo': r = await emit('admin:telaoGrafo', { on: !S.game.telaoGrafo }); break;
+      case 'rag-nova': rag.hist = []; rag.res = null; rag.q = ''; regions.clear(); return render();
+      case 'extra-agora': case 'extra-fila': {
+        const ativas = AREAS.filter(k => S.mesas[k].active);
+        const alvos = ativas.filter(k => extraForm.alvos[k] !== false);
+        if (!extraForm.titulo.trim()) return toast('Dê um título à rodada extra');
+        if (!alvos.length) return toast('Escolha ao menos uma mesa do alvo');
+        if (act === 'extra-agora' && !confirm(`Lançar agora "${extraForm.titulo}"? Todas as telas mudam para a rodada extra.`)) return;
+        t.disabled = true;
+        r = await emit('admin:extra', { modelo: extraForm.modelo, titulo: extraForm.titulo, geral: extraForm.geral, todas: extraForm.todas, pergunta: extraForm.pergunta, min: extraForm.min, registro: extraForm.registro, alvos: alvos.length === ativas.length ? [] : alvos, areas: extraForm.areas, quando: act === 'extra-agora' ? 'agora' : 'fila' });
+        t.disabled = false;
+        if (r.ok) { const n = r.stage && r.stage.extra ? r.stage.extra.n : ''; toast(act === 'extra-agora' ? `Rodada extra ${n} lançada` : `Rodada extra ${n} na fila`); loadModelo(''); regions.delete('s-corpo'); }
+        break;
+      }
       case 'ctx': r = await emit('ctx'); if (r.ok) await copy(r.text); return;
       case 'mscan': {
         const orig = t.textContent;
@@ -2396,6 +2461,8 @@
     if (t.dataset.dec) { decisions[t.dataset.dec] = { ...(decisions[t.dataset.dec] || {}), decisao: t.value }; }
     if (t.dataset.areaToggle) { const r = await emit('admin:areas', { [t.dataset.areaToggle]: t.checked }); if (!r.ok) toast(r.erro); }
     if (t.dataset.actCheck === 'planB') { const r = await emit('admin:planB', { on: t.checked }); if (!r.ok) toast(r.erro); }
+    if (t.dataset.ex === 'registro') extraForm.registro = t.checked;
+    if (t.dataset.exAlvo) extraForm.alvos[t.dataset.exAlvo] = t.checked;
   });
   document.addEventListener('input', e => {
     const t = e.target;
@@ -2403,6 +2470,8 @@
     if (t.id === 'gdrive-folder-search') gdriveUi.search = t.value;
     if (t.id === 'gdrive-up-name') gdriveUi.uploadName = t.value;
     if (t.id === 'gdrive-up-content') gdriveUi.uploadContent = t.value;
+    if (t.dataset.ex && t.type !== 'checkbox') extraForm[t.dataset.ex] = t.dataset.ex === 'min' ? Number(t.value) : t.value;
+    if (t.dataset.exArea) extraForm.areas[t.dataset.exArea] = t.value;
     if ((t.id === 'dec-texto' || t.id === 'dec-porque') && S && S.mesa) {
       const key = stageAreaKey(S.mesa);
       decisaoDraft[key] = { ...(decisaoDraft[key] || {}), [t.id === 'dec-texto' ? 'texto' : 'porque']: t.value };
@@ -2430,8 +2499,11 @@
   async function doRag() {
     if (!rag.q.trim()) return toast('Escreva uma pergunta');
     rag.busy = true; render();
-    const r = await emit('rag', { q: rag.q, llm: true });
-    rag.busy = false; rag.res = r.ok ? r : null; if (!r.ok) toast(r.erro); regions.clear(); render();
+    rag.hist = rag.hist || [];
+    const r = await emit('rag', { q: rag.q, llm: true, historico: rag.hist.slice(-3) });
+    rag.busy = false; rag.res = r.ok ? r : null; if (!r.ok) toast(r.erro);
+    if (r.ok && r.answer) rag.hist = [...rag.hist, { pergunta: rag.q, resposta: r.answer }].slice(-4);
+    regions.clear(); render();
   }
 
   render();

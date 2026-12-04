@@ -93,7 +93,7 @@ test('rotas HTTP de demo, RAG (GET/POST), firebase-config e vendor/firebase resp
   assert.ok(authSrc.includes('/vendor/firebase/firebase-app.js'));
 });
 
-test('módulo llm reconhece GEMINI_API_KEY com modelo gemini-4-hydrogen e reporta erro claro sem chave', async () => {
+test('módulo llm reconhece GEMINI_API_KEY com o modelo Gemini 4 Argon e reporta erro claro sem chave', async () => {
   const llm = require('../server/llm');
   const prevGemini = process.env.GEMINI_API_KEY;
   const prevProvider = process.env.LLM_PROVIDER;
@@ -109,7 +109,7 @@ test('módulo llm reconhece GEMINI_API_KEY com modelo gemini-4-hydrogen e report
     process.env.GEMINI_API_KEY = 'chave-teste-local';
     assert.equal(llm.enabled(), true);
     assert.equal(llm.info(), `Gemini · ${llm.DEFAULT_GEMINI_MODEL}`);
-    assert.equal(llm.DEFAULT_GEMINI_MODEL, 'gemini-4-hydrogen');
+    assert.equal(llm.DEFAULT_GEMINI_MODEL, 'gemini-4-argon');
   } finally {
     if (prevGemini === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = prevGemini;
     if (prevProvider === undefined) delete process.env.LLM_PROVIDER; else process.env.LLM_PROVIDER = prevProvider;

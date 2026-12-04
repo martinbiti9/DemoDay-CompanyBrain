@@ -23,7 +23,9 @@
         if (inList) { out.push('</ul>'); inList = false; }
         continue;
       }
-      const m = line.match(/^[-*•]\s+(.*)$/);
+      const h = line.match(/^#{1,6}\s+(.*)$/);
+      if (h) { if (inList) { out.push('</ul>'); inList = false; } out.push(`<p><strong>${inline(h[1])}</strong></p>`); continue; }
+      const m = line.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/);
       if (m) {
         if (!inList) { out.push('<ul>'); inList = true; }
         out.push(`<li>${inline(m[1])}</li>`);
@@ -89,6 +91,7 @@
     let revealTimer = null;
     let disposed = false;
     let ragState = { q: '', busy: false, res: null, err: null };
+    let ragHist = []; // conversa da sessão: as próximas perguntas levam o contexto das anteriores
 
     const cache = new Map();
 
@@ -466,7 +469,7 @@
                 <div class="src">[${h.n}] ${esc(h.path)} · relevância ${String(h.score).replace('.', ',')}</div>
                 <div class="small">${esc(h.text)}</div>
               </div>`).join('') : '<p class="small muted">Nenhum trecho relevante encontrado até esta etapa. Avance mais etapas para acumular evidências.</p>'}
-            <details class="demo-file-details"><summary><span>Prompt aumentado (enviado ao Gemini)</span><span class="small muted">ver</span></summary><pre>${esc(r.prompt)}</pre></details>
+            <details class="demo-file-details"><summary><span>Prompt aumentado (para usar em outra IA)</span><span class="small muted">ver</span></summary><pre>${esc(r.prompt)}</pre></details>
           ` : ''}
         </div>`;
       }
@@ -511,11 +514,12 @@
         const r = await fetch('/api/demo/rag', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ step: stepIndex, q }),
+          body: JSON.stringify({ step: stepIndex, q, historico: ragHist.slice(-3) }),
         });
         const j = await r.json();
         if (!r.ok) throw new Error(j.erro || 'Falha na consulta ao Company Brain');
         ragState = { q, busy: false, res: j, err: null };
+        if (j.answer) ragHist = [...ragHist, { pergunta: q, resposta: j.answer }].slice(-4);
       } catch (err) {
         ragState = { q, busy: false, res: null, err: err.message || 'Erro ao consultar o Company Brain' };
       }

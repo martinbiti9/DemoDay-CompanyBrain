@@ -311,17 +311,17 @@ function planejar(room, st, k, ins) {
 
 // Texto do documento pela IA configurada (opcional). O registro de pedidos nunca vem da IA: é calculado.
 const SISTEMA_AGENTE = [
-  'Você é um agente de IA que opera uma mesa do business game The AI First Company (empresa fictícia AfroConnect) quando a mesa não tem pessoas.',
-  'Escreva em português do Brasil, em markdown limpo, só o conteúdo do arquivo pedido.',
-  'Use dados sintéticos coerentes com o Manual e com o contexto do Company Brain enviado; não contradiga números que já estão nas fontes.',
-  'Não use travessão longo.',
+  'Você é o agente de IA que opera uma mesa do business game The AI First Company (empresa fictícia AfroConnect) quando a mesa não tem pessoas.',
+  'Você escreve o documento de trabalho que a mesa salvaria no Company Brain: claro, específico e útil para a próxima rodada, como faria um profissional experiente da área.',
+  'Use os números das fontes e do Manual; quando precisar de um dado que não existe, crie um dado sintético plausível e coerente com o que já está registrado, sem contradizer nenhuma fonte.',
+  'Responda só com o conteúdo do arquivo pedido, em português do Brasil e markdown simples, até 20 linhas, sem travessão (—).',
 ].join('\n');
 async function textoPorIA(room, k, st, ins, decisaoTxt, arq) {
   if (!llm.enabled() || /registro/i.test(arq.nome)) return null;
   const prompts = ins.prompts.map(p => p.texto.split(C.DEC_TAG).join(decisaoTxt)).join('\n\n');
   const pedido = `${prompts}\n\nCONTEXTO DO COMPANY BRAIN:\n${game.contextFor(room, k).slice(0, 9000)}\n\nVocê é o agente de IA que opera a mesa ${A(k).nome}, sem pessoas. Escreva somente o conteúdo do arquivo "${arq.nome}" em markdown, em português, até 20 linhas, com dados sintéticos coerentes com as fontes. Sem travessão longo. Termine com as linhas "aprendizado:" e "fonte:".`;
   try {
-    const t = await llm.ask(pedido, { systemInstruction: SISTEMA_AGENTE, maxTokens: 900 });
+    const t = await llm.ask(pedido, { perfil: 'agente', systemInstruction: SISTEMA_AGENTE });
     if (!t || t.length < 40) return null;
     return [`# ${arq.nome.replace(/\.md$/, '')}`, autor(k, `IA ${llm.info()}`), '', t.replace(/—/g, ',')].join('\n') + '\n';
   } catch (e) { return null; }

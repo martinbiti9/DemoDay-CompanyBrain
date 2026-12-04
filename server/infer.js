@@ -375,6 +375,7 @@ async function inferFromBrain(room, { force = false, orders = [], kpis = null } 
   const raw = await llm.askJson(prompt, {
     systemInstruction: INFER_SYSTEM_INSTRUCTION,
     responseSchema: INFER_RESPONSE_SCHEMA,
+    perfil: 'extracao',
   });
   const result = sanitizeInference(raw);
   const entry = {

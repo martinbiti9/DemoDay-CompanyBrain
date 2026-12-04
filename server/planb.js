@@ -199,7 +199,7 @@ async function organizeWithAi({ stage, areaObj, expectedFiles = [], decision = n
   const result = await askJsonFn(prompt, {
     systemInstruction: PLANB_SYSTEM_INSTRUCTION,
     responseSchema: PLANB_RESPONSE_SCHEMA,
-    maxTokens: 4096,
+    perfil: 'arquivista',
   });
   const fallbackName = pickBestExpectedFilename(clean, expectedFiles, stage ? `${stage.rodada} - ${areaObj.nome}.md` : `${areaObj.nome}.md`);
   const files = normalizeAiFiles(result && result.files, expectedFiles, fallbackName);

@@ -6,6 +6,7 @@ const { parseRegistro, extractLearning, stageRank } = require('./parser');
 const { buildLedger, computeKpis } = require('./metrics');
 const rag = require('./rag');
 const llm = require('./llm');
+const analista = require('./analista');
 
 const AREA_BY_FOLDER = {};
 C.AREA_KEYS.forEach(k => { AREA_BY_FOLDER[C.AREAS[k].pasta] = k; });
@@ -573,24 +574,6 @@ function getStep(stepIndex) {
   return pub;
 }
 
-function formatDemoExecutiveSummary(step) {
-  const lines = [`Etapa da simulação: ${step.stepIndex + 1}/${step.totalSteps} (${step.stage.rodada} · ${step.stage.titulo})`];
-  const fmtMoney = v => (v === null || v === undefined ? 'sem dados' : `R$ ${Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 0 })}`);
-  const fmtPct = v => (v === null || v === undefined ? 'sem dados' : `${(v * 100).toFixed(2).replace('.', ',')}%`);
-  const k = step.kpis || {};
-  lines.push(`KPIs vigentes: Margem PED-001=${fmtPct(k.margemAncora)} | Carteira=${fmtMoney(k.carteira)} | Propostas=${fmtMoney(k.pipeline)} | Receita realizada=${fmtMoney(k.receitaRealizada)} | Resultado realizado=${fmtMoney(k.resultado)} | Caixa líquido=${fmtMoney(k.caixa)} | Pontualidade=${fmtPct(k.pontualidade)} | Satisfação=${k.satisfacao ?? 'sem dados'} | Alertas=${k.alertas || 0}`);
-  if (step.orders && step.orders.length) {
-    lines.push('Pedidos vigentes nesta etapa:');
-    step.orders.forEach(o => {
-      const al = o.alertas && o.alertas.length ? ` | alertas: ${o.alertas.join('; ')}` : '';
-      lines.push(`- ${o.pedido} (${o.cliente || 'sem cliente'}): status=${o.status || '—'}, decisão=${o.decisao || '—'}, receita=${fmtMoney(o.receita)}, custo=${fmtMoney(o.custo)}, margem=${fmtPct(o.margem)}, custo_real=${fmtMoney(o.custo_real)}, nota=${o.nota ?? '—'}${al}`);
-    });
-  } else {
-    lines.push('Ainda não há pedidos registrados no Company Brain nesta etapa.');
-  }
-  return lines.join('\n');
-}
-
 function queryRag(stepIndex, question) {
   const idx = Math.max(0, Math.min(STEPS.length - 1, Number.isInteger(stepIndex) ? stepIndex : STEPS.length - 1));
   const step = STEPS[idx];
@@ -619,9 +602,15 @@ async function askRag(stepIndex, question, opts = {}) {
       error = 'IA Gemini não configurada no servidor (defina GEMINI_API_KEY).';
     } else {
       try {
-        const summary = formatDemoExecutiveSummary(step);
-        const enrichedPrompt = `${base.prompt}\n\nRESUMO EXECUTIVO DO COCKPIT ATUAL:\n${summary}`;
-        answer = await llm.ask(enrichedPrompt);
+        const view = {
+          empresa: 'AfroConnect · partida demonstrativa com quatro bots de IA (ChatGPT, Gemini, Claude e Copilot)',
+          momento: `etapa ${step.stepIndex + 1} de ${step.totalSteps}: ${step.stage.rodada} · ${step.stage.titulo}`,
+          kpis: step.kpis, snapshots: step.snapshots, orders: step.orders,
+          etapas: [step.stage], checks: { [step.stage.id]: step.checks }, learnings: step.learnings, timeline: step.timeline, files: step.files,
+        };
+        const hitsIa = rag.search(step._index, String(question || '').slice(0, 300), 8);
+        const r = await analista.responder({ pergunta: String(question || '').slice(0, 300).trim(), trechos: hitsIa, view, historico: opts.historico });
+        answer = r.texto;
       } catch (e) {
         error = e.message;
       }

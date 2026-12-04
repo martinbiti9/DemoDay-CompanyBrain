@@ -11,6 +11,7 @@ const llm = require('./llm');
 const infer = require('./infer');
 const planb = require('./planb');
 const synthetic = require('./synthetic');
+const analista = require('./analista');
 
 const AREA_BY_FOLDER = {};
 C.AREA_KEYS.forEach(k => { AREA_BY_FOLDER[C.AREAS[k].pasta] = k; });
@@ -789,47 +790,55 @@ function contextFor(room, area) {
   return lines.join('\n');
 }
 
-function formatExecutiveSummary(stageInfo, kpis, orders) {
-  const lines = [];
-  if (stageInfo) lines.push(`Etapa atual: ${stageInfo.rodada} · ${stageInfo.titulo}`);
-  const fmtMoney = v => (v === null || v === undefined ? 'sem dados' : `R$ ${Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 0 })}`);
-  const fmtPct = v => (v === null || v === undefined ? 'sem dados' : `${(v * 100).toFixed(2).replace('.', ',')}%`);
-  if (kpis) {
-    lines.push(`KPIs vigentes: Margem PED-001=${fmtPct(kpis.margemAncora)} | Carteira=${fmtMoney(kpis.carteira)} | Propostas=${fmtMoney(kpis.pipeline)} | Receita realizada=${fmtMoney(kpis.receitaRealizada)} | Resultado realizado=${fmtMoney(kpis.resultado)} | Caixa líquido=${fmtMoney(kpis.caixa)} | Pontualidade=${fmtPct(kpis.pontualidade)} | Satisfação=${kpis.satisfacao ?? 'sem dados'} | Alertas=${kpis.alertas || 0}`);
-  }
-  if (orders && orders.length) {
-    lines.push('Pedidos vigentes:');
-    orders.forEach(o => {
-      const al = o.alertas && o.alertas.length ? ` | alertas: ${o.alertas.join('; ')}` : '';
-      lines.push(`- ${o.pedido} (${o.cliente || 'sem cliente'}): status=${o.status || '—'}, decisão=${o.decisao || '—'}, receita=${fmtMoney(o.receita)}, custo=${fmtMoney(o.custo)}, margem=${fmtPct(o.margem)}, custo_real=${fmtMoney(o.custo_real)}, nota=${o.nota ?? '—'}${al}`);
-    });
-  } else {
-    lines.push('Ainda não há pedidos registrados no Company Brain nesta etapa.');
-  }
-  return lines.join('\n');
+// Visão da partida para o analista do "Pergunte ao Company Brain": tudo o que um gestor atento olharia.
+function visaoAnalista(room) {
+  const list = stagesOf(room);
+  const st = stage(room);
+  const status = { setup: 'antes do play', running: 'em andamento', paused: 'pausado', ended: 'encerrado' }[room.game.status] || room.game.status;
+  const ag = room.agentFiles || {}; const syn = room.syntheticFiles || {};
+  return {
+    empresa: `AfroConnect · sala "${room.name}"`,
+    momento: st ? `${st.rodada} · ${st.titulo} (etapa ${room.game.stageIndex + 1} de ${list.length}); jogo ${status}` : `jogo ${status}`,
+    mesas: C.AREA_KEYS.map(k => {
+      const m = room.mesas[k]; const on = (room._presence && room._presence[k]) || 0;
+      const quem = m.active && m.agente ? 'agente de IA' : !m.active ? 'sem pessoas, dados sintéticos automáticos' : on > 0 ? `pessoas (${on} aparelho(s))` : 'pessoas, sem aparelho conectado (dados sintéticos automáticos)';
+      return `${areaName(k)}: ${quem}`;
+    }),
+    kpis: room.derived.kpis,
+    snapshots: room.snapshots,
+    orders: room.derived.orders,
+    decisoesCeo: room.decisions,
+    decisoesMesas: room.teamDecisions,
+    etapas: list.map(x => ({ id: x.id, titulo: x.titulo })),
+    checks: room.derived.checks,
+    learnings: room.derived.learnings,
+    timeline: room.timeline,
+    inferencia: room.derived.ai && room.derived.ai.result ? room.derived.ai.result : (room._aiCache && room._aiCache.result) || null,
+    files: room.brain.files.filter(f => f.kind !== 'kit' && room._texts[f.path] && room._texts[f.path].text)
+      .map(f => ({ path: f.path, area: f.area, kind: f.kind, text: room._texts[f.path].text, agente: !!ag[f.path] || !!syn[f.path], sintetico: !!syn[f.path] && !ag[f.path] })),
+  };
 }
 
-async function ragQuery(room, q, useLlm) {
+async function ragQuery(room, q, useLlm, historico) {
   const docs = room.brain.files.filter(f => room._texts[f.path] && room._texts[f.path].text && f.kind !== 'kit').map(f => ({ path: f.path, area: f.area, text: room._texts[f.path].text }));
   const index = rag.buildIndex(docs);
-  const hits = rag.search(index, q, 6);
+  const hits = rag.search(index, q, 8);
   const prompt = rag.augmentedPrompt(q, hits);
   const model = llm.info();
-  let answer = null, error = null;
+  let answer = null, error = null, dossie = null;
   if (useLlm) {
     if (!llm.enabled()) {
       error = 'IA Gemini não configurada no servidor (defina GEMINI_API_KEY).';
     } else {
       try {
-        const summary = formatExecutiveSummary(stage(room), room.derived.kpis, room.derived.orders);
-        const enrichedPrompt = `${prompt}\n\nRESUMO EXECUTIVO DO COCKPIT ATUAL:\n${summary}`;
-        answer = await llm.ask(enrichedPrompt);
+        const r = await analista.responder({ pergunta: q, trechos: hits, view: visaoAnalista(room), historico });
+        answer = r.texto; dossie = r.tamanhoDossie;
       } catch (e) {
         error = e.message;
       }
     }
   }
-  return { q, chunks: index.n, docs: docs.length, hits, prompt, answer, model, error };
+  return { q, chunks: index.n, docs: docs.length, hits, prompt, answer, model, error, dossie };
 }
 
 // ---------------- Exportação para banco de dados (Firestore) ----------------
@@ -1017,4 +1026,4 @@ function publicState(room, role, area) {
 let agentesPublico = () => ({});
 function setAgentesPublico(fn) { agentesPublico = fn; }
 
-module.exports = { connectStorage, seed, scan, inferMetrics, classify, derive, start, next, prev, pause, resume, addExtra, mesaDecisao, recordDecisions, saveCheckin, planB, generateSyntheticForStage, contextFor, ragQuery, exportSnapshot, publicState, log, stage, stagesOf, onStageStart, writeBrain, instrFor, fontesStatus, fontesFor, setAgentesPublico };
+module.exports = { connectStorage, seed, scan, inferMetrics, classify, derive, start, next, prev, pause, resume, addExtra, mesaDecisao, recordDecisions, saveCheckin, planB, generateSyntheticForStage, contextFor, ragQuery, visaoAnalista, exportSnapshot, publicState, log, stage, stagesOf, onStageStart, writeBrain, instrFor, fontesStatus, fontesFor, setAgentesPublico };

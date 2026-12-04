@@ -82,7 +82,7 @@ async function handleDemoRag(req, res) {
   const useLlm = src.llm !== '0' && src.llm !== false;
   res.set('Cache-Control', 'no-store');
   try {
-    const result = await demo.askRag(step, q, { useLlm });
+    const result = await demo.askRag(step, q, { useLlm, historico: req.method === 'POST' ? src.historico : undefined });
     res.json(result);
   } catch (e) {
     res.status(502).json({ erro: e.message || 'Erro ao consultar o Company Brain' });
@@ -468,7 +468,7 @@ io.on('connection', socket => {
     if (!room) return done({ ok: false, erro: 'Sem sala' });
     const q = String((p && p.q) || '').slice(0, 400);
     if (!q.trim()) return done({ ok: false, erro: 'Escreva uma pergunta' });
-    try { done({ ok: true, ...(await game.ragQuery(room, q, !!(p && p.llm))) }); } catch (e) { done({ ok: false, erro: e.message }); }
+    try { done({ ok: true, ...(await game.ragQuery(room, q, !!(p && p.llm), p && p.historico)) }); } catch (e) { done({ ok: false, erro: e.message }); }
   });
   socket.on('disconnect', () => { const room = ctx(); if (room) broadcast(room); });
 });
