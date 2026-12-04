@@ -532,7 +532,9 @@
     });
   }, 500);
 
-  const marca = (dark, href = "#/") => `<a class="marca" href="${href}"><span class="no" aria-hidden="true"></span>Company Brain</a>`;
+  // Marca do produto com a assinatura da BITi9 (logo oficial do Design System: escuro no claro, branco no escuro).
+  const logoBiti9 = (branco, tipo = 'completa') => `/brand/biti9-logo-${tipo}${branco ? '-branco' : ''}.svg`;
+  const marca = (dark, href = "#/") => `<span class="marca-grupo"><a class="marca" href="${href}"><span class="no" aria-hidden="true"></span>Company Brain</a><a class="assinatura-biti9" href="https://biti9.com.br" target="_blank" rel="noopener" title="BITi9"><span>uma experiência</span><img src="${logoBiti9(dark)}" alt="BITi9" width="42" height="20"></a></span>`;
   const semDados = '<span class="sem">sem dados</span>';
   const val = (v, f) => (v === null || v === undefined ? semDados : esc(f(v)));
 
@@ -607,7 +609,7 @@
         </div>
       </main>
       <section class="entrada-salvas" id="entrada-salvas"></section>
-      <footer class="rodape">Jogo didático sobre Second Brain corporativo. Todos os dados, empresas e pessoas são fictícios.</footer>
+      <footer class="rodape"><span>Jogo didático sobre Second Brain corporativo. Todos os dados, empresas e pessoas são fictícios.</span><a class="assinatura-rodape" href="https://biti9.com.br" target="_blank" rel="noopener">Company Brain é uma experiência <img src="${logoBiti9(true)}" alt="BITi9" width="46" height="22"></a></footer>
     </div>`);
     const salvasHtml = dbGames.list.length
       ? `<div class="entrada-salvas-box"><div class="entrada-salvas-head"><h2>Suas partidas salvas</h2><a class="btn mini" href="#/jogos">Ver todas (${dbGames.list.length})</a></div><div class="saved-grid">${dbGames.list.slice(0, 3).map(g => savedGameCardHtml(g, true)).join('')}</div></div>`
@@ -1559,7 +1561,7 @@
     const h = !qc && o ? { roomId: o.id, ownerKey: o.key } : { code: qc || codeStore.get() };
     if (!h.code && !h.ownerKey) { go(''); return; }
     if (!hello || JSON.stringify(hello) !== JSON.stringify(h)) connectAs(h);
-    setShell('telao', `<div class="telao"><div class="cabeca"><div><div id="t-sala" class="muted" style="color:#BDB5DE"></div><div class="etapa-grande" id="t-etapa">Company Brain</div></div><div class="relogio" data-relogio>--:--</div></div><div id="t-meio"></div><div id="t-pe"></div></div>`);
+    setShell('telao', `<div class="telao"><div class="cabeca"><div><div id="t-sala" class="muted" style="color:#BDB5DE"></div><div class="etapa-grande" id="t-etapa">Company Brain</div></div><div class="telao-direita"><div class="relogio" data-relogio>--:--</div><div class="telao-assinatura"><span>Company Brain · uma experiência</span><img src="${logoBiti9(true)}" alt="BITi9" width="54" height="26"></div></div></div><div id="t-meio"></div><div id="t-pe"></div></div>`);
     if (!S) return;
     const st = S.stage;
     patch('t-sala', `${esc(S.room.name)}${st ? ` · ${esc(st.rodada)}, ${esc(st.fase)}` : ''}`);
@@ -1589,29 +1591,33 @@
   }
 
   // ======================= COCKPIT =======================
-  function kpi(l, v, b, cls) { return `<div class="kpi ${cls || ''}"><div class="l">${l}</div><div class="v">${v}</div>${b ? `<div class="b">${b}</div>` : ''}</div>`; }
-  function barChart(orders) {
-    const data = orders.filter(o => o.margem !== null);
-    if (!data.length) return '<p class="muted">O gráfico aparece quando houver receita e custo previstos.</p>';
-    const W = 640, H = 230, pad = 34, max = Math.max(0.5, ...data.map(o => o.margem)) * 1.1;
-    const bw = Math.min(60, (W - pad * 2) / data.length * 0.6); const step = (W - pad * 2) / data.length;
-    const y = v => H - pad - (v / max) * (H - pad * 2);
-    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Margem prevista por pedido">
-      <line x1="${pad}" x2="${W - pad / 2}" y1="${y(0)}" y2="${y(0)}" stroke="#B9BDCC"/>
-      <line x1="${pad}" x2="${W - pad / 2}" y1="${y(0.3)}" y2="${y(0.3)}" stroke="#C2410C" stroke-dasharray="5 4"/><text x="${W - pad / 2}" y="${y(0.3) - 6}" text-anchor="end" font-size="12" fill="#C2410C">mínimo 30%</text>
-      ${data.map((o, i) => { const x = pad + i * step + (step - bw) / 2; const yy = y(Math.max(0, o.margem)); return `<rect x="${x}" y="${yy}" width="${bw}" height="${y(0) - yy}" rx="3" fill="${o.margem < 0.3 ? '#C2410C' : '#1D1A2B'}"/><text x="${x + bw / 2}" y="${yy - 6}" text-anchor="middle" font-size="12" font-weight="700" fill="#1D1A2B">${(o.margem * 100).toFixed(1).replace('.', ',')}%</text><text x="${x + bw / 2}" y="${H - pad + 16}" text-anchor="middle" font-size="11" fill="#565170">${o.pedido}</text>`; }).join('')}
-    </svg>`;
+  function kpi(l, v, b, cls, prog) {
+    const tracos = prog && window.Biti9Charts ? Biti9Charts.tracinhos(prog.fracao, { classe: prog.classe, aria: prog.aria }) : '';
+    return `<div class="kpi ${cls || ''}"><div class="l">${l}</div><div class="v">${v}</div>${tracos}${b ? `<div class="b">${b}</div>` : ''}</div>`;
   }
-  function lineChart(snaps) {
-    const pts = snaps.map((s, i) => ({ i, v: s.kpis ? s.kpis.margemAncora : null, l: s.label })).filter(p => p.v !== null && p.v !== undefined);
-    if (pts.length < 2) return '<p class="muted">A evolução da margem do PED-001 aparece depois de duas fotos com o pedido calculado.</p>';
-    const W = 640, H = 200, pad = 36; const n = snaps.length - 1 || 1;
-    const x = i => pad + (i / n) * (W - pad * 2); const max = 0.45, min = 0.15; const y = v => H - pad - ((Math.min(max, Math.max(min, v)) - min) / (max - min)) * (H - pad * 2);
-    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Margem do PED-001 em cada foto">
-      <line x1="${pad}" x2="${W - pad}" y1="${y(0.3)}" y2="${y(0.3)}" stroke="#C2410C" stroke-dasharray="5 4"/><text x="${W - pad}" y="${y(0.3) - 6}" text-anchor="end" font-size="12" fill="#C2410C">30%</text>
-      <polyline fill="none" stroke="#F2A900" stroke-width="4" stroke-linejoin="round" points="${pts.map(p => `${x(p.i)},${y(p.v)}`).join(' ')}"/>
-      ${pts.map(p => `<circle cx="${x(p.i)}" cy="${y(p.v)}" r="6" fill="#1D1A2B"/><text x="${x(p.i)}" y="${y(p.v) - 12}" text-anchor="middle" font-size="12" font-weight="700" fill="#1D1A2B">${(p.v * 100).toFixed(2).replace('.', ',')}%</text>`).join('')}
-    </svg>`;
+  const pct1 = v => `${(v * 100).toFixed(1).replace('.', ',')}%`;
+  // Margem prevista por pedido: barras com trilho; PED-001 (pedido âncora) em destaque e abaixo do mínimo em vermelho.
+  function barChart(orders) {
+    const data = orders.filter(o => o.margem !== null && o.margem !== undefined);
+    if (!data.length) return '<p class="muted">O gráfico aparece quando houver receita e custo previstos.</p>';
+    const top = Math.max(0.5, Math.ceil(Math.max(...data.map(o => o.margem)) * 10) / 10);
+    return Biti9Charts.barras({
+      itens: data.map(o => ({ rotulo: o.pedido, valor: Math.max(0, o.margem), destaque: o.pedido === 'PED-001', alerta: o.margem < 0.3, dica: `${o.pedido} · ${pct1(o.margem)}` })),
+      max: top, ticks: [0, Math.round(top * 50) / 100, top],
+      ref: { valor: 0.3, rotulo: 'mínimo 30%' }, formato: pct1, formatoEixo: v => `${Math.round(v * 100)}%`, aria: 'Margem prevista por pedido',
+    });
+  }
+  // Margem do PED-001 a cada foto: linha com área, uma marca por etapa e o valor de agora em destaque.
+  function lineChart(snaps, atual) {
+    const nomeEtapa = id => { const st = (S.stages || []).find(x => x.id === id); return st ? st.rodada : 'Início'; };
+    const pontos = snaps.map(sn => ({ rotulo: nomeEtapa(sn.stage), valor: sn.kpis ? sn.kpis.margemAncora : null })).filter(p => p.valor !== null && p.valor !== undefined);
+    if (atual !== null && atual !== undefined) pontos.push({ rotulo: 'Agora', valor: atual });
+    const unicos = pontos.filter((p, i) => i === pontos.length - 1 || !(pontos[i + 1].rotulo === p.rotulo));
+    return Biti9Charts.linha({
+      pontos: unicos, min: 0.15, max: 0.45, ticks: [0.15, 0.3, 0.45], ref: { valor: 0.3, rotulo: 'mínimo 30%' },
+      formato: v => `${(v * 100).toFixed(2).replace('.', ',')}%`, formatoEixo: v => `${Math.round(v * 100)}%`, aria: 'Margem do PED-001 a cada foto',
+      vazio: '<p class="muted">A evolução da margem do PED-001 aparece depois de duas fotos com o pedido calculado.</p>',
+    });
   }
   function stageOfLearning(l) {
     const n = l.name || ''; if (/check[\s_-]?in/i.test(n)) return 'conexao'; if (/pitch/i.test(n)) return 'pitch';
@@ -1660,25 +1666,29 @@
       <div class="cockpit-cabeca"><div><h2 style="font-size:clamp(1.6rem,3vw,2.3rem)">Cockpit executivo</h2><p class="muted" style="${opts.telao ? 'color:#CFC8EA' : ''}">${allSnaps.length} foto(s) do painel · ${S.brain.total} arquivo(s) no Company Brain${aiRunning ? ' · inferindo indicadores com Gemini…' : ai.updatedAt ? ` · IA atualizada às ${hora(ai.updatedAt)}` : ''}</p></div>
         ${opts.owner && o ? `<div class="linha-acoes"><button type="button" class="btn mini primario" data-act="infer" ${aiRunning ? 'disabled' : ''}>${aiRunning ? 'Inferindo com IA…' : 'Inferir com IA'}</button><a class="btn mini" href="/api/rooms/${S.room.id}/relatorio.csv?k=${o.key}">Baixar pedidos (CSV)</a><a class="btn mini" href="/api/rooms/${S.room.id}/relatorio.json?k=${o.key}">Baixar relatório (JSON)</a></div>` : ''}</div>
       <div class="kpis">${destaque}
-        ${kpi('Receita realizada', val(k.receitaRealizada, brl), sub(`${k.entreguesN || 0} pedido(s) entregues completos`, 'receitaRealizada'))}
+        ${kpi('Receita realizada', val(k.receitaRealizada, brl), sub(`${k.entreguesN || 0} pedido(s) entregues completos`, 'receitaRealizada'), '', k.receitaRealizada && k.carteira ? { fracao: k.receitaRealizada / k.carteira, aria: `${Math.round((k.receitaRealizada / k.carteira) * 100)}% da carteira entregue` } : null)}
         ${kpi('Caixa líquido', val(k.caixa, brl), sub('recebido menos pago; caixa não é resultado', 'caixa'))}
         ${kpi('Carteira aprovada', val(k.carteira, brl), sub(`${k.carteiraN || 0} pedido(s)`, 'carteira'))}
         ${kpi('Propostas em aberto', val(k.pipeline, brl), sub(`${k.pipelineN || 0} pedido(s)`, 'pipeline'))}
-        ${kpi('Conversão', val(k.conversao, pct), sub(k.conversaoBase ? `${k.conversaoBase} decididos` : '', 'conversao'))}
-        ${kpi('Pontualidade', val(k.pontualidade, pct), sub(k.pontualidadeBase ? `${k.pontualidadeBase} entregues no prazo` : '', 'pontualidade'))}
-        ${kpi('Satisfação', val(k.satisfacao, dec), sub(`amostra: ${k.satisfacaoN || 0} nota(s)`, 'satisfacao'))}
+        ${kpi('Conversão', val(k.conversao, pct), sub(k.conversaoBase ? `${k.conversaoBase} decididos` : '', 'conversao'), '', k.conversao !== null && k.conversao !== undefined ? { fracao: k.conversao } : null)}
+        ${kpi('Pontualidade', val(k.pontualidade, pct), sub(k.pontualidadeBase ? `${k.pontualidadeBase} entregues no prazo` : '', 'pontualidade'), '', k.pontualidade !== null && k.pontualidade !== undefined ? { fracao: k.pontualidade, classe: k.pontualidade < 0.9 ? 'alerta' : 'ok' } : null)}
+        ${kpi('Satisfação', val(k.satisfacao, dec), sub(`amostra: ${k.satisfacaoN || 0} nota(s)`, 'satisfacao'), '', k.satisfacao !== null && k.satisfacao !== undefined ? { fracao: k.satisfacao / 5, aria: `${dec(k.satisfacao)} de 5` } : null)}
         ${kpi('Alertas ativos', val(k.alertas, x => String(x)), sub(alertsSub, 'alertas'))}
       </div>
       <div class="grade-2" style="align-items:start">
-        <div class="painel grafico"><h3>Margem prevista por pedido</h3>${barChart(orders)}</div>
-        <div class="painel grafico"><h3>Margem do PED-001 a cada foto</h3>${lineChart(snaps)}</div>
+        <div class="painel grafico"><h3>Margem prevista por pedido</h3>
+          <div class="resumo-grafico"><strong>${k.margemCarteira !== null && k.margemCarteira !== undefined ? pct1(k.margemCarteira) : (k.margemAncora !== null && k.margemAncora !== undefined ? pct1(k.margemAncora) : 'sem dados')}</strong><span>${k.margemCarteira !== null && k.margemCarteira !== undefined ? 'margem da carteira aprovada' : 'margem do pedido âncora PED-001'}</span></div>
+          ${barChart(orders)}${orders.some(o => o.margem !== null && o.margem !== undefined) ? Biti9Charts.legenda([{ rotulo: 'PED-001, pedido âncora', cor: 'var(--primary-base)' }, { rotulo: 'abaixo do mínimo', cor: 'var(--red-base)' }, { rotulo: 'demais pedidos', cor: 'var(--neutral-300)' }]) : ''}</div>
+        <div class="painel grafico"><h3>Margem do PED-001 a cada foto</h3>
+          <div class="resumo-grafico"><strong>${k.margemAncora !== null && k.margemAncora !== undefined ? `${(k.margemAncora * 100).toFixed(2).replace('.', ',')}%` : 'sem dados'}</strong><span>margem do pedido âncora agora; o mínimo do Manual é 30%</span></div>
+          ${lineChart(snaps, k.margemAncora)}</div>
       </div>
       <div class="painel"><h3>Antes e depois</h3><div class="tabela-rolagem"><table class="tabela"><thead><tr><th>Foto</th><th>Hora</th><th class="n">Propostas</th><th class="n">Carteira</th><th class="n">Receita real.</th><th class="n">Resultado</th><th class="n">Caixa</th><th class="n">Margem PED-001</th><th class="n">Arquivos</th></tr></thead><tbody>
         ${snaps.map(s => { const q = s.kpis || {}; return `<tr><td>${esc(s.label)}</td><td>${hora(s.at)}</td><td class="n">${brl(q.pipeline) || 'sem dados'}</td><td class="n">${brl(q.carteira) || 'sem dados'}</td><td class="n">${brl(q.receitaRealizada) || 'sem dados'}</td><td class="n">${brl(q.resultado) || 'sem dados'}</td><td class="n">${brl(q.caixa) || 'sem dados'}</td><td class="n">${pct(q.margemAncora) || 'sem dados'}</td><td class="n">${s.arquivos}</td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">As fotos são tiradas automaticamente no play e no fim de cada etapa.</td></tr>'}
         <tr><td><strong>Agora</strong></td><td>${hora(Date.now())}</td><td class="n"><strong>${brl(k.pipeline) || 'sem dados'}</strong></td><td class="n"><strong>${brl(k.carteira) || 'sem dados'}</strong></td><td class="n"><strong>${brl(k.receitaRealizada) || 'sem dados'}</strong></td><td class="n"><strong>${brl(k.resultado) || 'sem dados'}</strong></td><td class="n"><strong>${brl(k.caixa) || 'sem dados'}</strong></td><td class="n"><strong>${pct(k.margemAncora) || 'sem dados'}</strong></td><td class="n"><strong>${S.files.filter(f => (AREAS.includes(f.area) || f.area === 'ceo') && !['kit', 'carta'].includes(f.kind)).length}</strong></td></tr>
       </tbody></table></div>${first ? '' : ''}</div>
       <div class="grade-2" style="align-items:start">
-        <div class="painel"><h3>Desempenho das áreas</h3><table class="tabela"><thead><tr><th>Área</th><th class="n">Arquivos</th><th class="n">Entregas</th><th class="n">Aprendizados</th></tr></thead><tbody>${areasPerf}</tbody></table></div>
+        <div class="painel"><h3>Desempenho das áreas</h3>${Biti9Charts.empilhada({ itens: AREAS.filter(a => S.mesas[a].active).map(a => ({ rotulo: S.areas[a].nome, valor: S.files.filter(f => f.area === a && !['kit', 'carta'].includes(f.kind)).length, cor: COR[a] })), formato: v => `${v} arquivo(s)`, aria: 'Arquivos publicados por área' })}<div style="height:20px"></div><table class="tabela"><thead><tr><th>Área</th><th class="n">Arquivos</th><th class="n">Entregas</th><th class="n">Aprendizados</th></tr></thead><tbody>${areasPerf}</tbody></table></div>
         <div class="painel"><h3>Riscos e alertas</h3>${(alerts.length || generalAlerts.length) ? `<ul class="alertas-lista">${alerts.map(x => `<li><strong>${esc(x.pedido)}</strong>: ${esc(x.alertas.join('; '))}</li>`).join('')}${generalAlerts.map(a => `<li><strong>Repositório (IA)</strong>: ${esc(a)}</li>`).join('')}</ul>` : '<p class="muted">Nenhum alerta nos pedidos registrados.</p>'}${ai.summary ? `<p class="ai-summary-note"><strong>Leitura por IA (${esc(ai.model || 'Gemini')}):</strong> ${esc(ai.summary)}</p>` : ''}${ai.error && opts.owner ? `<div class="aviso small">${esc(ai.error)}</div>` : ''}</div>
       </div>
       <div class="painel"><h3>Pedidos (versão vigente no Company Brain)</h3><div class="tabela-rolagem"><table class="tabela"><thead><tr><th>Pedido</th><th>Cliente</th><th>Status</th><th>Decisão</th><th class="n">Receita</th><th class="n">Custo prev.</th><th class="n">Margem</th><th class="n">Custo real</th><th class="n">Recebido</th><th class="n">Pago</th><th class="n">Entrega</th><th class="n">Nota</th></tr></thead><tbody>

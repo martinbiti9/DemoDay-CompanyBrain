@@ -3,10 +3,10 @@
   const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 });
   const decimal = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
   const metrics = [
-    ['receitaRealizada', 'Receita realizada', '#ffc46b', v => money.format(v)],
-    ['caixa', 'Caixa líquido', '#b997ff', v => money.format(v)],
-    ['pontualidade', 'Entregas no prazo', '#56dfd2', v => percent.format(v)],
-    ['satisfacao', 'Satisfação dos clientes', '#81abff', v => decimal.format(v) + ' / 10'],
+    ['receitaRealizada', 'Receita realizada', '#f2ae40', v => money.format(v)],
+    ['caixa', 'Caixa líquido', '#cac2ff', v => money.format(v)],
+    ['pontualidade', 'Entregas no prazo', '#1be0ce', v => percent.format(v)],
+    ['satisfacao', 'Satisfação dos clientes', '#c2d6ff', v => decimal.format(v) + ' / 10'],
   ];
   const zones = [['com', 'Comercial'], ['ops', 'Operações'], ['ceo', 'Diretoria'], ['cs', 'Pós-Vendas'], ['fin', 'Financeiro']];
   function mount(root, brand) {

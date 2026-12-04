@@ -38,42 +38,27 @@
     return out.join('');
   }
 
+  const pct1 = v => `${(v * 100).toFixed(1).replace('.', ',')}%`;
+  // Gráficos no padrão do BITi9 Design System (biti9-charts.js).
   function barChart(orders) {
     const data = (orders || []).filter(o => o.margem !== null && o.margem !== undefined);
     if (!data.length) return '<p class="small muted">O gráfico aparece a partir da Rodada 1, quando os bots publicam as propostas e custos.</p>';
-    const W = 540, H = 200, pad = 32, max = Math.max(0.45, ...data.map(o => o.margem)) * 1.12;
-    const bw = Math.min(48, (W - pad * 2) / data.length * 0.58);
-    const step = (W - pad * 2) / data.length;
-    const y = v => H - pad - (v / max) * (H - pad * 2);
-    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Margem prevista por pedido">
-      <line x1="${pad}" x2="${W - pad / 2}" y1="${y(0)}" y2="${y(0)}" stroke="#B9BDCC"/>
-      <line x1="${pad}" x2="${W - pad / 2}" y1="${y(0.3)}" y2="${y(0.3)}" stroke="#C2410C" stroke-dasharray="5 4"/>
-      <text x="${W - pad / 2}" y="${y(0.3) - 6}" text-anchor="end" font-size="11" fill="#C2410C">mínimo 30%</text>
-      ${data.map((o, i) => {
-        const x = pad + i * step + (step - bw) / 2;
-        const yy = y(Math.max(0, o.margem));
-        return `<rect x="${x}" y="${yy}" width="${bw}" height="${Math.max(2, y(0) - yy)}" rx="3" fill="${o.margem < 0.3 ? '#C2410C' : '#1D1A2B'}"/>
-          <text x="${x + bw / 2}" y="${yy - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="#1D1A2B">${(o.margem * 100).toFixed(1).replace('.', ',')}%</text>
-          <text x="${x + bw / 2}" y="${H - pad + 15}" text-anchor="middle" font-size="10.5" fill="#565170">${esc(o.pedido)}</text>`;
-      }).join('')}
-    </svg>`;
+    const top = Math.max(0.5, Math.ceil(Math.max(...data.map(o => o.margem)) * 10) / 10);
+    return window.Biti9Charts.barras({
+      itens: data.map(o => ({ rotulo: o.pedido, valor: Math.max(0, o.margem), destaque: o.pedido === 'PED-001', alerta: o.margem < 0.3, dica: `${o.pedido} · ${pct1(o.margem)}` })),
+      max: top, ticks: [0, Math.round(top * 50) / 100, top], ref: { valor: 0.3, rotulo: 'mínimo 30%' },
+      formato: pct1, formatoEixo: v => `${Math.round(v * 100)}%`, aria: 'Margem prevista por pedido', altura: 260, largura: 440,
+    });
   }
 
   function lineChart(snaps) {
-    const pts = (snaps || []).map((s, i) => ({ i, v: s.kpis ? s.kpis.margemAncora : null, l: s.label })).filter(p => p.v !== null && p.v !== undefined);
-    if (pts.length < 2) return '<p class="small muted">Avance até o Checkpoint CEO e a Rodada 2A para acompanhar a curva de margem do PED-001 (31,11% → 22,22% → 30,00%).</p>';
-    const W = 540, H = 200, pad = 34;
-    const n = Math.max(1, pts.length - 1);
-    const x = idx => pad + (idx / n) * (W - pad * 2);
-    const max = 0.42, min = 0.16;
-    const y = v => H - pad - ((Math.min(max, Math.max(min, v)) - min) / (max - min)) * (H - pad * 2);
-    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolução da margem do PED-001">
-      <line x1="${pad}" x2="${W - pad}" y1="${y(0.3)}" y2="${y(0.3)}" stroke="#C2410C" stroke-dasharray="5 4"/>
-      <text x="${W - pad}" y="${y(0.3) - 6}" text-anchor="end" font-size="11" fill="#C2410C">mínimo 30%</text>
-      <polyline fill="none" stroke="#F2A900" stroke-width="3.5" stroke-linejoin="round" points="${pts.map((p, idx) => `${x(idx)},${y(p.v)}`).join(' ')}"/>
-      ${pts.map((p, idx) => `<circle cx="${x(idx)}" cy="${y(p.v)}" r="5.5" fill="${p.v < 0.3 ? '#C2410C' : '#1D1A2B'}"/>
-        <text x="${x(idx)}" y="${y(p.v) - 10}" text-anchor="middle" font-size="11" font-weight="700" fill="#1D1A2B">${(p.v * 100).toFixed(2).replace('.', ',')}%</text>`).join('')}
-    </svg>`;
+    const pontos = (snaps || []).map(sn => ({ rotulo: /Antes/i.test(sn.label || '') ? 'Início' : String(sn.label || '').split(' · ')[0], valor: sn.kpis ? sn.kpis.margemAncora : null }))
+      .filter(p => p.valor !== null && p.valor !== undefined);
+    return window.Biti9Charts.linha({
+      pontos, min: 0.15, max: 0.45, ticks: [0.15, 0.3, 0.45], ref: { valor: 0.3, rotulo: 'mínimo 30%' }, altura: 250, largura: 360,
+      formato: v => `${(v * 100).toFixed(2).replace('.', ',')}%`, formatoEixo: v => `${Math.round(v * 100)}%`, aria: 'Evolução da margem do PED-001',
+      vazio: '<p class="small muted">Avance até o Checkpoint CEO e a Rodada 2A para acompanhar a curva de margem do PED-001 (31,11% → 22,22% → 30,00%).</p>',
+    });
   }
 
   function mount(root, brandHtml, userControlsHtml) {

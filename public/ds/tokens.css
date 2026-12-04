@@ -1,0 +1,289 @@
+/* =====================================================================
+   BITi9 Design System Core v1.0 — tokens CSS
+   Exportado do Figma "[BITi9] Design System Core v1.0" em 2026-11-23.
+   Fonte: variáveis (Foundations / Tokens / Pick Theme), text styles,
+   effect styles e grid styles do arquivo.
+
+   Uso:
+     <html data-theme="light" data-brand="blue">   (padrão)
+     <html data-theme="dark"  data-brand="purple">
+   ===================================================================== */
+
+/* Inter servida localmente (OFL), sem depender do Google Fonts no evento. */
+@font-face { font-family: "Inter"; font-style: normal; font-display: swap; font-weight: 100 900; src: url(/fonts/inter-latin-wght-normal.woff2) format("woff2-variations"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Inter"; font-style: normal; font-display: swap; font-weight: 100 900; src: url(/fonts/inter-latin-ext-wght-normal.woff2) format("woff2-variations"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+/* "Inter Display" é usada nos títulos H1, H2 e H6. Se não estiver
+   disponível, cai para Inter (Inter 4 já traz o corte Display via opsz). */
+
+:root {
+  /* ---------- Foundations: paleta primitiva ---------- */
+  --neutral-900: #0a0d14;
+  --neutral-800: #161922;
+  --neutral-700: #20232d;
+  --neutral-600: #31353f;
+  --neutral-500: #525866;
+  --neutral-400: #868c98;
+  --neutral-300: #cdd0d5;
+  --neutral-200: #e2e4e9;
+  --neutral-150: #eeeff2;
+  --neutral-100: #f6f8fa;
+  --neutral-0:   #ffffff;
+
+  --brand-blue-darker:  #162664;
+  --brand-blue-dark:    #253ea7;
+  --brand-blue-base:    #375dfb;
+  --brand-blue-light:   #c2d6ff;
+  --brand-blue-lighter: #ebf1ff;
+
+  --brand-purple-darker:  #2b1664;
+  --brand-purple-dark:    #5a36bf;
+  --brand-purple-base:    #6e3ff3;
+  --brand-purple-light:   #cac2ff;
+  --brand-purple-lighter: #eeebff;
+
+  --brand-aqua-darker:  #115f58;
+  --brand-aqua-dark:    #18958a;
+  --brand-aqua-base:    #1be0ce;
+  --brand-aqua-light:   #c9f7f3;
+  --brand-aqua-lighter: #e8fcfb;
+
+  --orange-darker:  #6e330c;
+  --orange-dark:    #c2540a;
+  --orange-base:    #f17b2c;
+  --orange-light:   #ffdac2;
+  --orange-lighter: #fef3eb;
+
+  --red-darker:  #710e21;
+  --red-dark:    #af1d38;
+  --red-base:    #df1c41;
+  --red-light:   #f8c9d2;
+  --red-lighter: #fdedf0;
+
+  --green-darker:  #176448;
+  --green-dark:    #2d9f75;
+  --green-base:    #38c793;
+  --green-light:   #cbf5e5;
+  --green-lighter: #effaf6;
+
+  --yellow-darker:  #693d11;
+  --yellow-dark:    #b47818;
+  --yellow-base:    #f2ae40;
+  --yellow-light:   #fbdfb1;
+  --yellow-lighter: #fef7ec;
+
+  --pink-darker:  #620f6c;
+  --pink-dark:    #9c23a9;
+  --pink-base:    #e255f2;
+  --pink-light:   #f9c2ff;
+  --pink-lighter: #fdebff;
+
+  --teal-darker:  #164564;
+  --teal-dark:    #1f87ad;
+  --teal-base:    #35b9e9;
+  --teal-light:   #c2efff;
+  --teal-lighter: #ebfaff;
+
+  /* Aliases: nos componentes aparecem "blue/*" e "purple/*"
+     (biblioteca externa). Os valores batem com brand-blue / brand-purple. */
+  --blue-darker:  var(--brand-blue-darker);
+  --blue-dark:    var(--brand-blue-dark);
+  --blue-base:    var(--brand-blue-base);
+  --blue-light:   var(--brand-blue-light);
+  --blue-lighter: var(--brand-blue-lighter);
+  --purple-darker:  var(--brand-purple-darker);
+  --purple-dark:    var(--brand-purple-dark);
+  --purple-base:    var(--brand-purple-base);
+  --purple-light:   var(--brand-purple-light);
+  --purple-lighter: var(--brand-purple-lighter);
+
+  /* ---------- Typography ---------- */
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Inter Display", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+
+  /* ---------- Radius (valores usados nos componentes) ---------- */
+  --radius-4: 4px;    /* tooltip, file format tag */
+  --radius-6: 6px;    /* tag, status badge, compact button, pagination cell */
+  --radius-8: 8px;    /* dropdown item, button X-Small/Small, alert, day cell */
+  --radius-10: 10px;  /* button Medium, input, dropdown, accordion */
+  --radius-12: 12px;  /* card, text area, file upload */
+  --radius-16: 16px;  /* date picker, tab menu vertical card */
+  --radius-full: 999px;
+
+  /* ---------- Spacing (grid base de 4px) ---------- */
+  --space-0: 0px;
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-2-5: 10px;
+  --space-3: 12px;
+  --space-3-5: 14px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* ---------- Shadows (effect styles) ---------- */
+  --shadow-x-small: 0px 1px 2px 0px rgba(228, 229, 231, 0.24);
+  --shadow-small:   0px 2px 4px 0px rgba(27, 28, 29, 0.04);
+  --shadow-medium:  0px 16px 32px -12px rgba(88, 92, 95, 0.10);
+  --shadow-large:   0px 16px 40px -8px rgba(88, 92, 95, 0.16);
+  --shadow-x-large: 0px 24px 56px -4px rgba(88, 92, 95, 0.16);
+  --shadow-2x-large: 0px 40px 96px -8px rgba(88, 92, 95, 0.20);
+
+  --shadow-button-important: 0px 1px 2px 0px rgba(82, 88, 102, 0.06);
+  --shadow-button-primary:   0px 1px 2px 0px rgba(55, 93, 251, 0.08);
+  --shadow-button-error:     0px 1px 2px 0px rgba(233, 53, 53, 0.08);
+  --shadow-focus-important:  0px 0px 0px 2px #ffffff, 0px 0px 0px 4px #e4e5e7;
+  --shadow-focus-primary:    0px 0px 0px 2px #ffffff, 0px 0px 0px 4px #e2e5f2;
+  --shadow-focus-error:      0px 0px 0px 2px #ffffff, 0px 0px 0px 4px #ffeceb;
+  --shadow-fancy-neutral: 0px 0px 0px 1px #242628, 0px 1px 2px 0px rgba(27, 28, 29, 0.48);
+  --shadow-fancy-blue:    0px 0px 0px 1px #375dfb, 0px 1px 2px 0px rgba(37, 62, 167, 0.48);
+  --shadow-fancy-purple:  0px 0px 0px 1px #6e3ff3, 0px 1px 2px 0px rgba(90, 54, 191, 0.48);
+  --shadow-fancy-red:     0px 0px 0px 1px #e93535, 0px 1px 2px 0px rgba(175, 29, 29, 0.48);
+
+  --shadow-tooltip: 0px 1px 2px 0px rgba(228, 229, 231, 0.24), 0px 12px 24px 0px rgba(134, 140, 152, 0.12);
+
+  --shadow-toggle: 0px 2px 4px 0px rgba(27, 28, 29, 0.02), 0px 6px 10px 0px rgba(27, 28, 29, 0.06), inset 0px -3px 3px 0px rgba(228, 229, 231, 0.48);
+  --shadow-toggle-bg: inset 0px 4px 4px 0px rgba(15, 15, 16, 0.06);
+  --shadow-toggle-active: 0px 2px 4px 0px rgba(22, 38, 100, 0.08), 0px 4px 8px 0px rgba(22, 38, 100, 0.08), 0px 6px 10px 0px rgba(22, 38, 100, 0.08), inset 0px -3px 3px 0px #e4e5e7;
+  --shadow-toggle-active-bg: inset 0px 4px 4px 0px rgba(15, 15, 16, 0.12);
+  --shadow-switch-toggle-active: 0px 2px 4px 0px rgba(27, 28, 29, 0.02), 0px 6px 10px 0px rgba(27, 28, 29, 0.06);
+
+  --shadow-radio-checkbox: 0px 2px 2px 0px rgba(27, 28, 29, 0.12);
+  --shadow-radio-checkbox-active-bg: inset 0px 2px 2px 0px rgba(22, 38, 100, 0.32);
+  --shadow-radio-dot-active: 0px 2px 2px 0px rgba(27, 28, 29, 0.12), inset 0px -2px 3px 0px #cfd1d3;
+  --shadow-radio-checkbox-disabled: inset 0px 2px 2px 0px rgba(15, 15, 16, 0.08);
+
+  /* ---------- Overlay / gradientes ---------- */
+  --overlay-modal: rgba(2, 13, 23, 0.19);
+  --gradient-fancy-default: linear-gradient(180deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0) 100%);
+
+  /* ---------- Layout (grid styles, base 1440) ---------- */
+  --grid-columns: 12;
+  --grid-gutter: 24px;
+  --sidebar-expanded: 272px;
+  --sidebar-collapsed: 80px;
+  --sidebar-submenu: 344px;
+}
+
+/* =====================================================================
+   Tokens semânticos — modo claro ("Blue Theme" no Figma)
+   ===================================================================== */
+:root,
+[data-theme="light"] {
+  --bg-strong-900:  var(--neutral-900);
+  --bg-surface-700: var(--neutral-700);
+  --bg-soft-200:    var(--neutral-200);
+  --bg-weak-100:    var(--neutral-100);
+  --bg-white-0:     var(--neutral-0);
+
+  --text-main-900:     var(--neutral-900);
+  --text-sub-500:      var(--neutral-500);
+  --text-soft-400:     var(--neutral-400);
+  --text-disabled-300: var(--neutral-300);
+  --text-white-0:      var(--neutral-0);
+
+  --stroke-strong-900:   var(--neutral-900);
+  --stroke-sub-300:      var(--neutral-300);
+  --stroke-soft-200:     var(--neutral-200);
+  --stroke-disabled-100: var(--neutral-100);
+  --stroke-white-0:      var(--neutral-0);
+
+  --icon-strong-900:   var(--neutral-900);
+  --icon-sub-500:      var(--neutral-500);
+  --icon-soft-400:     var(--neutral-400);
+  --icon-disabled-300: var(--neutral-300);
+  --icon-white-0:      var(--neutral-0);
+}
+
+/* Modo escuro ("Dark Mode" no Figma) */
+[data-theme="dark"] {
+  --bg-strong-900:  var(--neutral-0);
+  --bg-surface-700: var(--neutral-200);
+  --bg-soft-200:    var(--neutral-600);
+  --bg-weak-100:    var(--neutral-700);
+  --bg-white-0:     var(--neutral-800);
+
+  --text-main-900:     var(--neutral-0);
+  --text-sub-500:      var(--neutral-300);
+  --text-soft-400:     var(--neutral-400);
+  --text-disabled-300: var(--neutral-600);
+  --text-white-0:      var(--neutral-900);
+
+  --stroke-strong-900:   var(--neutral-0);
+  --stroke-sub-300:      var(--neutral-600);
+  --stroke-soft-200:     var(--neutral-700);
+  --stroke-disabled-100: var(--neutral-800);
+  --stroke-white-0:      var(--neutral-800);
+
+  --icon-strong-900:   var(--neutral-0);
+  --icon-sub-500:      var(--neutral-400);
+  --icon-soft-400:     var(--neutral-500);
+  --icon-disabled-300: var(--neutral-600);
+  --icon-white-0:      var(--neutral-900);
+}
+
+/* Estados (iguais nos dois modos) */
+:root {
+  --state-success:     var(--green-base);
+  --state-warning:     var(--orange-base);
+  --state-error:       var(--red-base);
+  --state-information: var(--blue-base);
+  --state-away:        var(--yellow-base);
+  --state-feature:     var(--brand-purple-base);
+  --state-neutral:     var(--neutral-400);
+  --state-verified:    var(--teal-base);
+}
+
+/* =====================================================================
+   Cor primária — coleção "Pick Theme" (azul é o padrão)
+   ===================================================================== */
+:root,
+[data-brand="blue"] {
+  --primary-darker:  var(--brand-blue-darker);
+  --primary-dark:    var(--brand-blue-dark);
+  --primary-base:    var(--brand-blue-base);
+  --primary-light:   var(--brand-blue-light);
+  --primary-lighter: var(--brand-blue-lighter);
+}
+[data-brand="purple"] {
+  --primary-darker:  var(--brand-purple-darker);
+  --primary-dark:    var(--brand-purple-dark);
+  --primary-base:    var(--brand-purple-base);
+  --primary-light:   var(--brand-purple-light);
+  --primary-lighter: var(--brand-purple-lighter);
+}
+
+/* =====================================================================
+   Text styles — classes utilitárias
+   ===================================================================== */
+.title-h1 { font: 500 56px/64px var(--font-display); letter-spacing: -0.01em; }
+.title-h2 { font: 500 48px/56px var(--font-display); letter-spacing: -0.01em; }
+.title-h3 { font: 500 40px/48px var(--font-sans);    letter-spacing: -0.01em; }
+.title-h4 { font: 500 32px/40px var(--font-sans);    letter-spacing: 0; }
+.title-h5 { font: 500 24px/32px var(--font-sans);    letter-spacing: 0; }
+.title-h6 { font: 500 20px/28px var(--font-display); letter-spacing: 0; }
+
+.label-xl { font: 500 24px/32px var(--font-sans); letter-spacing: -0.015em; }
+.label-lg { font: 500 18px/24px var(--font-sans); letter-spacing: -0.015em; }
+.label-md { font: 500 16px/24px var(--font-sans); letter-spacing: -0.011em; }
+.label-sm { font: 500 14px/20px var(--font-sans); letter-spacing: -0.006em; }
+.label-xs { font: 500 12px/16px var(--font-sans); letter-spacing: 0; }
+
+.paragraph-xl { font: 400 24px/32px var(--font-sans); letter-spacing: -0.015em; }
+.paragraph-lg { font: 400 18px/24px var(--font-sans); letter-spacing: -0.015em; }
+.paragraph-md { font: 400 16px/24px var(--font-sans); letter-spacing: -0.011em; }
+.paragraph-sm { font: 400 14px/20px var(--font-sans); letter-spacing: -0.006em; }
+.paragraph-xs { font: 400 12px/16px var(--font-sans); letter-spacing: 0; }
+
+.subheading-md  { font: 500 16px/24px var(--font-sans); letter-spacing: 0.06em; text-transform: uppercase; }
+.subheading-sm  { font: 500 14px/20px var(--font-sans); letter-spacing: 0.06em; text-transform: uppercase; }
+.subheading-xs  { font: 500 12px/16px var(--font-sans); letter-spacing: 0.04em; text-transform: uppercase; }
+.subheading-2xs { font: 500 11px/12px var(--font-sans); letter-spacing: 0.02em; text-transform: uppercase; }
+
+.docs-label     { font: 500 18px/32px var(--font-sans); letter-spacing: -0.015em; }
+.docs-paragraph { font: 400 18px/32px var(--font-sans); letter-spacing: -0.015em; }
