@@ -33,15 +33,11 @@ function save() {
   }, 400);
 }
 
-function createRoom({ name, areas, agentes }) {
+function createRoom({ name, areas }) {
   const id = crypto.randomBytes(5).toString('hex');
-  // Mesas sem pessoas viram agentes de IA (a não ser que o mediador desligue a opção): nenhum processo fica sem dono.
-  // Sem nenhuma mesa humana e com agentes, os quatro agentes jogam e o mediador assiste como CEO.
-  const completar = agentes !== false;
-  const lista = Array.isArray(areas) ? areas.filter(a => C.AREA_KEYS.includes(a)) : C.AREA_KEYS;
-  const active = lista.length || completar ? lista : C.AREA_KEYS;
+  const active = (Array.isArray(areas) && areas.length ? areas : C.AREA_KEYS).filter(a => C.AREA_KEYS.includes(a));
   const mesas = {};
-  C.AREA_KEYS.forEach(k => { const humana = active.includes(k); mesas[k] = { code: uniqueCode(), active: humana || completar, agente: !humana && completar }; });
+  C.AREA_KEYS.forEach(k => { mesas[k] = { code: uniqueCode(), active: active.includes(k) }; });
   const room = {
     id, name: String(name || 'Sessão Company Brain').slice(0, 80), createdAt: Date.now(),
     ownerKey: crypto.randomBytes(18).toString('hex'), telaoCode: uniqueCode(), mesas,

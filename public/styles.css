@@ -273,26 +273,3 @@ p { margin: 0 0 .75em; max-width: 72ch; }
 .decisao-time.feita { background: color-mix(in srgb, var(--area) 6%, #fff); }
 .decisao-time .resp { font-size: 1.05rem; font-weight: 650; margin-bottom: .3rem; }
 .fontes .checks li span:first-child { min-width: 0; }
-
-/* ---------- Agentes de IA ---------- */
-.selo-ia { display: inline-flex; align-items: center; gap: .3rem; font-size: .72rem; font-weight: 760; letter-spacing: .02em; padding: .12rem .5rem; border-radius: 999px; background: #1D1A2B; color: #F2A900; vertical-align: middle; }
-.selo-ia::before { content: ""; width: .45rem; height: .45rem; border-radius: 50%; background: #F2A900; }
-.operador { display: flex; gap: .35rem; margin: .45rem 0; }
-.agente-feed { margin-top: .5rem; font-size: .84rem; }
-.agente-estado { display: flex; align-items: center; gap: .45rem; font-weight: 680; }
-.agente-estado .pulso { width: .55rem; height: .55rem; border-radius: 50%; background: #9A95AE; flex: none; }
-.agente-estado.ativo .pulso { background: #F2A900; animation: pulso-ia 1.2s ease-in-out infinite; }
-@keyframes pulso-ia { 0%, 100% { box-shadow: 0 0 0 0 #F2A90080; } 50% { box-shadow: 0 0 0 6px #F2A90000; } }
-@media (prefers-reduced-motion: reduce) { .agente-estado.ativo .pulso { animation: none; } }
-.agente-feed ol { list-style: none; padding: 0; margin: .4rem 0 0; display: grid; gap: .3rem; }
-.agente-feed li { line-height: 1.35; color: var(--tinta-2, #4A4560); }
-.agente-feed .passo { display: inline-block; font-size: .7rem; font-weight: 760; padding: 0 .35rem; border-radius: 4px; background: #EFEAF8; color: #3B3355; margin-right: .2rem; }
-.agente-feed .passo.decidindo { background: #FFF1CC; color: #6B4A00; }
-.agente-feed .passo.salvando { background: #DDF3E6; color: #14532D; }
-.agente-feed.escuro li { color: #E6E1F5; }
-.agente-feed.escuro .agente-estado { color: #fff; }
-.agente-feed.escuro .passo { background: #3A2F57; color: #F2E9FF; }
-.agente-feed.escuro .passo.decidindo { background: #5A4300; color: #FFE7A3; }
-.agente-feed.escuro .passo.salvando { background: #164A2E; color: #C9F5DA; }
-.colunas-mesa .cm.ia { outline: 1.5px dashed #F2A90099; outline-offset: -5px; }
-.agente-banner { border: 2px dashed #1D1A2B; }

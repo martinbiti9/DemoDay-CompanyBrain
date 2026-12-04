@@ -10,7 +10,7 @@ O jogo pode ser aplicado em eventos, workshops ou em casa.
 
 1. **O mediador cria a sala** e recebe uma chave secreta (fica no navegador dele). Não há login.
 2. **Escolhe onde fica o Company Brain** (GitHub, Google Drive, OneDrive ou pasta local) e clica em **Criar estrutura**: o jogo grava o Manual da empresa (código de verificação `BAOBA-26`), as pastas das mesas, as caixas de entrada e os kits com os prompts.
-3. **O jogo gera um código de 6 caracteres por mesa** (e um código de telão). Cada mesa entra com o código ou pelo QR code, em quantos aparelhos quiser. **Mesa sem pessoas vira agente de IA** (veja abaixo), para nenhum processo ficar sem dono.
+3. **O jogo gera um código de 6 caracteres por mesa** (e um código de telão). Cada mesa entra com o código ou pelo QR code, em quantos aparelhos quiser.
 4. **O mediador dá play.** Todas as telas mudam juntas. Cada mesa recebe a carta da rodada (só ela recebe), as fontes de rodadas anteriores, dois prompts para copiar e a **pergunta que o time decide**. **Em toda etapa as quatro mesas têm o que fazer, e dentro de uma rodada nenhuma mesa depende de outra.**
 5. **O time decide no jogo.** O Prompt 1 faz a IA analisar e terminar com as opções; o time escolhe na tela da mesa; o Prompt 2 já sai com a decisão e pede à IA os arquivos da rodada. A decisão fica gravada em `Decisões do time` e aparece no cockpit.
 6. **O mediador lança rodadas extras quando quiser**: uma pergunta ou ação nova que todas as mesas executam, entrando agora ou depois da etapa atual.
@@ -53,20 +53,6 @@ Na sala do mediador, o painel **Rodadas extras sob demanda** lança uma pergunta
 ![Rodada extra no telão](docs/rodada-extra-telao.jpg)
 
 O pedido âncora conta a história entre as rodadas: proposta com 10% de desconto na R1; na R2, Operações registra o reajuste do fornecedor e a margem cai para **22,22%**, enquanto o Financeiro, sem saber, recomenda com o custo antigo; no checkpoint, o CEO vê os dois números na fonte e marca Revisar; na R3, o Comercial revisa o contrato e a margem volta a **30%**.
-
-### Mesas sem pessoas: agentes de IA
-
-Ao criar a sala, marque as mesas que terão pessoas. Com a opção **Completar as mesas sem pessoas com agentes de IA** (ligada por padrão), cada mesa desmarcada é jogada por um agente. Sem nenhuma mesa marcada, os quatro agentes jogam e o mediador assiste como CEO.
-
-- **Mesma regra das pessoas:** em cada etapa o agente lê a própria carta e as fontes que existiam no Company Brain no início dela, analisa, responde à pergunta do time e salva os artefatos na pasta da mesa. Nada do que outra mesa faz na mesma rodada entra no trabalho dele.
-- **Dados sintéticos coerentes:** os registros de pedidos são calculados a partir das fontes (as propostas que a mesa humana salvou, o custo registrado por Operações, as decisões do CEO), para que o processo siga e o cockpit feche certo. Fonte ausente não trava: o agente segue com a regra do Manual e registra a lacuna.
-- **Com IA configurada** (`LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`), o agente pede à IA o texto dos documentos, com os prompts da mesa e o contexto do Company Brain. Sem IA, usa um gerador sintético. Os registros de pedidos nunca vêm da IA.
-- **Onde ver:** no telão, cada mesa com agente mostra o selo "Agente IA", o que está fazendo (lendo, analisando, decidindo, salvando) e as últimas ações; na sala de controle, a mesma atividade e a decisão do agente; no **Grafo**, os arquivos dos agentes aparecem com borda tracejada e o prefixo IA, com filtro por autor. O botão **Mostrar o Grafo no telão** leva o Grafo para o projetor.
-- **Troca a qualquer momento:** na Preparação, cada mesa tem os botões **Pessoas** e **Agente IA**. Ligar o agente no meio da etapa faz ele assumir a etapa atual; devolver às pessoas interrompe o agente. Com o jogo pausado, os agentes esperam.
-- `AGENT_STEP_MS` controla o ritmo de cada passo do agente (padrão: 7000 ms).
-
-![Agentes no telão](docs/agentes-telao.jpg)
-![Arquivos dos agentes no Grafo](docs/agentes-grafo.jpg)
 
 ### Telas
 
@@ -164,11 +150,11 @@ Cada área só altera as próprias colunas. Vale a versão mais recente (rodadas
 
 ## IA opcional no cockpit
 
-Sem configuração, "Pergunte ao Company Brain" recupera os trechos mais relevantes (BM25) e monta o **prompt aumentado** para colar em qualquer IA. Para o mediador receber a resposta direto no cockpit, defina `LLM_PROVIDER` (`anthropic` ou `openai`), `LLM_API_KEY` e `LLM_MODEL`. A mesma configuração é usada pelos agentes de IA para escrever os documentos das mesas sem pessoas.
+Sem configuração, "Pergunte ao Company Brain" recupera os trechos mais relevantes (BM25) e monta o **prompt aumentado** para colar em qualquer IA. Para o mediador receber a resposta direto no cockpit, defina `LLM_PROVIDER` (`anthropic` ou `openai`), `LLM_API_KEY` e `LLM_MODEL`.
 
 ## Variáveis de ambiente
 
-Veja `.env.example`. As principais: `PORT`, `PUBLIC_URL`, `LOCAL_BRAINS_DIR`, `ALLOW_LOCAL_ABSOLUTE`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT`, `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL`, `AGENT_STEP_MS`, `SCAN_INTERVAL_MS`, `PERSIST`, `DATA_DIR`.
+Veja `.env.example`. As principais: `PORT`, `PUBLIC_URL`, `LOCAL_BRAINS_DIR`, `ALLOW_LOCAL_ABSOLUTE`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT`, `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `SCAN_INTERVAL_MS`, `PERSIST`, `DATA_DIR`.
 
 ## Jogue em casa
 
@@ -190,7 +176,7 @@ A página `/#/casa` traz dois caminhos:
 npm test
 ```
 
-Cobrem a leitura dos registros, as contas do cockpit (incluindo o pedido âncora) e as regras de desenho do jogo: toda etapa tem ação, arquivo e pergunta para as quatro mesas; em cada rodada, cada mesa tem uma carta própria, fontes só de rodadas anteriores e nenhum arquivo de outra mesa da mesma rodada. Há também duas partidas completas com pasta local: códigos, play, cartas, decisão do time, contexto do início da rodada, carta silenciosa, decisões do CEO, Plano B, RAG, permissões de download e uma operação com quatro mesas que passa por todas as etapas e por duas rodadas extras. Os testes dos agentes cobrem uma partida só com agentes (que fecha com os mesmos números do jogo), uma partida mista em que os agentes trabalham com o que a mesa humana salvou, fonte ausente, troca entre pessoas e agente no meio da etapa, pausa e o texto escrito por uma IA (simulada no teste).
+Cobrem a leitura dos registros, as contas do cockpit (incluindo o pedido âncora) e as regras de desenho do jogo: toda etapa tem ação, arquivo e pergunta para as quatro mesas; em cada rodada, cada mesa tem uma carta própria, fontes só de rodadas anteriores e nenhum arquivo de outra mesa da mesma rodada. Há também duas partidas completas com pasta local: códigos, play, cartas, decisão do time, contexto do início da rodada, carta silenciosa, decisões do CEO, Plano B, RAG, permissões de download e uma operação com quatro mesas que passa por todas as etapas e por duas rodadas extras.
 
 ## Estrutura
 
@@ -203,8 +189,7 @@ server/
   parser.js       leitura tolerante dos registros gerados pelas IAs
   metrics.js      livro de pedidos, indicadores e alertas
   rag.js          indexação, busca BM25 e prompt aumentado
-  agents.js       agentes de IA das mesas sem pessoas (leitura, decisão e artefatos sintéticos)
-  llm.js          IA opcional do cockpit e dos agentes
+  llm.js          IA opcional do cockpit
   providers/      pasta local, GitHub, Google Drive e OneDrive
 public/           aplicativo (HTML, CSS e JavaScript sem build) e downloads
 test/             testes automatizados

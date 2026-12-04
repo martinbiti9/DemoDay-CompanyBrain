@@ -22,11 +22,10 @@
     if (root.graph) return root.graph.update(data);
     root.classList.add('brain-network');
     root.innerHTML = `<div class="network-tools"><label>Dimensão <select data-dimension><option value="dept">Departamentos</option><option value="process">Processos</option></select></label>
-      <label>Exibir <select data-area></select></label><label>Autor <select data-autor><option value="">Pessoas e agentes</option><option value="ia">Só agentes de IA</option><option value="pessoas">Só pessoas</option></select></label><label>Buscar <input type="search" placeholder="Pedido, cliente ou arquivo" data-search></label></div>
+      <label>Exibir <select data-area></select></label><label>Buscar <input type="search" placeholder="Pedido, cliente ou arquivo" data-search></label></div>
       <p class="network-count small"></p><div class="network-content"><div class="network-scroll"><div class="network-map"></div></div><aside class="network-detail" aria-label="Detalhes do nó"></aside></div>`;
     const dim = root.querySelector('[data-dimension]');
     const area = root.querySelector('[data-area]');
-    const autor = root.querySelector('[data-autor]');
     const search = root.querySelector('[data-search]');
     const map = root.querySelector('.network-map');
     const detail = root.querySelector('.network-detail');
@@ -51,31 +50,28 @@
       const orderIds = new Set(matching.map(o => o.pedido));
       const sourceByOrder = new Map(orders.map(o => [o.pedido, new Set(Object.values(o.fontes || {}))]));
       const matchedPaths = new Set(matching.flatMap(o => [...sourceByOrder.get(o.pedido)]));
-      const candidates = (data.files || []).filter(f => f.kind !== 'kit' && f.kind !== 'carta' && f.kind !== 'decisao')
-        .filter(f => !autor.value || (autor.value === 'ia' ? f.agente : !f.agente));
-      const porGrupo = area.value ? 12 : 4;
-      const agenteDe = id => !!(data.mesas && data.mesas[id] && data.mesas[id].agente);
+      const candidates = (data.files || []).filter(f => f.kind !== 'kit' && f.kind !== 'carta');
       const pools = active.map(group => candidates.filter(f => f.area === group.id &&
         (!term || includes(f.path) || includes(f.name) || orderIds.has(f.pedido) || matchedPaths.has(f.path))));
-      const groups = active.map((group, i) => ({ ...group, files: pools[i].slice(-porGrupo) }));
+      const groups = active.map((group, i) => ({ ...group, files: pools[i].slice(-4) }));
       const files = groups.flatMap(g => g.files);
       const filePaths = new Set(files.map(f => f.path));
       const explicitOrders = new Set(files.map(f => f.pedido));
       const shownOrders = orders.filter(o => explicitOrders.has(o.pedido) || [...sourceByOrder.get(o.pedido)].some(p => filePaths.has(p))).slice(-10);
       const nodes = new Map();
       const edges = [];
-      const node = (id, x, y, name, type, color, description, ia) => nodes.set(id, { id, x, y, name, type, color, description, ia });
+      const node = (id, x, y, name, type, color, description) => nodes.set(id, { id, x, y, name, type, color, description });
       const edge = (from, to) => edges.push([from, to]);
       const height = Math.max(380, groups.reduce((sum, g) => sum + Math.max(1, g.files.length), 0) * 37 + groups.length * 12 + 45);
       node('brain', 65, height / 2, 'Company Brain', 'Rede', '#f2a900', 'A rede conecta registros às áreas responsáveis e aos pedidos que eles documentam.');
       let top = 42;
       for (const group of groups) {
         const id = 'area:' + group.id;
-        node(id, 220, top + (Math.max(1, group.files.length) - 1) * 19, label(group) + (agenteDe(group.id) ? ' · agente IA' : ''), dim.value === 'process' ? 'Processo' : 'Departamento', colors[group.id], `${group.name} · ${group.process}${agenteDe(group.id) ? ' · mesa operada por agente de IA, com dados sintéticos' : ''}`);
+        node(id, 220, top + (Math.max(1, group.files.length) - 1) * 19, label(group), dim.value === 'process' ? 'Processo' : 'Departamento', colors[group.id], `${group.name} · ${group.process}`);
         edge('brain', id);
         group.files.forEach((file, i) => {
           const fileId = 'file:' + file.path;
-          node(fileId, 412, top + i * 38, (file.agente ? 'IA · ' : '') + (file.pedido ? `${file.pedido} · ${file.name}` : file.name), file.agente ? 'Arquivo do agente de IA' : 'Registro', colors[group.id], file.agente ? `Criado pelo agente de IA da mesa ${group.name}, com dados sintéticos, a partir da carta e das fontes da rodada anterior. ${file.path}` : (file.text || file.path), !!file.agente);
+          node(fileId, 412, top + i * 38, file.pedido ? `${file.pedido} · ${file.name}` : file.name, 'Registro', colors[group.id], file.text || file.path);
           edge(id, fileId);
           shownOrders.filter(o => file.pedido === o.pedido || sourceByOrder.get(o.pedido).has(file.path)).forEach(o => edge(fileId, 'order:' + o.pedido));
         });
@@ -86,8 +82,7 @@
       if (!nodes.has(selected)) selected = 'brain';
       const connected = new Set(edges.filter(e => e.includes(selected)).flat().filter(id => id !== selected));
       const scope = data.maxDay ? " Janela de atividade recente. A busca de evidências abaixo cobre o ciclo inteiro até o dia atual." : "";
-      const totalIA = (data.files || []).filter(f => f.agente && f.kind !== 'decisao').length;
-      count.textContent = `${files.length} de ${pools.flat().length} registros · ${shownOrders.length} pedidos conectados · ${totalIA} arquivo(s) de agentes de IA no Company Brain. Até ${porGrupo} registros por grupo. Use a busca ou o filtro de área para ver outros.${scope}`;
+      count.textContent = `${files.length} de ${pools.flat().length} registros · ${shownOrders.length} pedidos conectados. Até 4 registros por grupo. Use a busca para localizar outros.${scope}`;
       map.style.height = height + 'px';
       map.replaceChildren();
       const ns = 'http://www.w3.org/2000/svg';
@@ -118,7 +113,6 @@
         button.style.left = n.x + 'px';
         button.style.top = n.y + 'px';
         if (connected.has(n.id)) button.classList.add('network-related');
-        if (n.ia) button.classList.add('network-node-ia');
         button.addEventListener('click', () => select(n.id));
         map.append(button);
       }
@@ -135,12 +129,11 @@
 
     dim.addEventListener('change', draw);
     area.addEventListener('change', draw);
-    autor.addEventListener('change', draw);
     search.addEventListener('input', draw);
     root.graph = {
       update(next) {
         data = next;
-        const key = JSON.stringify([data.areas, data.files, data.orders, data.mesas]);
+        const key = JSON.stringify([data.areas, data.files, data.orders]);
         if (key === signature) return;
         signature = key;
         // Atualiza a rede no fundo sem perder a posição de navegação por teclado.

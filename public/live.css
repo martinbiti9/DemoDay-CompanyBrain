@@ -94,5 +94,3 @@
   .live-status-right { margin-left: 0; }
   .network-scroll { max-height: 350px; }
 }
-.network-node.network-node-ia { border-style: dashed; border-left-style: solid; background: #2c2147; }
-.network-node.network-node-ia[aria-pressed="true"] { background: var(--node); }

@@ -171,15 +171,7 @@ function snapshot(room, label) {
   room.snapshots.push({ label, stage: stage(room) ? stage(room).id : null, at: now(), kpis: { ...k }, arquivos: room.brain.files.filter(f => C.AREA_KEYS.includes(f.area) || f.area === 'ceo').filter(f => !['kit', 'carta', 'decisao'].includes(f.kind)).length });
 }
 
-// Ganchos chamados quando uma etapa começa (as cartas já foram entregues). Os agentes de IA usam isto.
-const stageHooks = [];
-function onStageStart(fn) { stageHooks.push(fn); }
 async function deliverCards(room) {
-  await entregarCartas(room);
-  for (const fn of stageHooks) { try { fn(room); } catch (e) { log(room, 'erro', `Agente: ${e.message}`); } }
-}
-async function writeBrain(room, rel, text) { await makeProvider(room).writeText(rel, text); }
-async function entregarCartas(room) {
   const st = stage(room);
   if (!st) return;
   const p = room.storage.connected ? makeProvider(room) : null;
@@ -334,7 +326,7 @@ function fontesStatus(room, ins) {
 }
 
 // Decisão do time: a mesa responde à pergunta da etapa no próprio jogo. Fica no Company Brain, na pasta da mesa.
-async function mesaDecisao(room, area, p, opts) {
+async function mesaDecisao(room, area, p) {
   const st = stage(room);
   if (!st) throw new Error('O jogo ainda não começou');
   const ins = mesaInstr(room, st, area);
@@ -346,14 +338,14 @@ async function mesaDecisao(room, area, p, opts) {
   const porque = clean(p.porque, 400);
   if (!opcao && !texto) throw new Error('Escolha uma opção ou escreva a resposta do time');
   room.mesaDecisoes = room.mesaDecisoes || {};
-  const reg = { pergunta: ins.decisao.pergunta, opcao, texto, porque, at: now(), etapa: st.titulo, agente: !!(opts && opts.agente) };
+  const reg = { pergunta: ins.decisao.pergunta, opcao, texto, porque, at: now(), etapa: st.titulo };
   (room.mesaDecisoes[st.id] = room.mesaDecisoes[st.id] || {})[area] = reg;
-  log(room, 'decisao-mesa', `${areaName(area)}${reg.agente ? ' (agente IA)' : ''} registrou a decisão ${reg.agente ? 'da mesa' : 'do time'} em "${st.titulo}"`, area);
+  log(room, 'decisao-mesa', `${areaName(area)} registrou a decisão do time em "${st.titulo}"`, area);
   if (room.storage.connected) {
     const idx = stagesOf(room).findIndex(x => x.id === st.id) + 1;
     const nome = `${String(idx).padStart(2, '0')} - ${st.titulo.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim()}.md`;
     const resposta = [opcao, texto].filter(Boolean).join(' · ');
-    const txt = `# Decisão ${reg.agente ? 'do agente IA' : 'do time'} · Mesa ${C.AREAS[area].n} ${areaName(area)}\nEtapa: ${st.titulo}\nPergunta: ${reg.pergunta}\nDecisão: ${resposta}\n${porque ? `Por quê: ${porque}\n` : ''}Registrada ${reg.agente ? 'pelo agente IA (mesa sem pessoas)' : 'pelo aplicativo do jogo'} às ${new Date(reg.at).toLocaleTimeString('pt-BR')}.\n`;
+    const txt = `# Decisão do time · Mesa ${C.AREAS[area].n} ${areaName(area)}\nEtapa: ${st.titulo}\nPergunta: ${reg.pergunta}\nDecisão: ${resposta}\n${porque ? `Por quê: ${porque}\n` : ''}Registrada pelo aplicativo do jogo às ${new Date(reg.at).toLocaleTimeString('pt-BR')}.\n`;
     try { await makeProvider(room).writeText(`${C.AREAS[area].pasta}/Decisões do time/${nome}`, txt); }
     catch (e) { log(room, 'erro', `Não foi possível gravar a decisão de ${areaName(area)}: ${e.message}`); }
     await scan(room, true);
@@ -366,7 +358,7 @@ function decisoesLista(room) {
   const out = [];
   stagesOf(room).forEach(st => {
     const porArea = (room.mesaDecisoes || {})[st.id];
-    if (porArea) C.AREA_KEYS.forEach(k => { if (porArea[k]) out.push({ stage: st.id, titulo: st.titulo, area: k, pergunta: porArea[k].pergunta, resposta: decisaoTexto(porArea[k]), agente: !!porArea[k].agente }); });
+    if (porArea) C.AREA_KEYS.forEach(k => { if (porArea[k]) out.push({ stage: st.id, titulo: st.titulo, area: k, pergunta: porArea[k].pergunta, resposta: decisaoTexto(porArea[k]) }); });
   });
   return out;
 }
@@ -423,9 +415,8 @@ async function ragQuery(room, q, useLlm) {
 
 // ---------------- Estado público ----------------
 function filesFor(room, role, area) {
-  const ag = room.agentFiles || {};
-  const all = room.brain.files.map(f => ({ path: f.path, name: f.name, area: f.area, kind: f.kind, size: f.size, modified: f.modified || new Date(f.seenAt).toISOString(), agente: !!ag[f.path] || (f.kind === 'decisao' && !!(room.mesas[f.area] && room.mesas[f.area].agente)) }));
-  if (role === 'owner' || (role === 'telao' && room.game.telaoGrafo)) return all;
+  const all = room.brain.files.map(f => ({ path: f.path, name: f.name, area: f.area, kind: f.kind, size: f.size, modified: f.modified || new Date(f.seenAt).toISOString() }));
+  if (role === 'owner') return all;
   if (role === 'mesa') return all.filter(f => f.area === area || f.area === 'conhecimento' || f.area === 'raiz' || (f.area === 'ceo' && f.kind === 'registro'));
   return all.filter(f => f.area === 'conhecimento' || f.area === 'raiz');
 }
@@ -436,11 +427,10 @@ function publicState(room, role, area) {
   const base = {
     role, area: area || null, now: now(),
     room: { id: room.id, name: room.name, createdAt: room.createdAt },
-    mesas: Object.fromEntries(C.AREA_KEYS.map(k => [k, { active: room.mesas[k].active, agente: !!room.mesas[k].agente, code: isOwner ? room.mesas[k].code : undefined, online: (room._presence && room._presence[k]) || 0 }])),
-    agentes: agentesPublico(room),
+    mesas: Object.fromEntries(C.AREA_KEYS.map(k => [k, { active: room.mesas[k].active, code: isOwner ? room.mesas[k].code : undefined, online: (room._presence && room._presence[k]) || 0 }])),
     telaoCode: isOwner ? room.telaoCode : undefined,
     storage: { provider: room.storage.provider, connected: room.storage.connected, account: room.storage.account, root: room.storage.root, seeded: room.storage.seeded, error: isOwner ? room.storage.error : undefined, config: isOwner ? room.storage.config : undefined, hasGithubToken: isOwner ? !!room._secrets.githubToken : undefined },
-    game: { status: room.game.status, stageIndex: room.game.stageIndex, remainingMs: remaining(room), stageMin: st ? st.min : null, spotlight: room.game.spotlight, spotlightAt: room.game.spotlightAt, planB: room.game.planB, telaoGrafo: !!room.game.telaoGrafo, delivered: Object.keys(room.game.delivered) },
+    game: { status: room.game.status, stageIndex: room.game.stageIndex, remainingMs: remaining(room), stageMin: st ? st.min : null, spotlight: room.game.spotlight, spotlightAt: room.game.spotlightAt, planB: room.game.planB, delivered: Object.keys(room.game.delivered) },
     stages: stagesOf(room).map(s => ({ id: s.id, titulo: s.titulo, rodada: s.rodada, fase: s.fase, min: s.min, conceito: s.conceito, extra: !!s.extra })),
     stage: st ? { id: st.id, titulo: st.titulo, rodada: st.rodada, fase: st.fase, min: st.min, conceito: st.conceito, ceo: st.ceo, cartas: st.cartas || [], extra: st.extra ? { n: st.extra.n, titulo: st.extra.titulo, geral: st.extra.geral, alvos: st.extra.alvos } : null } : null,
     brain: { lastScan: room.brain.lastScan, error: room.brain.error, scanning: room.brain.scanning, total: room.brain.files.length, porArea: Object.fromEntries([...C.AREA_KEYS, 'ceo'].map(k => [k, room.brain.files.filter(f => f.area === k && !['kit', 'carta', 'decisao'].includes(f.kind)).length])) },
@@ -475,8 +465,4 @@ function publicState(room, role, area) {
   return base;
 }
 
-// Estado público dos agentes (o módulo de agentes registra a função ao iniciar).
-let agentesPublico = () => ({});
-function setAgentesPublico(fn) { agentesPublico = fn; }
-const instrFor = (room, st, area) => mesaInstr(room, st, area);
-module.exports = { connectStorage, seed, scan, start, next, prev, pause, resume, recordDecisions, planB, contextFor, ragQuery, publicState, log, stage, stagesOf, addExtra, mesaDecisao, fontesStatus, onStageStart, writeBrain, instrFor, setAgentesPublico };
+module.exports = { connectStorage, seed, scan, start, next, prev, pause, resume, recordDecisions, planB, contextFor, ragQuery, publicState, log, stage, stagesOf, addExtra, mesaDecisao, fontesStatus };
