@@ -91,9 +91,10 @@
   const LAMINAS = [
     {
       tempo: 25, olho: 'AfroConnect <span>/ abertura do jogo</span>', titulo: 'Como a IA usa os dados da empresa',
-      corpo: '<p class="apr-lead">Do modelo pré-treinado ao Company Brain, em 10 minutos.</p><p class="apr-sub">Antes de operar a AfroConnect com quatro IAs, vamos entender de onde vem o que uma IA sabe e como fazer ela saber o que a sua empresa sabe.</p>',
+      topo: '<div class="apr-capa-marca"><img src="/brand/biti9-logo-completa-branco.svg" alt="BITi9"></div>',
+      corpo: '<p class="apr-lead">Do modelo pré-treinado ao Company Brain, em 10 minutos.</p><div class="apr-proposito"><span>Propósito</span><p>Mostrar, na prática, que o valor de uma empresa orientada por IA está no conhecimento organizado e no julgamento humano, não numa ferramenta específica.</p></div>',
       visual: constelacao(), layout: 'capa',
-      notas: 'Boas-vindas. Hoje cada mesa vai operar uma área de uma empresa fictícia com uma IA diferente. Nestes 10 minutos, o objetivo é um só: entender por que a IA erra sobre a empresa e o que muda quando ela tem uma fonte de dados.',
+      notas: 'Boas-vindas. Leia o propósito em voz alta: o participante é protagonista e a IA é instrumento. Hoje cada mesa vai operar uma área de uma empresa fictícia com uma IA diferente. Nestes 10 minutos, o objetivo é um só: entender por que a IA erra sobre a empresa e o que muda quando ela tem uma fonte de dados.',
     },
     {
       tempo: 35, olho: 'A pergunta do dia', titulo: 'Se uma IA começasse amanhã na sua empresa, ela saberia como vocês trabalham?',
@@ -279,7 +280,7 @@
     function desenhar() {
       const l = LAMINAS[idx];
       lamina.className = `apr-lamina layout-${l.layout || 'dupla'}`;
-      lamina.innerHTML = `<div class="apr-texto"><p class="apr-olho">${l.olho}</p><h1 class="apr-titulo">${l.titulo}</h1>${l.corpo || ''}</div>${l.visual ? `<div class="apr-visual">${l.visual}</div>` : ''}`;
+      lamina.innerHTML = `<div class="apr-texto">${l.topo || ''}<p class="apr-olho">${l.olho}</p><h1 class="apr-titulo">${l.titulo}</h1>${l.corpo || ''}</div>${l.visual ? `<div class="apr-visual">${l.visual}</div>` : ''}`;
       void lamina.offsetWidth; lamina.classList.add('entra');
       root.querySelectorAll('[data-apr-ir]').forEach((b, i) => { b.classList.toggle('feito', i < idx); b.classList.toggle('atual', i === idx); b.setAttribute('aria-selected', String(i === idx)); });
       root.querySelector('[data-apr-contador]').textContent = `${String(idx + 1).padStart(2, '0')} / ${LAMINAS.length}`;
