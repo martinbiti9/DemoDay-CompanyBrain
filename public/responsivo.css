@@ -1,87 +1,229 @@
-/* Camada responsiva do Company Brain. Carregada por último: corrige transbordos e sobreposições
-   e remonta os componentes em celular (até 760px) e tablet (até 1100px) sem mexer no desktop. */
+/* =====================================================================================
+   Camada responsiva do Company Brain
+   Carregada por último e declarada como a camada de cascata "responsivo": vence a camada "app"
+   (styles, tema, demo, live, apresentação) pela ordem das camadas, não por especificidade.
 
-/* ---------- Base: nada empurra a página para os lados ---------- */
+   Referências consolidadas que guiam esta camada:
+   - WCAG 2.2, critério 1.4.10 Reflow: sem rolagem horizontal até 320 px de largura.
+   - Material Design 3, classes de tamanho de janela: compacta < 600, média 600 a 839,
+     expandida 840 a 1199, grande 1200 a 1599, extra grande >= 1600; altura compacta < 480
+     (celular deitado).
+   - Every Layout: primitivas intrínsecas (grades auto-fit com minmax(min(X, 100%), 1fr),
+     grupos que quebram linha). O componente se encaixa no espaço que tem.
+   - Utopia: tipografia fluida com clamp(), sempre com rem para respeitar o zoom.
+   - WCAG 2.2, critério 2.5.8: alvo de toque com no mínimo 24 px; aqui buscamos 44 px no toque.
+
+   Regra da casa: nenhum componente rola para o lado. Se não cabe, ele quebra linha,
+   vira lista ou vira cartão.
+   ===================================================================================== */
+@layer responsivo {
+
+/* ---------- Tokens de camada visual: quem fica por cima de quem ---------- */
+:root {
+  --z-conteudo: 1;
+  --z-fixo: 20;        /* cabeçalhos e áreas grudadas no topo */
+  --z-barra: 30;       /* barra de comando do mediador no rodapé */
+  --z-menu: 40;        /* menu do cabeçalho aberto */
+  --z-aviso: 50;       /* toasts */
+  --z-sobreposicao: 60;/* apresentação em tela cheia */
+  --z-dialogo: 70;
+  --toque: 44px;
+}
+.sala-fixo { z-index: var(--z-fixo); }
+.toast { z-index: var(--z-aviso); }
+.apr { z-index: var(--z-sobreposicao); }
+
+/* ---------- Garantias de base: nada empurra a página para os lados ---------- */
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-body { overflow-x: clip; }
-main, section, aside, .painel, .pagina { min-width: 0; }
-.grade-2 > *, .setup-ia > *, .round-flow > *, .cockpit > *, .telao > *, .layout-mesa > *, .demo-split > * { min-width: 0; }
-code, .setup-code, .setup-meta-line, .arquivos .nome, .rag-trecho, .rag-answer-body, .carta pre, .prompt pre { overflow-wrap: anywhere; }
-.abas, .trilha.horizontal { scrollbar-width: none; }
-.abas::-webkit-scrollbar, .trilha.horizontal::-webkit-scrollbar { display: none; }
+body { overflow-x: clip; overflow-wrap: break-word; }
+img, svg, video, canvas { max-width: 100%; }
+main, section, aside, article, .painel, .pagina { min-width: 0; }
+.grade-2 > *, .setup-ia > *, .round-flow > *, .cockpit > *, .telao > *, .layout-mesa > *, .demo-split > *, .network-content > * { min-width: 0; }
+code, pre, .setup-code, .setup-meta-line, .arquivos .nome, .rag-trecho, .rag-answer-body, .carta pre, .prompt pre, .saved-card, .evidencia { overflow-wrap: anywhere; }
+pre { white-space: pre-wrap; }
 
-/* Painéis em grade sem colunas declaradas: a coluna implícita não pode crescer além do painel */
-.demo-pane { grid-template-columns: minmax(0, 1fr); }
+/* Selos e listas de verificação: quebram linha dentro do cartão em vez de passar da borda */
+.selo { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.checks li { flex-wrap: wrap; }
+.checks li > * { min-width: 0; overflow-wrap: anywhere; }
+.prompt summary { flex-wrap: wrap; }
+.prompt summary > * { min-width: 0; }
+
+/* Indicadores: o valor se ajusta à largura do próprio cartão (consulta de contêiner) */
+.kpi { min-width: 0; container-type: inline-size; }
+.kpi .v { font-size: min(28px, 15.5cqi); overflow-wrap: normal; }
+.kpi.destaque .v { font-size: min(clamp(2.4rem, 4.5vw, 3.6rem), 24cqi); }
+.kpi .l, .kpi .b { overflow-wrap: anywhere; }
+
+/* Modo Demo: as dez etapas cabem na largura, com o título cortado por reticências */
+.demo-steps-rail { grid-template-columns: repeat(10, minmax(0, 1fr)); overflow: visible; }
+.demo-step-btn { min-width: 0; overflow: hidden; }
+.demo-stagebar-top > *, .demo-controls { min-width: 0; }
+
+/* Painéis em grade sem colunas declaradas: a coluna implícita não cresce além do painel */
+.demo-pane, .demo-stagebar { grid-template-columns: minmax(0, 1fr); }
 .demo-pane > *, .demo-pane-body > *, .demo-pane-head > * { min-width: 0; }
-.demo-topbar .marca { white-space: nowrap; }
 
-/* Grades que não podem exigir mais largura do que a tela tem */
+/* Primitivas intrínsecas: as grades se remontam sozinhas conforme o espaço */
 .grade-controle { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; }
 .mesas-status { grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); }
 .saved-grid { grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr)); }
 .downloads { grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); }
 .setup-roles { grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); }
 .provedores { grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); }
+.colunas-mesa { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+/* Grupos de botões e abas quebram linha em vez de rolar para o lado */
+.abas { flex-wrap: wrap; overflow: visible; row-gap: 2px; }
+.linha-acoes { flex-wrap: wrap; }
+.demo-right-tabs { flex-wrap: wrap; overflow: visible; }
 
 /* Caixas do código da mesa: largura fluida, qualquer quantidade de dígitos */
 .codigo-caixas { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 3.1rem); gap: .45rem; max-width: 100%; }
 .codigo-caixas input { width: 100%; min-width: 0; }
 
-/* Rótulos curtos dos botões de comando (trocados no celular) */
+/* Rótulos curtos dos botões de comando (trocados em telas estreitas) */
 .rot-curto { display: none; }
 
-/* ---------- Telão em telas menores que um projetor ---------- */
+/* Cabeçalho: a marca nunca fica por baixo dos botões; o botão de menu só existe em tela estreita */
+.topo .marca-grupo { flex: 0 0 auto; }
+.topo .marca, .demo-topbar .marca { white-space: nowrap; }
+.topo > .linha-acoes { min-width: 0; justify-content: flex-end; }
+.menu-topo-btn { display: none; }
+.demo-topbar { flex-wrap: wrap; row-gap: .6rem; }
+
+/* Tabelas largas viram cartões (classe aplicada pelo app quando a tabela não cabe) */
+.tabela.cartoes, .tabela.cartoes tbody, .tabela.cartoes tr, .tabela.cartoes td, .tabela.cartoes th { display: block; width: 100%; }
+.tabela.cartoes thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tabela.cartoes tr { border: 1px solid var(--stroke-soft-200, #e1e4ea); border-radius: 12px; padding: 6px 12px; margin: 0 0 10px; background: var(--bg-white-0, #fff); }
+.tabela.cartoes td, .tabela.cartoes th { display: grid; grid-template-columns: minmax(0, 42%) minmax(0, 1fr); gap: 10px; align-items: center; border: 0; padding: 7px 0; text-align: left; white-space: normal; min-width: 0; }
+.tabela.cartoes td + td { border-top: 1px dashed var(--stroke-soft-200, #e1e4ea); }
+.tabela.cartoes td::before { content: attr(data-label); font-weight: 600; font-size: 13px; color: var(--text-sub-600, #525866); }
+.tabela.cartoes td:not([data-label])::before, .tabela.cartoes td[data-label=""]::before { content: none; }
+.tabela.cartoes td:not([data-label]), .tabela.cartoes td[data-label=""] { grid-template-columns: minmax(0, 1fr); }
+.tabela.cartoes select, .tabela.cartoes input, .tabela.cartoes textarea { width: 100%; min-height: var(--toque); }
+.tabela-rolagem:has(> .tabela.cartoes) { overflow: visible; }
+.telao .tabela.cartoes tr { background: transparent; border-color: rgba(255, 255, 255, .18); }
+
+/* Grafo em lista quando o mapa não cabe na largura */
+.network-scroll:has(> .network-map.em-lista) { overflow-x: hidden; }
+.network-map.em-lista { width: 100%; height: auto !important; display: grid; gap: 6px; padding: 8px; }
+.network-map.em-lista .network-node { position: static; transform: none; max-width: none; width: 100%; text-align: left; white-space: normal; overflow: visible; }
+.network-map.em-lista .network-node.nivel-1 { width: calc(100% - 18px); margin-left: 18px; }
+.network-map.em-lista .network-node.nivel-2 { width: calc(100% - 36px); margin-left: 36px; }
+.network-map.em-lista .network-grupo { margin: 10px 0 2px; font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #bdb5de; }
+
+/* ---------- Telão: projetor e telas menores ---------- */
 .telao { min-height: 100dvh; }
 .telao .cabeca { flex-wrap: wrap; }
-.colunas-mesa { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-@media (max-width: 1100px) {
+
+/* Projetor retangular baixo (1280x720, 1280x800) e quadrado (1024x768): menos respiro vertical,
+   para a rodada caber numa tela sem ninguém precisar rolar o projetor */
+@media (min-width: 900px) and (max-height: 940px) {
+  .telao .etapa-grande { max-width: none; }
+  .telao { gap: 1rem; padding-block: clamp(.75rem, 2.2vh, 1.5rem); }
+  .telao .etapa-grande { font-size: clamp(2rem, 6.4vh, 3.6rem); }
+  .telao .relogio { font-size: clamp(2.6rem, 10vh, 5.2rem); }
+  .holofote .relogio { font-size: clamp(3rem, 13vh, 7rem); }
+  .telao .conceito { font-size: 1.05rem; }
+  .telao .conceito h3 { font-size: 1.4rem; }
+  .colunas-mesa .cm { padding: .7rem; }
+}
+/* Abaixo de 1600 px as quatro mesas ficam em 2 x 2: colunas estreitas demais esticam o texto na vertical */
+@media (max-width: 1599.98px) {
   .colunas-mesa { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Cabeçalho do telão: título e relógio sempre lado a lado em tela larga */
+@media (min-width: 840px) {
+  .telao .cabeca { flex-wrap: nowrap; }
+  .telao .cabeca > :first-child { flex: 1 1 auto; min-width: 0; }
+  .telao-direita { flex: 0 0 auto; }
+}
+/* Projetores e notebooks (840 a 1599 px de largura, até 1100 px de altura: XGA 1024x768, WXGA 1280x800,
+   720p, 1440x900, SXGA+ 1400x1050). A rodada precisa caber numa tela, porque ninguém rola um projetor:
+   o conceito vira uma faixa no topo, as quatro mesas ficam lado a lado e cada mesa mostra só as ações mais recentes. */
+@media (min-width: 840px) and (max-width: 1599.98px) and (max-height: 1100px) {
+  .telao .meio { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .telao .meio > .colunas-mesa { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .telao .conceito { padding: 1rem 1.25rem; }
+  .telao .conceito p { margin: .35rem 0 0; line-height: 1.4; }
+  .telao .agente-feed li { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .telao .agente-feed li:nth-last-child(n+3) { display: none; }
+  .telao .cm > div:last-child .selo { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .telao .cm > div:last-child .selo::before { display: inline-block; vertical-align: middle; margin: 0 6px 2px 0; }
+  .telao .conceito { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); column-gap: 2rem; align-items: start; }
+  .telao .conceito > h3 { grid-column: 1 / -1; }
+  .telao .conceito > p:not(.pergunta):not(.small) { grid-column: 1; grid-row: 2 / span 6; margin-top: .35rem; }
+  .telao .conceito > .pergunta, .telao .conceito > .small { grid-column: 2; }
+  .telao .conceito > .pergunta:first-of-type { border-top: 0; padding-top: 0; }
+  .telao .trilha.horizontal li .s { display: none; }
+  .telao .trilha.horizontal li { padding-top: 30px; }
+}
+@media (min-width: 840px) and (max-width: 1599.98px) and (max-height: 820px) {
+  .telao .agente-feed li:nth-last-child(n+2) { display: none; }
+  .telao .conceito h3 { font-size: 1.25rem; }
+  .telao .conceito p { font-size: .95rem; }
+  .colunas-mesa .cm h3 { font-size: 1rem; }
+}
+@media (max-width: 1100px) {
   .telao .meio { grid-template-columns: minmax(0, 1fr); }
+}
+/* Trilha horizontal em telas médias e projetores: as etapas dividem a largura, títulos com reticências */
+@media (min-width: 840px) and (max-width: 1499.98px) {
+  .trilha.horizontal { overflow: visible; }
+  .trilha.horizontal li { flex: 1 1 0; min-width: 0; padding-right: .5rem; }
+  .trilha.horizontal li .t, .trilha.horizontal li .s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 @media (max-width: 1000px) { .grade-controle { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 1100px) { .tabela select, .tabela input { min-height: 38px; } }
 
-/* Cabeçalho: a marca nunca é espremida por baixo dos botões */
-.topo .marca-grupo { flex: 0 0 auto; }
-.topo .marca { white-space: nowrap; }
-.topo > .linha-acoes { min-width: 0; justify-content: flex-end; }
-
-/* ---------- Tablet e celular ---------- */
-@media (max-width: 900px) {
-  /* Cabeçalho: marca numa linha, ações numa faixa que desliza para o lado */
-  .topo { flex-wrap: wrap; row-gap: 10px; padding: 12px 16px; }
+/* ---------- Telas estreitas: compacta e média (< 840 px) ---------- */
+@media (max-width: 839.98px) {
+  /* Cabeçalho: marca e botão Menu numa linha; as ações abrem numa lista vertical */
+  .topo { flex-wrap: wrap; row-gap: 10px; padding: 12px 16px; position: relative; }
   .topo > .marca-grupo, .topo > .marca { flex: 1 1 auto; min-width: 0; }
-  .topo .marca { white-space: nowrap; font-size: 1rem; }
-  .topo > .linha-acoes { order: 3; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; margin: 0 -16px; padding: 2px 16px; scrollbar-width: none;
-    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
-  .topo > .linha-acoes::-webkit-scrollbar { display: none; }
-  .topo > .linha-acoes > * { flex: 0 0 auto; }
-  .topo > .linha-acoes > :last-child { margin-right: 16px; }
+  .topo .marca { font-size: 1rem; }
+  .menu-topo-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; flex: 0 0 auto; }
+  .menu-topo-btn svg { width: 18px; height: 18px; }
+  .topo > .linha-acoes { display: none; order: 3; flex: 1 0 100%; flex-direction: column; align-items: stretch; gap: 8px; padding: 6px 0 4px; }
+  .topo.menu-aberto > .linha-acoes { display: flex; }
+  .topo > .linha-acoes > * { width: 100%; justify-content: center; text-align: center; }
+  .topo > .linha-acoes .btn { min-height: var(--toque); }
   .topo > .btn { flex: 0 0 auto; }
-  .topo > .linha-acoes { justify-content: flex-start; }
-  .scene-label { font-size: .75rem; }
-  .demo-topbar { gap: .6rem .75rem; flex-wrap: wrap; }
+  .demo-topbar { gap: .6rem .75rem; }
   .demo-topbar-actions { margin-left: auto; }
   .demo-topbar .marca { font-size: 1rem; }
-}
+  .scene-label { font-size: .75rem; }
 
-@media (max-width: 760px) {
-  /* Sala do mediador: nada fixo no topo; o comando do jogo vira uma barra no rodapé, ao alcance do polegar */
+  /* Trilha de etapas: vira barra de progresso com a etapa atual escrita embaixo */
+  .trilha.horizontal { display: flex; flex-wrap: nowrap; gap: 3px; overflow: visible; position: relative; padding: 0 0 2.9rem; }
+  .trilha.horizontal::before { display: none; }
+  .trilha.horizontal li { flex: 1 1 0; min-width: 0; min-height: 0; height: 8px; padding: 0; border-radius: 99px; background: var(--stroke-soft-200, #e1e4ea); position: relative; }
+  .trilha.horizontal li.feito { background: var(--tinta, #1b1630); }
+  .trilha.horizontal li.agora { background: var(--yellow-base, #f2a900); position: static; }
+  .trilha.horizontal li .ponto, .trilha.horizontal li .t, .trilha.horizontal li .s { display: none; }
+  .trilha.horizontal li.agora .t, .trilha.horizontal li.agora .s { display: block; position: absolute; left: 0; right: 0; white-space: normal; }
+  .trilha.horizontal li.agora .t { top: 16px; font-size: .95rem; }
+  .trilha.horizontal li.agora .s { top: 38px; }
+  .telao .trilha.horizontal li { background: rgba(255, 255, 255, .18); }
+  .telao .trilha.horizontal li.feito { background: rgba(255, 255, 255, .7); }
+  .telao .trilha.horizontal li.agora { background: var(--yellow-base, #f2a900); }
+
+  /* Sala do mediador: nada grudado no topo; o comando do jogo fica numa barra no rodapé, ao alcance do polegar */
   .sala-shell > .topo { position: static; }
-  .sala-fixo { box-shadow: none; }
+  .sala-fixo { box-shadow: none; position: static; }
   .sala-fixo-inner { padding: 12px 16px 6px; }
   .controle-topo { grid-template-columns: minmax(0, 1fr); gap: .35rem; margin-bottom: .35rem; }
   #s-cabeca h1 { font-size: 1.45rem !important; line-height: 1.15; }
-  .sala-fixo .abas { margin: 0 -16px .5rem; padding: 0 16px;
-    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
-  .sala-fixo .abas button { padding: 12px 0; min-height: 44px; }
-  .sala-trilha-painel { padding: .6rem .75rem .4rem; }
-  .sala-trilha-painel .trilha.horizontal li { min-width: 104px; }
-  #s-botoes:not(:empty) { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; flex-wrap: nowrap; gap: 8px; align-items: center;
+  .sala-fixo .abas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(6.5rem, 100%), 1fr)); gap: 6px; border-bottom: 0; margin-bottom: .6rem; }
+  .sala-fixo .abas button { min-height: var(--toque); padding: 8px 10px; border: 1px solid var(--stroke-soft-200, #e1e4ea); border-radius: 10px; margin: 0; text-align: center; }
+  .sala-fixo .abas button.ativa, .sala-fixo .abas button[aria-selected="true"] { border-color: var(--primary-base, #375dfb); box-shadow: inset 0 -3px 0 var(--primary-base, #375dfb); }
+  .sala-trilha-painel { padding: .7rem .8rem .2rem; }
+  #s-botoes:not(:empty) { position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-barra); display: flex; flex-wrap: nowrap; gap: 8px; align-items: center;
     padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--bg-white-0, #fff); border-top: 1px solid var(--stroke-soft-200, #e1e4ea);
     box-shadow: 0 -10px 28px rgba(17, 13, 35, .1); }
   #s-botoes .relogio { font-size: 1.3rem; line-height: 1; margin-right: auto; white-space: nowrap; }
-  #s-botoes .btn { flex: 0 0 auto; min-height: 44px; padding: 10px 12px; white-space: nowrap; }
+  #s-botoes .btn { flex: 0 1 auto; min-width: 0; min-height: var(--toque); padding: 10px 12px; white-space: nowrap; }
   #s-botoes .btn.primario { flex: 1 1 auto; justify-content: center; }
   #s-botoes .rot-longo { display: none; }
   #s-botoes .rot-curto { display: inline; }
@@ -106,12 +248,6 @@ code, .setup-code, .setup-meta-line, .arquivos .nome, .rag-trecho, .rag-answer-b
   .setup-tool-tabs button { flex: 1 1 auto; }
   .setup-step-top { align-items: flex-start; }
 
-  /* Tabelas: rolagem lateral com a primeira coluna legível */
-  .tabela { display: block; overflow-x: auto; overscroll-behavior-x: contain; }
-  .tabela th, .tabela td.n { white-space: nowrap; }
-  .tabela th:first-child, .tabela td:first-child { min-width: 8.5rem; }
-  .tabela select, .tabela input { min-height: 40px; }
-
   /* Telão aberto num aparelho pequeno */
   .telao { padding: 16px; gap: 1rem; }
   .telao .cabeca { gap: .75rem; }
@@ -119,20 +255,24 @@ code, .setup-code, .setup-meta-line, .arquivos .nome, .rag-trecho, .rag-answer-b
   .holofote { grid-template-columns: minmax(0, 1fr); gap: .75rem; padding-left: 1rem; border-left-width: 8px; }
   .aprendizado { grid-template-columns: minmax(0, 1fr); gap: .2rem; }
 
+  /* Modo Demo: etapas numa grade fixa, sem faixa rolando */
+  .demo-steps-rail { grid-template-columns: repeat(5, minmax(0, 1fr)); overflow: visible; }
+
   /* Formulários: 16px impede o zoom automático do iPhone ao tocar num campo */
-  html body input:not([type=checkbox]):not([type=radio]):not([type=range]), html body select, html body textarea { font-size: 16px; }
-  html body .codigo-caixas input:not([type=checkbox]):not([type=radio]):not([type=range]) { font-size: 1.5rem; }
+  input, select, textarea { font-size: 16px; }
+  .codigo-caixas input { font-size: 1.5rem; }
 
   /* Avisos curtos ocupam a largura e não cobrem a navegação */
   .toast { left: 12px; right: 12px; transform: none; text-align: center; border-radius: 14px; bottom: calc(16px + env(safe-area-inset-bottom)); }
 
   /* Grafo */
+  .network-content { grid-template-columns: minmax(0, 1fr); }
   .network-tools label { flex: 1 1 140px; }
-  .network-tools select { width: 100%; }
+  .network-tools select, .network-tools input { width: 100%; }
 }
 
-/* ---------- Celular ---------- */
-@media (max-width: 560px) {
+/* ---------- Tela compacta: celulares em pé (< 600 px) ---------- */
+@media (max-width: 599.98px) {
   .codigo-caixas { grid-auto-columns: minmax(0, 1fr); width: 100%; gap: .35rem; }
   .codigo-caixas input { height: 3.3rem; }
   .codigo-form { display: grid; gap: .8rem; }
@@ -146,10 +286,39 @@ code, .setup-code, .setup-meta-line, .arquivos .nome, .rag-trecho, .rag-answer-b
   .kpi .sem { font-size: 1rem; line-height: 1.3; }
   .kpi.destaque .v { font-size: clamp(2rem, 10vw, 2.6rem); }
   .cockpit-cabeca .linha-acoes .btn { flex: 1 1 auto; justify-content: center; }
+  .demo-steps-rail button, .demo-steps-rail a { min-width: 0; }
+  .demo-step-btn { text-align: center; padding: .45rem .2rem; min-height: var(--toque); }
+  .demo-step-btn .lbl { display: none; }
+  .demo-guide-bar > * { min-width: 0; }
+  .demo-guide-concept { white-space: normal; overflow-wrap: anywhere; }
+  .demo-step-btn .num { white-space: nowrap; font-size: .7rem; }
+  .demo-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .demo-controls .btn { width: 100%; justify-content: center; white-space: normal; }
 }
 
-/* Toque: alvos com pelo menos 36px */
+/* Até 420 px o botão Menu mostra só o ícone, para caber na mesma linha da marca */
+@media (max-width: 420px) {
+  .menu-topo-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .menu-topo-btn { min-width: var(--toque); min-height: var(--toque); justify-content: center; padding: 0; }
+  .topo { column-gap: 10px; }
+}
+
+/* Celulares muito estreitos (320 a 359 px): a barra de comando aperta sem passar da borda */
+@media (max-width: 359.98px) {
+  #s-botoes:not(:empty) { gap: 6px; padding-inline: 8px; }
+  #s-botoes .btn { padding: 10px 8px; font-size: 13px; }
+  #s-botoes .relogio { font-size: 1.1rem; }
+}
+
+/* Celular deitado (altura compacta < 480 px): nada fixo ocupando a pouca altura */
+@media (max-height: 479.98px) and (orientation: landscape) {
+  .sala-shell > .topo, .sala-fixo { position: static; }
+}
+
+/* Toque: alvos confortáveis */
 @media (pointer: coarse) {
   .btn.mini { min-height: 36px; }
-  .abas button { min-height: 44px; }
+  .abas button { min-height: var(--toque); }
+}
+
 }

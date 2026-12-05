@@ -102,6 +102,7 @@ export function createScene(host) {
   let active = new Set();
   let running = false;
   let frame;
+  const larguraRotulos = { w: 0 };
   let disposed = false;
   function render(t) {
     if (disposed) return;
@@ -126,9 +127,12 @@ export function createScene(host) {
         dot.position.copy(curve.getPoint(running && !reduced.matches ? (t / 1500) % 1 : .5));
       }
       renderer.render(scene, camera);
+      if (larguraRotulos.w !== w) { larguraRotulos.w = w; for (const [site, label] of labels) larguraRotulos[site.id] = (label.offsetWidth / 2 + 6) / w * 100; }
       for (const [site, label] of labels) {
         point.set(site.x, .16, site.z + 1.18).project(camera);
-        label.style.left = `${(point.x + 1) * 50}%`;
+        // O rótulo nunca sai do palco, mesmo em tela estreita.
+        const meia = Math.min(48, larguraRotulos[site.id] || 0);
+        label.style.left = `${Math.min(100 - meia, Math.max(meia, (point.x + 1) * 50))}%`;
         label.style.top = `${(1 - point.y) * 50}%`;
       }
     }

@@ -1,3 +1,4 @@
+@layer app {
 /* Estilos do Login Google, Cadastro de Leads e Modo Demo em Tela Dividida */
 
 /* ---------- Auth & Onboarding ---------- */
@@ -180,4 +181,5 @@
   .demo-split { grid-template-columns: 1fr; }
   .demo-split[data-mobile-pane="mesa"] .demo-pane-cockpit { display: none; }
   .demo-split[data-mobile-pane="cockpit"] .demo-pane-mesa { display: none; }
+}
 }

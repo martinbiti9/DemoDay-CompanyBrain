@@ -510,8 +510,42 @@
       app.innerHTML = html;
       shell = name;
       regions.clear();
+      prepararMenusTopo(app);
     }
   }
+  // Em tela estreita as ações do cabeçalho ficam atrás de um botão Menu (lista vertical, sem rolagem lateral).
+  function prepararMenusTopo(raiz) {
+    raiz.querySelectorAll('.topo').forEach((topo, i) => {
+      const acoes = topo.querySelector(':scope > .linha-acoes');
+      if (!acoes || topo.querySelector(':scope > .menu-topo-btn')) return;
+      if (!acoes.id) acoes.id = 'acoes-topo-' + i;
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'btn mini menu-topo-btn'; b.dataset.act = 'menu-topo';
+      b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-controls', acoes.id); b.setAttribute('aria-label', 'Menu');
+      b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Menu</span>';
+      topo.insertBefore(b, acoes);
+    });
+  }
+  function fecharMenusTopo() {
+    document.querySelectorAll('.topo.menu-aberto').forEach(t => { t.classList.remove('menu-aberto'); t.querySelector('.menu-topo-btn')?.setAttribute('aria-expanded', 'false'); });
+  }
+  // Tabelas: cada célula recebe o rótulo da coluna; se a tabela não cabe no espaço, vira cartões (sem rolagem lateral).
+  let ajusteTabelas = 0;
+  function ajustarTabelas() {
+    ajusteTabelas = 0;
+    document.querySelectorAll('table.tabela').forEach(tb => {
+      const cab = [...tb.querySelectorAll('thead th')].map(th => th.textContent.trim());
+      if (cab.length) tb.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, k) => { if (td.dataset.label === undefined && cab[k] !== undefined) td.dataset.label = cab[k]; }));
+      tb.classList.remove('cartoes');
+      const caixa = tb.parentElement;
+      if (!caixa || !tb.offsetWidth) return;
+      const limite = caixa.clientWidth - (parseFloat(getComputedStyle(caixa).paddingLeft) || 0) - (parseFloat(getComputedStyle(caixa).paddingRight) || 0);
+      if (tb.scrollWidth > limite + 1 || (innerWidth < 600 && cab.length > 3)) tb.classList.add('cartoes');
+    });
+  }
+  function agendarAjusteTabelas() { if (!ajusteTabelas) ajusteTabelas = requestAnimationFrame(ajustarTabelas); }
+  new MutationObserver(agendarAjusteTabelas).observe(document.getElementById('app') || document.body, { childList: true, subtree: true });
+  window.addEventListener('resize', agendarAjusteTabelas);
   const authBadge = () => (window.CompanyBrainAuth ? window.CompanyBrainAuth.userBadgeHtml() : '');
 
   function remaining() {
@@ -2060,6 +2094,7 @@
     applyPageMeta(resolvePageMeta(route(), authState));
   }
   window.addEventListener('hashchange', () => { shell = ''; render(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') fecharMenusTopo(); });
   let faixaTela = innerWidth < 640; let tResize = 0;
   window.addEventListener('resize', () => {
     clearTimeout(tResize);
@@ -2081,6 +2116,13 @@
 
   // ---------- Ações ----------
   document.addEventListener('click', async e => {
+    const menuBtn = e.target.closest('[data-act="menu-topo"]');
+    if (menuBtn) {
+      const topo = menuBtn.closest('.topo'); const abrir = !topo.classList.contains('menu-aberto');
+      fecharMenusTopo(); if (abrir) { topo.classList.add('menu-aberto'); menuBtn.setAttribute('aria-expanded', 'true'); }
+      return;
+    }
+    if (e.target.closest('.topo.menu-aberto > .linha-acoes a, .topo.menu-aberto > .linha-acoes button') || !e.target.closest('.topo')) fecharMenusTopo();
     const logoutBtn = e.target.closest('[data-auth-logout]');
     if (logoutBtn) { e.preventDefault(); window.CompanyBrainAuth?.logout(); return; }
     const t = e.target.closest('[data-act],[data-copy],[data-tab],[data-prov],[data-oauth],[data-spot],[data-ragq],[data-setup-ai],[data-setup-toggle],[data-prova1-copy-action],[data-checkin-copy-prompt],[data-resume-game],[data-delete-ask],[data-delete-confirm],[data-delete-cancel],[data-jv-tab],[data-export-csv],[data-export-json],[data-gdrive-pick-id],[data-gdrive-trash],[data-operador],[data-modelo]');

@@ -88,8 +88,27 @@
       const scope = data.maxDay ? " Janela de atividade recente. A busca de evidências abaixo cobre o ciclo inteiro até o dia atual." : "";
       const totalIA = (data.files || []).filter(f => f.agente && f.kind !== 'decisao').length;
       count.textContent = `${files.length} de ${pools.flat().length} registros · ${shownOrders.length} pedidos conectados · ${totalIA} arquivo(s) de agentes de IA no Company Brain. Até ${porGrupo} registros por grupo. Use a busca ou o filtro de área para ver outros.${scope}`;
-      map.style.height = height + 'px';
+      // Quando o mapa de 680 px não cabe (celular, tablet em pé), a rede vira uma lista em níveis, sem rolagem lateral.
+      const scroller = map.parentElement;
+      const emLista = !!scroller && scroller.clientWidth > 0 && scroller.clientWidth < 680;
+      map.classList.toggle('em-lista', emLista);
+      map.style.height = emLista ? 'auto' : height + 'px';
       map.replaceChildren();
+      if (emLista) {
+        const nivel = id => id === 'brain' ? 0 : id.startsWith('area:') ? 1 : id.startsWith('file:') ? 2 : 1;
+        let pedidosTitulo = false;
+        for (const n of nodes.values()) {
+          if (n.id.startsWith('order:') && !pedidosTitulo) { map.append(element('div', 'Pedidos conectados', 'network-grupo')); pedidosTitulo = true; }
+          const button = element('button', n.name, 'network-node nivel-' + nivel(n.id));
+          button.type = 'button'; button.title = n.name;
+          button.setAttribute('aria-pressed', String(n.id === selected));
+          button.style.setProperty('--node', n.color);
+          if (connected.has(n.id)) button.classList.add('network-related');
+          if (n.ia) button.classList.add('network-node-ia');
+          button.addEventListener('click', () => { selected = n.id; draw(); detail.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+          map.append(button);
+        }
+      }
       const ns = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(ns, 'svg');
       svg.setAttribute('viewBox', `0 0 680 ${height}`);
@@ -103,13 +122,13 @@
         if (from === selected || to === selected) path.classList.add('network-edge-active');
         svg.append(path);
       }
-      map.append(svg);
+      if (!emLista) map.append(svg);
       function select(id) {
         selected = id;
         draw();
         root.querySelector('[aria-pressed="true"]')?.focus();
       }
-      for (const n of nodes.values()) {
+      for (const n of (emLista ? [] : nodes.values())) {
         const button = element('button', n.name, 'network-node');
         button.type = 'button';
         button.title = n.name;
@@ -150,6 +169,14 @@
       },
     };
     root.graph.update(data);
+    // Redesenha só quando a largura disponível troca entre mapa e lista (girar o aparelho, redimensionar a janela).
+    if (typeof ResizeObserver === 'function') {
+      let modo = map.classList.contains('em-lista');
+      new ResizeObserver(() => {
+        const sc = map.parentElement; const novo = !!sc && sc.clientWidth > 0 && sc.clientWidth < 680;
+        if (novo !== modo) { modo = novo; draw(); }
+      }).observe(root);
+    }
   }
 
   window.CompanyBrainGraph = { mount, colors };

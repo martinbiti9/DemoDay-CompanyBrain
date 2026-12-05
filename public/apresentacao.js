@@ -37,7 +37,12 @@
     return `<svg class="apr-constelacao" viewBox="0 0 ${W} ${H}" role="img" aria-label="Company Brain no centro, ligado às quatro áreas, ao CEO e às quatro IAs">
       ${linhas}<circle cx="${cx}" cy="${cy}" r="96" class="apr-con-halo"/><circle cx="${cx}" cy="${cy}" r="70" class="apr-con-centro"/>
       <text x="${cx}" y="${cy - 4}" text-anchor="middle" class="apr-con-centro-tx">Company</text><text x="${cx}" y="${cy + 22}" text-anchor="middle" class="apr-con-centro-tx">Brain</text>
-      ${nos}${iaTx}${rotulos}</svg>`;
+      ${nos}${iaTx}${rotulos}</svg>
+      <div class="apr-alt apr-con-alt" aria-hidden="true">
+        <div class="apr-con-alt-centro">Company Brain</div>
+        <div class="apr-con-alt-grupo"><span>Áreas que escrevem</span><ul>${areas.map(k => `<li style="--c:${AREA[k][1]}">${AREA[k][0]}</li>`).join('')}</ul></div>
+        <div class="apr-con-alt-grupo"><span>IAs que leem a mesma fonte</span><ul>${IAS.map(n => `<li>${n}</li>`).join('')}</ul></div>
+      </div>`;
   }
 
   // Mapa de embeddings: trechos parecidos ficam perto; a pergunta cai perto da resposta.
@@ -59,7 +64,11 @@
       ${perto.map(p => `<line x1="${q.x}" y1="${q.y}" x2="${p.x}" y2="${p.y}" class="apr-embed-liga apr-anim" style="--o:6"/>`).join('')}
       ${pts.map((p, i) => `<g class="apr-anim" style="--o:${i + 1}"><circle cx="${p.x}" cy="${p.y}" r="7" style="fill:${cor[p.g]}"/><text x="${p.x + 12}" y="${p.y + 4}" class="apr-embed-tx">${esc(p.t)}</text></g>`).join('')}
       <g class="apr-anim" style="--o:7"><circle cx="${q.x}" cy="${q.y}" r="11" class="apr-embed-q"/><text x="${q.x + 18}" y="${q.y + 32}" class="apr-embed-qtx">Pergunta: "por que o custo subiu?"</text></g>
-    </svg>`;
+    </svg>
+    <div class="apr-alt apr-embed-alt" aria-hidden="true">
+      <p class="apr-embed-alt-q">Pergunta: "por que o custo subiu?"</p>
+      ${[['custo', 'custos', 'mais perto da pergunta'], ['cliente', 'clientes', 'longe'], ['regra', 'regras', 'longe']].map(([g, nome, dist]) => `<div class="apr-embed-alt-grupo${g === 'custo' ? ' perto' : ''}" style="--c:${cor[g]}"><span>${nome} <em>${dist}</em></span><ul>${pts.filter(p => p.g === g).map(p => `<li${perto.includes(p) ? ' class="achado"' : ''}>${esc(p.t)}</li>`).join('')}</ul></div>`).join('')}
+    </div>`;
   }
 
   // Ciclo que se retroalimenta.
@@ -82,7 +91,8 @@
       <defs><marker id="apr-ponta" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="apr-ciclo-ponta"/></marker></defs>
       ${arcos}${nos}
       <text x="${cx}" y="${cy + 22}" text-anchor="middle" class="apr-ciclo-centro">base mais rica</text><text x="${cx}" y="${cy + 50}" text-anchor="middle" class="apr-ciclo-centro2">respostas mais ancoradas</text>
-    </svg>`;
+    </svg>
+    <ol class="apr-alt apr-ciclo-alt" aria-hidden="true">${passos.map(p => `<li><strong>${p[0]}</strong><span>${esc(p[1])}</span></li>`).join('')}<li class="volta"><strong>E volta ao começo</strong><span>base mais rica, respostas mais ancoradas</span></li></ol>`;
   }
 
   const linhaTabela = (rot, vals) => `<tr><th scope="row">${rot}</th>${vals.map(v => `<td>${v === 1 ? icone('ok', 'sim') : v === 0 ? icone('nao', 'nao') : `<span class="apr-parcial">${v}</span>`}</td>`).join('')}</tr>`;

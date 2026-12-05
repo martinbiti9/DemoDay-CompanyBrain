@@ -1,3 +1,4 @@
+@layer app {
 /* =====================================================================
    Company Brain com o BITi9 Design System Core v1.0
    Camada de tema: aplica os tokens da Biti9 (tokens.css) aos componentes do jogo,
@@ -289,3 +290,4 @@ h3 { font-family: var(--font-sans); font-size: 18px; line-height: 24px; font-wei
 /* Superfícies escuras (entrada, telão, Live Mode): estados desabilitados e destaque sem perder contraste */
 .entrada .btn:disabled, .telao .btn:disabled, .live-top ~ * .btn:disabled, .live .btn:disabled { background: transparent; border-color: rgba(255,255,255,.14); color: rgba(255,255,255,.38); }
 .telao .kpi.destaque { background: var(--game-noite-2); box-shadow: inset 0 0 0 1px var(--game-noite-linha); }
+}

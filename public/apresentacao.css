@@ -1,3 +1,4 @@
+@layer app {
 /* Modo apresentação no visual do Live Mode (noite, brilho roxo, ouro do jogo) com a tipografia do BITi9 DS.
    As lâminas escalam pelo tamanho da tela com unidades de container (cqw), sempre em 16:9. */
 .apr {
@@ -252,11 +253,11 @@
   .apr-fim { flex-wrap: wrap; }
   .apr-fim .btn.grande { font-size: 1rem; padding: 12px 20px; min-height: 44px; }
   /* Diagramas mantêm o texto legível e deslizam para o lado quando não cabem */
-  .apr-visual:has(> .apr-embed, > .apr-ciclo, > .apr-constelacao) { overflow-x: auto; overscroll-behavior-x: contain; margin: 0 -18px; padding: 0 18px; scrollbar-width: none; }
-  .apr-embed, .apr-ciclo { min-width: 520px; }
-  .apr-constelacao { min-width: 460px; }
-  .layout-capa .apr-visual { overflow: visible; margin: 0; padding: 0; }
-  .layout-capa .apr-constelacao { min-width: 0; max-width: 440px; margin: 0 auto; }
+  /* Diagramas: em tela estreita viram listas legíveis (nada rola para o lado); a capa mantém o desenho */
+  .apr-visual > .apr-embed, .apr-visual > .apr-ciclo, .apr-visual > .apr-constelacao { display: none; }
+  .apr-visual > .apr-alt { display: grid; }
+  .layout-capa .apr-visual > .apr-constelacao { display: block; width: 100%; max-width: 440px; margin: 0 auto; }
+  .layout-capa .apr-visual > .apr-alt { display: none; }
   /* Rodapé: anterior só com ícone, contador visível, próxima sempre à mão */
   .apr-rodape { grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 10px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
   .apr-info { display: flex; gap: 8px; font-size: 13px; }
@@ -264,10 +265,52 @@
   .apr-btn.nav { min-height: 44px; }
   .apr-btn.nav[data-apr="anterior"] { font-size: 0; gap: 0; padding: 8px 12px; }
   .apr-progresso { gap: 3px; }
+  .apr-progresso button { pointer-events: none; }
+  .apr-tabela { width: 100%; table-layout: fixed; font-size: 13px; }
+  .apr-tabela th, .apr-tabela td { padding: 8px 6px; overflow-wrap: anywhere; hyphens: auto; }
+  .apr-tabela th:first-child, .apr-tabela td:first-child { width: 38%; }
   .apr-topo .marca-grupo { min-width: 0; }
 }
 @media (max-width: 420px) {
   .apr-btn.fechar { font-size: 0; gap: 0; padding: 8px 10px; }
   .apr-topo .assinatura-biti9 { padding-left: 8px; }
   .apr-notas { left: 12px; right: 12px; width: auto; bottom: 76px; max-height: 50vh; overflow: auto; }
+}
+
+/* ---------- Versões em lista dos diagramas (usadas em tela estreita) ---------- */
+.apr-alt { display: none; gap: 10px; font-size: calc(var(--u) * 1.25); line-height: 1.45; }
+.apr-con-alt-centro { justify-self: start; padding: 10px 18px; border-radius: 99px; background: var(--apr-ouro); color: #1b1630; font-weight: 700; }
+.apr-con-alt-grupo > span { display: block; margin-bottom: 6px; font-size: .9em; color: var(--apr-muted); }
+.apr-con-alt-grupo ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.apr-con-alt-grupo li { padding: 6px 12px; border-radius: 99px; border: 1px solid var(--apr-linha); border-left: 4px solid var(--c, var(--apr-ouro)); background: var(--apr-card); color: #fff; }
+.apr-embed-alt-q { margin: 0; padding: 10px 14px; border-radius: 12px; border: 1px dashed #ffcc7966; background: #ffcc7914; color: var(--apr-ouro); font-weight: 600; }
+.apr-embed-alt-grupo { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--apr-linha); border-left: 4px solid var(--c); background: var(--apr-card); }
+.apr-embed-alt-grupo.perto { box-shadow: inset 0 0 0 1px #ffcc7999; }
+.apr-embed-alt-grupo > span { font-weight: 700; color: #fff; }
+.apr-embed-alt-grupo > span em { margin-left: 6px; font-style: normal; font-weight: 500; color: var(--apr-muted); }
+.apr-embed-alt-grupo ul { margin: 6px 0 0; padding-left: 18px; color: #ece6fa; }
+.apr-embed-alt-grupo li.achado { color: var(--apr-ouro); font-weight: 600; }
+.apr-ciclo-alt { list-style: none; margin: 0; padding: 0; counter-reset: passo; }
+.apr-ciclo-alt li { counter-increment: passo; display: grid; grid-template-columns: 2em minmax(0, 1fr); column-gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--apr-linha); background: var(--apr-card); }
+.apr-ciclo-alt li::before { content: counter(passo); grid-row: span 2; font-weight: 800; font-size: 1.25em; color: var(--apr-ouro); }
+.apr-ciclo-alt li.volta::before { content: "\21BA"; }
+.apr-ciclo-alt strong { color: #fff; }
+.apr-ciclo-alt span { color: var(--apr-muted); font-size: .92em; }
+
+/* ---------- Projetor ou tela baixa (720p, 768 e 800 px de altura) ----------
+   Cabeçalho e rodapé mais finos devolvem altura para a lâmina, e o texto cresce junto. */
+@media (min-width: 761px) and (min-height: 521px) and (max-height: 820px) {
+  .apr-topo { padding-block: 8px; }
+  .apr-rodape { padding-block: 8px 10px; }
+  .apr-palco { padding-block: 6px; }
+  .apr-lamina { width: min(100%, calc((100vh - 112px) * 16 / 9)); }
+}
+
+/* ---------- Projetor quadrado (4:3) e telas quase quadradas ----------
+   A lâmina ocupa toda a área útil e a unidade --u passa a respeitar largura e altura:
+   o texto cresce cerca de 14% em 1024x768 em vez de ficar espremido numa faixa 16:9. */
+@media (min-width: 761px) and (min-height: 521px) and (max-aspect-ratio: 3/2) and (orientation: landscape) {
+  .apr-palco { container-type: size; }
+  .apr-lamina { width: 100%; height: 100%; aspect-ratio: auto; container-type: size; --u: min(1.26cqw, 1.95cqh); }
+}
 }
