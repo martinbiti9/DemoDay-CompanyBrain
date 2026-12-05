@@ -196,7 +196,7 @@
         <div class="demo-steps-rail" role="tablist" aria-label="Etapas da partida">
           ${data.stages.map((s, i) => `
             <button type="button" role="tab" aria-selected="${i === stepIndex}" class="demo-step-btn ${i < stepIndex ? 'done' : i === stepIndex ? 'active' : ''}" data-demo-jump="${i}">
-              <span class="num">${String(i + 1).padStart(2, '0')} · ${esc(s.rodada)}</span>
+              <span class="num"><span class="n">${String(i + 1).padStart(2, '0')}</span><span class="r"> · ${esc(s.rodada)}</span></span>
               <span class="lbl">${esc(s.titulo)}</span>
             </button>`).join('')}
         </div>
