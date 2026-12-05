@@ -216,7 +216,7 @@ pre { white-space: pre-wrap; }
   .controle-topo { grid-template-columns: minmax(0, 1fr); gap: .35rem; margin-bottom: .35rem; }
   #s-cabeca h1 { font-size: 1.45rem !important; line-height: 1.15; }
   .sala-fixo .abas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(6.5rem, 100%), 1fr)); gap: 6px; border-bottom: 0; margin-bottom: .6rem; }
-  .sala-fixo .abas button { min-height: var(--toque); padding: 8px 10px; border: 1px solid var(--stroke-soft-200, #e1e4ea); border-radius: 10px; margin: 0; text-align: center; }
+  .sala-fixo .abas button { min-height: var(--toque); padding: 6px 8px; border: 1px solid var(--stroke-soft-200, #e1e4ea); border-radius: 10px; margin: 0; text-align: center; white-space: normal; line-height: 1.2; overflow-wrap: anywhere; }
   .sala-fixo .abas button.ativa, .sala-fixo .abas button[aria-selected="true"] { border-color: var(--primary-base, #375dfb); box-shadow: inset 0 -3px 0 var(--primary-base, #375dfb); }
   .sala-trilha-painel { padding: .7rem .8rem .2rem; }
   #s-botoes:not(:empty) { position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-barra); display: flex; flex-wrap: nowrap; gap: 8px; align-items: center;
@@ -289,6 +289,7 @@ pre { white-space: pre-wrap; }
   .demo-steps-rail button, .demo-steps-rail a { min-width: 0; }
   .demo-step-btn { text-align: center; padding: .45rem .2rem; min-height: var(--toque); }
   .demo-step-btn .lbl { display: none; }
+  .network-tools label { flex: 1 1 100%; }
   .demo-guide-bar > * { min-width: 0; }
   .demo-guide-concept { white-space: normal; overflow-wrap: anywhere; }
   .demo-step-btn .num { white-space: nowrap; font-size: .7rem; }
