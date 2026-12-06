@@ -313,4 +313,159 @@
   .apr-palco { container-type: size; }
   .apr-lamina { width: 100%; height: 100%; aspect-ratio: auto; container-type: size; --u: min(1.26cqw, 1.95cqh); }
 }
+
+/* =========================== Roteiro A: o cérebro em seis peças =========================== */
+.cb-figura { position: relative; }
+.cb-cerebro { display: block; width: 100%; height: auto; overflow: visible; }
+.cb-reg { stroke: none; transition: fill .6s ease; }
+.cb-reg.vazio { fill: #ffffff0f; }
+.cb-reg.feito { fill: #7d6cf0b8; }
+.cb-reg.atual { fill: var(--game-ouro, #f2ae40); }
+.cb-borda { fill: none; stroke: #ffffff59; stroke-width: 3; }
+.cb-sulco { fill: none; stroke: #171226; stroke-opacity: .55; stroke-width: 4; stroke-linecap: round; }
+.cb-giro { fill: none; stroke: #fff; stroke-opacity: .16; stroke-width: 2.2; stroke-linecap: round; pointer-events: none; }
+.cb-num circle { fill: #171226; stroke: #ffffff55; stroke-width: 2; }
+.cb-num text { fill: #fff; font: 700 20px var(--font-sans); text-anchor: middle; dominant-baseline: central; }
+.cb-num.atual circle { stroke: var(--game-ouro, #f2ae40); stroke-width: 3.5; }
+.cb-num.feito circle { stroke: #b3a8ff; }
+.cb-cerebro.completo .cb-reg { fill: #7d6cf0c8; }
+@media (prefers-reduced-motion: no-preference) {
+  .cb-reg.atual { animation: cb-pulso 2.4s ease-in-out infinite; }
+  .apr-lamina.entra .cb-cerebro.completo .cb-reg { animation: cb-acende .9s ease-out both; }
+  .apr-lamina.entra .cb-cerebro.completo .cb-reg:nth-of-type(2) { animation-delay: .1s; }
+}
+@keyframes cb-pulso { 0%, 100% { opacity: 1; } 50% { opacity: .72; } }
+@keyframes cb-acende { from { fill: #ffffff0f; } }
+
+.cb-legenda { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(var(--u) * 1); margin-top: calc(var(--u) * 1.2); }
+.cb-ato { display: grid; gap: calc(var(--u) * .5); align-content: start; padding: calc(var(--u) * .8); border-radius: calc(var(--u) * 1); border: 1px solid transparent; }
+.cb-ato.ativo { border-color: var(--apr-linha); background: #ffffff06; }
+.cb-ato-nome { font: 700 calc(var(--u) * .98)/1.3 var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--apr-muted); }
+.cb-ato.ativo .cb-ato-nome { color: var(--apr-ouro); }
+.cb-item { display: grid; grid-template-columns: calc(var(--u) * 2.2) minmax(0, 1fr); gap: calc(var(--u) * .7); align-items: center; }
+.cb-item b { width: calc(var(--u) * 2.2); height: calc(var(--u) * 2.2); border-radius: 50%; display: grid; place-items: center; font: 700 calc(var(--u) * 1)/1 var(--font-sans); border: 2px solid #ffffff40; color: #fff; }
+.cb-item strong { display: block; font: 600 calc(var(--u) * 1.15)/1.25 var(--font-sans); color: #fff; }
+.cb-item small { display: block; font-size: calc(var(--u) * 1); color: var(--apr-muted); }
+.cb-item.vazio { opacity: .55; }
+.cb-item.feito b { border-color: #b3a8ff; background: #7d6cf055; }
+.cb-item.atual b { border-color: var(--game-ouro, #f2ae40); background: var(--game-ouro, #f2ae40); color: #171226; }
+.cb-item.atual strong { color: var(--apr-ouro); }
+
+.cb-analogia { margin: calc(var(--u) * 1.4) 0 calc(var(--u) * 1.4); font-size: calc(var(--u) * 1.3); line-height: 1.5; color: #ece6fa; border-left: calc(var(--u) * .3) solid var(--apr-ouro); padding: calc(var(--u) * .3) 0 calc(var(--u) * .3) calc(var(--u) * 1.2); }
+.cb-analogia b { display: block; font: 700 calc(var(--u) * .95)/1.4 var(--font-sans); letter-spacing: .1em; text-transform: uppercase; color: var(--apr-ouro); }
+.cb-passos { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--u) * .6); margin: 0 0 calc(var(--u) * 1.3); }
+.cb-passos span { padding: calc(var(--u) * .45) calc(var(--u) * .9); border-radius: 99px; border: 1px solid var(--apr-linha); background: var(--apr-card); font: 600 calc(var(--u) * 1.05)/1.3 var(--font-sans); color: #fff; }
+.cb-passos i { width: calc(var(--u) * 1.4); height: 2px; background: var(--apr-muted); opacity: .6; }
+.cb-passos.code span { border-color: #b3a8ff66; }
+.cb-itens { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(var(--u) * .8); }
+.cb-itens > div { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: calc(var(--u) * .8); align-items: center; padding: calc(var(--u) * .9) calc(var(--u) * 1); border-radius: calc(var(--u) * 1); background: var(--apr-card); border: 1px solid var(--apr-linha); }
+.cb-itens .apr-ic { grid-row: span 2; width: calc(var(--u) * 2.2); height: calc(var(--u) * 2.2); stroke: var(--apr-ouro); }
+.cb-itens strong { font: 600 calc(var(--u) * 1.2)/1.3 var(--font-sans); color: #fff; }
+.cb-itens span { font-size: calc(var(--u) * 1); line-height: 1.4; color: var(--apr-muted); }
+.cb-sipoc { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: calc(var(--u) * .6); margin: 0 0 calc(var(--u) * 1.2); }
+.cb-sipoc span { display: grid; gap: calc(var(--u) * .2); padding: calc(var(--u) * .8); border-radius: calc(var(--u) * .9); background: var(--apr-card); border: 1px solid var(--apr-linha); font: 600 calc(var(--u) * 1)/1.25 var(--font-sans); color: #fff; }
+.cb-sipoc b { font: 800 calc(var(--u) * 2)/1 'Archivo', sans-serif; font-stretch: 125%; color: var(--apr-ouro); }
+.cb-sipoc small { font: 400 calc(var(--u) * 1)/1.35 var(--font-sans); color: var(--apr-muted); }
+.apr-bolha.pergunta { background: #ffffff0c; }
+.apr-regras.compactas { gap: calc(var(--u) * .7); margin-top: calc(var(--u) * 1.4); }
+.apr-regras.compactas li { font-size: calc(var(--u) * 1.35); grid-template-columns: calc(var(--u) * 2.6) 1fr; gap: calc(var(--u) * 1); padding: calc(var(--u) * .7) calc(var(--u) * 1); }
+.apr-regras.compactas b { width: calc(var(--u) * 2.6); height: calc(var(--u) * 2.6); font-size: calc(var(--u) * 1.3); }
+.apr-fim { margin-top: calc(var(--u) * 1.6); }
+
+/* =========================== Roteiro C: a jornada da pergunta =========================== */
+.jr-visual { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--u) * 10); gap: calc(var(--u) * 1.6); align-items: stretch; }
+.jr-pilha { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column-reverse; gap: calc(var(--u) * .7); }
+.jr-camada { display: grid; grid-template-columns: calc(var(--u) * 2.6) minmax(0, 1fr); gap: calc(var(--u) * 1); align-items: center; padding: calc(var(--u) * .85) calc(var(--u) * 1.1); border-radius: calc(var(--u) * 1); border: 1px solid var(--apr-linha); background: #ffffff06; transition: background .5s, border-color .5s; }
+.jr-camada b { width: calc(var(--u) * 2.6); height: calc(var(--u) * 2.6); border-radius: 50%; display: grid; place-items: center; font: 700 calc(var(--u) * 1.15)/1 var(--font-sans); border: 2px solid #ffffff40; color: #fff; }
+.jr-camada strong { display: block; font: 600 calc(var(--u) * 1.3)/1.25 var(--font-sans); color: #fff; }
+.jr-camada small { display: block; font-size: calc(var(--u) * 1); color: var(--apr-muted); }
+.jr-camada.vazio { opacity: .5; }
+.jr-camada.feito { background: #7d6cf02e; border-color: #b3a8ff55; }
+.jr-camada.feito b { border-color: #b3a8ff; background: #7d6cf066; }
+.jr-camada.atual { background: linear-gradient(90deg, #f2ae402e, #f2ae4010); border-color: var(--game-ouro, #f2ae40); }
+.jr-camada.atual b { background: var(--game-ouro, #f2ae40); border-color: var(--game-ouro, #f2ae40); color: #171226; }
+.jr-camada.atual strong { color: var(--apr-ouro); }
+.jr-medidor { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; justify-items: center; gap: calc(var(--u) * .5); text-align: center; }
+.jr-barra { position: relative; width: calc(var(--u) * 4); min-height: calc(var(--u) * 16); height: 100%; border-radius: calc(var(--u) * 1); border: 1px solid var(--apr-linha); background: #ffffff08; overflow: hidden; }
+.jr-barra i { position: absolute; left: 0; right: 0; bottom: 0; height: var(--p); background: linear-gradient(0deg, #7d6cf0, var(--game-ouro, #f2ae40)); transition: height .8s ease; }
+.jr-medidor strong { font: 800 calc(var(--u) * 2.6)/1 'Archivo', sans-serif; font-stretch: 125%; color: var(--apr-ouro); }
+.jr-medidor small { font-size: calc(var(--u) * 1); line-height: 1.3; color: var(--apr-muted); }
+
+/* =========================== Escolha do roteiro e rodapé =========================== */
+.apr-escolha { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(var(--u) * 2); }
+.apr-roteiro { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-rows: auto 1fr; gap: calc(var(--u) * 1.4); padding: calc(var(--u) * 1.8); border-radius: calc(var(--u) * 1.6); border: 1px solid var(--apr-linha); background: var(--apr-card); transition: border-color .2s, transform .2s; }
+.apr-roteiro:hover, .apr-roteiro:focus-visible { border-color: var(--game-ouro, #f2ae40); transform: translateY(-2px); }
+.apr-roteiro:focus-visible { outline: 2px solid var(--apr-ouro); outline-offset: 3px; }
+.apr-roteiro-fig { display: block; height: calc(var(--u) * 17); overflow: hidden; }
+.apr-roteiro-fig .cb-cerebro { height: 100%; width: auto; margin: 0 auto; }
+.apr-roteiro-fig .jr-visual { grid-template-columns: minmax(0, 1fr) calc(var(--u) * 5); gap: calc(var(--u) * 1); --u: .62cqw; }
+.apr-roteiro-fig .jr-barra { min-height: 0; }
+.apr-roteiro-fig .jr-camada > span, .apr-roteiro-fig .jr-medidor strong, .apr-roteiro-fig .jr-medidor small { display: none; }
+.apr-roteiro-fig .jr-camada { grid-template-columns: auto; padding: calc(var(--u) * 1.1); }
+.apr-roteiro-txt { display: grid; gap: calc(var(--u) * .5); align-content: start; }
+.apr-roteiro-txt small { font: 600 calc(var(--u) * 1)/1.3 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--apr-ouro); }
+.apr-roteiro-txt strong { font: 800 calc(var(--u) * 2.2)/1.1 'Archivo', sans-serif; font-stretch: 125%; color: #fff; }
+.apr-roteiro-txt > span { font-size: calc(var(--u) * 1.25); line-height: 1.5; color: var(--apr-muted); }
+.apr.escolhendo .apr-info [data-apr="notas"] { visibility: hidden; }
+
+.apr-onde { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.apr-onde .apr-progresso { flex: 1 1 auto; }
+.apr-mini { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; color: var(--apr-muted); font: 500 14px/20px var(--font-sans); white-space: nowrap; }
+.apr-mini strong { color: #fff; font-weight: 600; }
+.apr-mini .cb-cerebro { width: 56px; height: auto; }
+.apr-mini .cb-borda { stroke: #ffffff8c; stroke-width: 7; }
+.apr-mini .cb-reg.vazio { fill: #ffffff24; }
+.apr-mini .cb-sulco { stroke-width: 9; stroke-opacity: .8; }
+.apr-mini .cb-giro { display: none; }
+.jr-mini-barra { position: relative; width: 70px; height: 8px; border-radius: 99px; background: #ffffff1f; overflow: hidden; }
+.jr-mini-barra i { position: absolute; inset: 0 auto 0 0; width: var(--p); background: linear-gradient(90deg, #7d6cf0, var(--game-ouro, #f2ae40)); }
+
+/* Telas estreitas: as peças e camadas viram listas legíveis */
+@media (max-width: 760px), (max-height: 520px), (orientation: portrait) and (max-width: 1100px) {
+  .cb-legenda { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .cb-ato { padding: 8px 10px; }
+  .cb-figura { max-width: 440px; margin: 0 auto; }
+  .cb-itens { grid-template-columns: minmax(0, 1fr); }
+  .cb-sipoc { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cb-passos i { display: none; }
+  .jr-visual { grid-template-columns: minmax(0, 1fr); }
+  .jr-medidor { grid-template-rows: auto; grid-template-columns: minmax(0, 1fr) auto; justify-items: stretch; align-items: center; text-align: left; }
+  .jr-barra { width: 100%; height: 12px; min-height: 0; grid-row: 1; grid-column: 1 / -1; }
+  .jr-barra i { top: 0; bottom: 0; height: auto; width: var(--p); background: linear-gradient(90deg, #7d6cf0, var(--game-ouro, #f2ae40)); }
+  .jr-medidor strong { font-size: 1.6rem; }
+  .apr-escolha { grid-template-columns: minmax(0, 1fr); }
+  .apr-roteiro { grid-template-columns: 88px minmax(0, 1fr); grid-template-rows: none; align-items: center; gap: 14px; padding: 14px; }
+  .apr-roteiro-fig { height: auto; }
+  .apr-roteiro-fig .cb-cerebro { width: 100%; height: auto; }
+  .apr-roteiro-fig .jr-visual { --u: 3px; }
+  .apr-roteiro-fig .jr-medidor { display: none; }
+  .apr-roteiro-txt strong { font-size: 1.3rem; }
+  /* Nas lâminas de peça e de camada, o mapa vem antes do texto, compacto, para a etapa ficar à vista */
+  .apr-lamina.fig-topo .apr-visual { order: -1; }
+  .apr-lamina.fig-topo .cb-figura { max-width: min(220px, 45vh); }
+  .apr-lamina.fig-topo .cb-legenda { display: none; }
+  .apr-lamina.fig-topo .jr-visual { gap: 10px; }
+  .apr-lamina.fig-topo .jr-pilha { flex-direction: row; gap: 6px; }
+  .apr-lamina.fig-topo .jr-camada { flex: 1 1 0; grid-template-columns: minmax(0, 1fr); justify-items: center; padding: 6px 0; }
+  .apr-lamina.fig-topo .jr-camada > span { display: none; }
+  .apr-fonte { white-space: normal; max-width: 100%; margin-left: 0; margin-top: 6px; }
+  .apr-mini span { display: none; }
+  .apr-mini .cb-cerebro { width: 40px; }
+  .apr-onde { gap: 8px; }
+}
+
+/* Celular deitado: a figura fica ao lado do texto, fixa no alto, para a etapa nunca sair da tela */
+@media (max-height: 520px) and (orientation: landscape) {
+  .apr-lamina.fig-topo { grid-template-columns: minmax(0, 30%) minmax(0, 1fr) !important; align-items: start; column-gap: 22px; }
+  .apr-lamina.fig-topo .apr-visual { position: sticky; top: 0; }
+  .apr-lamina.fig-topo .cb-figura { max-width: none; }
+  .apr-lamina.fig-topo .jr-pilha { flex-direction: column-reverse; gap: 4px; }
+  .apr-lamina.fig-topo .jr-camada { grid-template-columns: auto minmax(0, 1fr); justify-items: start; padding: 4px 8px; gap: 8px; }
+  .apr-lamina.fig-topo .jr-camada > span { display: block; }
+  .apr-lamina.fig-topo .jr-camada strong { font-size: 12px; }
+  .apr-lamina.fig-topo .jr-camada small { display: none; }
+  .apr-lamina.fig-topo .jr-camada b { width: 24px; height: 24px; font-size: 12px; }
+  .apr-lamina.fig-topo .jr-medidor { order: -1; }
+  .apr-escolha { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+}
 }

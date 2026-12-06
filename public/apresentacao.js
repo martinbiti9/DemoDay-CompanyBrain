@@ -1,260 +1,209 @@
-/* Modo apresentação: abertura de até 10 minutos sobre como a IA usa os dados, do modelo pré-treinado ao Company Brain.
-   Visual do Live Mode, lâminas em tela cheia, avançar e voltar por botões e teclado, notas do apresentador e cronômetro. */
+/* Modo apresentação: abertura do jogo sobre como a IA usa os dados, em dois roteiros.
+   A · Montar o cérebro (10 lâminas, cerca de 9 minutos): um mapa geral de seis peças que acendem uma a uma.
+   C · Jornada da pergunta (7 lâminas, cerca de 5 minutos): a mesma pergunta sobe seis camadas e a resposta melhora.
+   Visual do Live Mode, tela cheia, avançar e voltar por botões, teclado e toque, notas do apresentador e cronômetro. */
 (function () {
   const esc = s => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const AREA = { com: ['Comercial', 'var(--com)'], ops: ['Operações', 'var(--ops)'], fin: ['Financeiro', 'var(--fin)'], cs: ['Pós-Vendas', 'var(--cs)'], ceo: ['CEO', 'var(--ceo)'] };
   const IAS = ['ChatGPT', 'Gemini', 'Claude', 'Copilot'];
-  const DURACAO_MS = 10 * 60 * 1000;
+  const LOGO = '<img src="/brand/biti9-logo-completa-branco.svg" alt="BITi9" width="54" height="26">';
 
-  // Ícones simples em traço (viewBox 24).
   const ic = {
-    ok: '<path d="M5 12.5l4.2 4.2L19 7"/>',
-    nao: '<path d="M6 6l12 12M18 6L6 18"/>',
-    doc: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M9.5 12h6M9.5 15.5h6"/>',
     memoria: '<path d="M7 3h10v18l-5-3.5L7 21z"/>',
     ferramenta: '<path d="M14.5 5.5a4 4 0 0 0 4.9 4.9l-8.6 8.6a2.1 2.1 0 0 1-3-3l8.6-8.6a4 4 0 0 1-1.9-1.9z"/>',
     plugue: '<path d="M9 3v5M15 3v5M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0zM12 17v4"/>',
     agentes: '<circle cx="8" cy="8" r="3"/><circle cx="16.5" cy="9.5" r="2.5"/><path d="M3 19c.6-3.2 2.6-5 5-5s4.4 1.8 5 5M13.5 19c.4-2.3 1.6-3.6 3-3.6s2.7 1.3 3 3.6"/>',
-    busca: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.6-4.6"/>',
-    capturar: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/>',
-    organizar: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
-    destilar: '<path d="M4 5h16l-6 7v6l-4 2v-8z"/>',
-    expressar: '<path d="M4 5h16v11H9l-5 4z"/>',
   };
-  const icone = (nome, cls = '') => `<svg class="apr-ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ic[nome]}</svg>`;
-  const seta = '<svg class="apr-seta" viewBox="0 0 40 12" aria-hidden="true"><path d="M0 6h36M31 1l6 5-6 5"/></svg>';
+  const icone = nome => `<svg class="apr-ic" viewBox="0 0 24 24" aria-hidden="true">${ic[nome]}</svg>`;
+  const anim = (o, html, tag = 'div', cls = '') => `<${tag} class="apr-anim ${cls}" style="--o:${o}">${html}</${tag}>`;
+  const proposito = '<div class="apr-proposito"><span>Propósito</span><p>Mostrar, na prática, que o valor de uma empresa orientada por IA está no conhecimento organizado e no julgamento humano, não numa ferramenta específica.</p></div>';
+  const pergunta = '200 kits a R$ 150, com 10% de desconto e entrega em 10 dias. Aceitamos?';
+  const bolha = (quem, texto, tipo = 'resposta', fonte = '') => `<div class="apr-bolha ${tipo}"><span class="apr-quem">${quem}</span>${texto}${fonte ? ` <em class="apr-fonte">${fonte}</em>` : ''}</div>`;
+  const regras = `<ol class="apr-regras compactas">
+    <li><b>1</b><span>Se não está no Company Brain, não aconteceu.</span></li>
+    <li><b>2</b><span>Todo registro tem identidade e origem.</span></li>
+    <li><b>3</b><span>Pergunte à fonte do dado, não à memória de alguém.</span></li>
+  </ol>`;
+  const comecar = `<div class="apr-fim"><button type="button" class="btn primario grande" data-apr="fechar">Começar o jogo</button><span>Company Brain · uma experiência ${LOGO}</span></div>`;
 
-  // Constelação: Company Brain no centro, áreas em volta e as IAs por fora.
-  function constelacao(op = {}) {
-    const W = 600, H = 520, cx = 300, cy = 260;
-    const areas = ['com', 'ops', 'fin', 'cs', 'ceo'];
-    const pos = areas.map((k, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / areas.length; return { k, x: cx + Math.cos(a) * 170, y: cy + Math.sin(a) * 170 }; });
-    const ias = IAS.map((n, i) => { const a = -Math.PI / 4 + (i * Math.PI) / 2; return { n, x: cx + Math.cos(a) * 262, y: cy + Math.sin(a) * 232 }; });
-    const linhas = pos.map(p => `<line class="apr-con-linha" x1="${cx}" y1="${cy}" x2="${p.x}" y2="${p.y}" style="stroke:${AREA[p.k][1]}"/>`).join('');
-    const nos = pos.map((p, i) => `<g class="apr-anim" style="--o:${i + 2}"><circle cx="${p.x}" cy="${p.y}" r="34" class="apr-con-no" style="stroke:${AREA[p.k][1]}"/><text x="${p.x}" y="${p.y + 5}" text-anchor="middle" class="apr-con-tx">${AREA[p.k][0]}</text></g>`).join('');
-    const iaTx = ias.map((p, i) => `<g class="apr-anim" style="--o:${i + 7}"><rect x="${p.x - 52}" y="${p.y - 17}" width="104" height="34" rx="17" class="apr-con-ia"/><text x="${p.x}" y="${p.y + 5}" text-anchor="middle" class="apr-con-iatx">${p.n}</text></g>`).join('');
-    const rotulos = op.rotulos ? `<text x="${cx + 92}" y="${cy - 112}" class="apr-con-nota">escreve</text><text x="${cx - 150}" y="${cy + 120}" class="apr-con-nota">lê</text>` : '';
-    return `<svg class="apr-constelacao" viewBox="0 0 ${W} ${H}" role="img" aria-label="Company Brain no centro, ligado às quatro áreas, ao CEO e às quatro IAs">
-      ${linhas}<circle cx="${cx}" cy="${cy}" r="96" class="apr-con-halo"/><circle cx="${cx}" cy="${cy}" r="70" class="apr-con-centro"/>
-      <text x="${cx}" y="${cy - 4}" text-anchor="middle" class="apr-con-centro-tx">Company</text><text x="${cx}" y="${cy + 22}" text-anchor="middle" class="apr-con-centro-tx">Brain</text>
-      ${nos}${iaTx}${rotulos}</svg>
-      <div class="apr-alt apr-con-alt" aria-hidden="true">
-        <div class="apr-con-alt-centro">Company Brain</div>
-        <div class="apr-con-alt-grupo"><span>Áreas que escrevem</span><ul>${areas.map(k => `<li style="--c:${AREA[k][1]}">${AREA[k][0]}</li>`).join('')}</ul></div>
-        <div class="apr-con-alt-grupo"><span>IAs que leem a mesma fonte</span><ul>${IAS.map(n => `<li>${n}</li>`).join('')}</ul></div>
-      </div>`;
+  /* ---------- A · o cérebro em seis peças ---------- */
+  const PECAS = [
+    { n: 1, nome: 'Modelo', regiao: 'Tronco cerebral', ato: 1 },
+    { n: 2, nome: 'Ajuste fino', regiao: 'Cerebelo', ato: 1 },
+    { n: 3, nome: 'Contexto', regiao: 'Lobo temporal', ato: 2 },
+    { n: 4, nome: 'Conexões', regiao: 'Lobo parietal', ato: 2 },
+    { n: 5, nome: 'Memória coletiva', regiao: 'Lobo occipital', ato: 3 },
+    { n: 6, nome: 'Governança', regiao: 'Lobo frontal', ato: 3 },
+  ];
+  const ATOS = { 1: 'O que a IA já sabe', 2: 'O que a IA consulta', 3: 'O que a empresa constrói' };
+  let uidCerebro = 0;
+
+  // Cérebro em vista lateral: tronco, cerebelo e quatro lobos. Cada região é uma peça que acende.
+  function cerebroSVG(op = {}) {
+    const atual = op.atual || 0, feitas = op.feitas || 0, numeros = op.numeros !== false, uid = 'cb' + (++uidCerebro);
+    const estado = n => (n === atual ? 'atual' : (op.completo || n <= feitas) ? 'feito' : 'vazio');
+    const contorno = 'M96 238C70 170 112 96 196 72C262 44 360 40 432 70C500 98 548 150 536 210C528 250 494 268 452 266C412 296 342 312 284 300C232 316 168 308 136 284C112 270 100 256 96 238Z';
+    const lobos = {
+      6: 'M0 0H300L290 60 262 196 228 230 170 262 120 320 0 330Z',
+      4: 'M300 0H446L442 72 432 222 400 214 262 196 290 60Z',
+      5: 'M446 0H600V320L452 270 432 222 442 72Z',
+      3: 'M170 262L228 230 262 196 400 214 432 222 452 270 470 440H120V320Z',
+    };
+    const cerebelo = 'M418 266C462 252 528 262 530 300C532 338 474 352 432 338C404 328 398 284 418 266Z';
+    const tronco = 'M352 296C366 292 390 296 398 312L394 392C392 406 366 406 364 392L348 316C346 304 346 298 352 296Z';
+    const sulcos = ['M302 44C290 100 276 150 262 198', 'M170 262C200 244 236 230 262 204C300 212 360 214 404 214C420 216 430 220 436 224', 'M444 70C446 120 440 180 434 224'];
+    const giros = ['M130 200C150 170 140 140 170 120', 'M180 232C200 200 190 172 222 150', 'M210 100C230 120 250 100 272 122', 'M118 262C138 250 150 256 166 248',
+      'M322 80C340 100 330 140 360 152', 'M372 72C382 110 400 130 420 160', 'M300 182C330 170 360 190 402 180',
+      'M470 110C490 130 480 170 510 190', 'M460 212C480 200 500 222 522 210',
+      'M214 278C250 264 286 278 322 264', 'M258 294C296 282 334 294 380 280', 'M340 238C370 248 400 240 430 252'];
+    const listras = ['M420 290C460 280 500 286 524 296', 'M418 310C460 300 500 306 526 316', 'M428 330C460 322 490 326 512 332'];
+    const pos = { 6: [178, 168], 4: [362, 126], 5: [494, 170], 3: [318, 266], 2: [472, 306], 1: [381, 364] };
+    const numero = n => (numeros ? `<g class="cb-num ${estado(n)}"><circle cx="${pos[n][0]}" cy="${pos[n][1]}" r="19"/><text x="${pos[n][0]}" y="${pos[n][1] + 1}">${n}</text></g>` : '');
+    const titulo = op.completo ? 'Cérebro completo, com as seis peças acesas' : atual ? `Cérebro com a peça ${atual} acesa` : 'Cérebro dividido em seis peças';
+    return `<svg class="cb-cerebro${op.completo ? ' completo' : ''}" viewBox="40 30 520 390" role="img" aria-label="${titulo}">
+      <defs><clipPath id="${uid}"><path d="${contorno}"/></clipPath></defs>
+      <path class="cb-reg ${estado(1)}" d="${tronco}"/>
+      <g clip-path="url(#${uid})">${[6, 4, 5, 3].map(n => `<path class="cb-reg ${estado(n)}" d="${lobos[n]}"/>`).join('')}${giros.map(d => `<path class="cb-giro" d="${d}"/>`).join('')}${sulcos.map(d => `<path class="cb-sulco" d="${d}"/>`).join('')}</g>
+      <path class="cb-borda" d="${contorno}"/>
+      <path class="cb-reg ${estado(2)}" d="${cerebelo}"/>${listras.map(d => `<path class="cb-giro" d="${d}"/>`).join('')}<path class="cb-borda" d="${cerebelo}"/>
+      ${[6, 4, 5, 3, 2, 1].map(numero).join('')}
+    </svg>`;
+  }
+  // Legenda do mapa: três atos com duas peças cada; mostra onde estamos no todo.
+  function legenda(atual, completo) {
+    return `<div class="cb-legenda">${[1, 2, 3].map(a => `<div class="cb-ato${PECAS.some(p => p.ato === a && p.n === atual) ? ' ativo' : ''}"><span class="cb-ato-nome">Ato ${a} · ${ATOS[a]}</span>${PECAS.filter(p => p.ato === a).map(p => {
+      const st = p.n === atual ? 'atual' : (completo || p.n < atual) ? 'feito' : 'vazio';
+      return `<div class="cb-item ${st}"><b>${p.n}</b><span><strong>${p.nome}</strong><small>${p.regiao}</small></span></div>`;
+    }).join('')}</div>`).join('')}</div>`;
+  }
+  const mapa = (atual, op = {}) => `<div class="cb-figura">${cerebroSVG({ atual, feitas: atual ? atual - 1 : 0, ...op })}</div>${op.semLegenda ? '' : legenda(atual, op.completo)}`;
+  function peca(n, titulo, analogia, miolo, jogo, notas, tempo = 55) {
+    const p = PECAS[n - 1];
+    return {
+      peca: n, tempo, olho: `Ato ${p.ato} · Peça ${n} de 6`, titulo,
+      corpo: `${anim(1, `<b>${p.regiao}</b> ${analogia}`, 'p', 'cb-analogia')}${anim(2, miolo)}${anim(3, `No jogo: ${jogo}`, 'p', 'apr-faixa')}`,
+      visual: mapa(n), notas, figTopo: true,
+    };
   }
 
-  // Mapa de embeddings: trechos parecidos ficam perto; a pergunta cai perto da resposta.
-  function mapaEmbeddings() {
-    const pts = [
-      { x: 120, y: 110, t: 'Carta do fornecedor: kit a R$ 130', g: 'custo' }, { x: 175, y: 160, t: 'R2 · Registro de Operações', g: 'custo' }, { x: 95, y: 185, t: 'Pedido de compra PC-001', g: 'custo' },
-      { x: 345, y: 95, t: 'Ficha do cliente PED-001', g: 'cliente' }, { x: 375, y: 148, t: 'Onboarding do Instituto', g: 'cliente' },
-      { x: 335, y: 305, t: 'Manual: margem mínima 30%', g: 'regra' }, { x: 370, y: 352, t: 'Manual: desconto até 5%', g: 'regra' },
-    ];
-    const cor = { custo: 'var(--fin)', cliente: 'var(--cs)', regra: 'var(--ceo)' };
-    const q = { x: 210, y: 245 };
-    const perto = [pts[1], pts[0]];
-    return `<svg class="apr-embed" viewBox="0 0 600 420" role="img" aria-label="Mapa de significados com a pergunta perto dos trechos sobre custo">
-      <rect x="1" y="1" width="598" height="418" rx="18" class="apr-embed-fundo"/>
-      ${[0, 1, 2, 3, 4].map(i => `<line x1="${60 + i * 120}" y1="20" x2="${60 + i * 120}" y2="400" class="apr-embed-grade"/>`).join('')}${[0, 1, 2, 3].map(i => `<line x1="20" y1="${50 + i * 105}" x2="580" y2="${50 + i * 105}" class="apr-embed-grade"/>`).join('')}
-      <ellipse cx="135" cy="150" rx="120" ry="85" class="apr-embed-grupo" style="stroke:var(--fin)"/><text x="40" y="58" class="apr-embed-grupo-tx" style="fill:var(--fin)">custos</text>
-      <ellipse cx="455" cy="122" rx="135" ry="62" class="apr-embed-grupo" style="stroke:var(--cs)"/><text x="330" y="48" class="apr-embed-grupo-tx" style="fill:var(--cs)">clientes</text>
-      <ellipse cx="452" cy="330" rx="140" ry="62" class="apr-embed-grupo" style="stroke:var(--ceo)"/><text x="318" y="258" class="apr-embed-grupo-tx" style="fill:var(--ceo)">regras</text>
-      ${perto.map(p => `<line x1="${q.x}" y1="${q.y}" x2="${p.x}" y2="${p.y}" class="apr-embed-liga apr-anim" style="--o:6"/>`).join('')}
-      ${pts.map((p, i) => `<g class="apr-anim" style="--o:${i + 1}"><circle cx="${p.x}" cy="${p.y}" r="7" style="fill:${cor[p.g]}"/><text x="${p.x + 12}" y="${p.y + 4}" class="apr-embed-tx">${esc(p.t)}</text></g>`).join('')}
-      <g class="apr-anim" style="--o:7"><circle cx="${q.x}" cy="${q.y}" r="11" class="apr-embed-q"/><text x="${q.x + 18}" y="${q.y + 32}" class="apr-embed-qtx">Pergunta: "por que o custo subiu?"</text></g>
-    </svg>
-    <div class="apr-alt apr-embed-alt" aria-hidden="true">
-      <p class="apr-embed-alt-q">Pergunta: "por que o custo subiu?"</p>
-      ${[['custo', 'custos', 'mais perto da pergunta'], ['cliente', 'clientes', 'longe'], ['regra', 'regras', 'longe']].map(([g, nome, dist]) => `<div class="apr-embed-alt-grupo${g === 'custo' ? ' perto' : ''}" style="--c:${cor[g]}"><span>${nome} <em>${dist}</em></span><ul>${pts.filter(p => p.g === g).map(p => `<li${perto.includes(p) ? ' class="achado"' : ''}>${esc(p.t)}</li>`).join('')}</ul></div>`).join('')}
-    </div>`;
-  }
-
-  // Ciclo que se retroalimenta.
-  function ciclo() {
-    const passos = [['Decidir', 'pessoas e IAs, em cada área'], ['Registrar', 'com chave e fonte'], ['Consolidar', 'no Company Brain'], ['Recuperar', 'RAG, MCP e ferramentas'], ['Responder', 'citando a fonte']];
-    const cx = 360, cy = 262, r = 168;
-    const pos = passos.map((p, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / passos.length; return { p, x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, a }; });
-    const arcos = pos.map((p, i) => {
-      const a1 = p.a + 0.36, a2 = pos[(i + 1) % pos.length].a - 0.36 + (i === pos.length - 1 ? Math.PI * 2 : 0);
-      const x1 = cx + Math.cos(a1) * r, y1 = cy + Math.sin(a1) * r, x2 = cx + Math.cos(a2) * r, y2 = cy + Math.sin(a2) * r;
-      return `<path d="M${x1.toFixed(1)} ${y1.toFixed(1)} A${r} ${r} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)}" class="apr-ciclo-arco apr-anim" style="--o:${i + 2}" marker-end="url(#apr-ponta)"/>`;
-    }).join('');
-    const nos = pos.map((p, i) => {
-      const c = Math.cos(p.a), topo = Math.sin(p.a) < -0.9, lado = Math.abs(c) > 0.8;
-      const lx = lado ? p.x + Math.sign(c) * 58 : p.x, ly = topo ? p.y - 60 : lado ? p.y + 5 : p.y + 70;
-      const anc = lado ? (c > 0 ? 'start' : 'end') : 'middle';
-      return `<g class="apr-anim" style="--o:${i + 1}"><circle cx="${p.x}" cy="${p.y}" r="46" class="apr-ciclo-no"/><text x="${p.x}" y="${p.y + 1}" text-anchor="middle" class="apr-ciclo-tx">${p.p[0]}</text><text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anc}" class="apr-ciclo-sub">${esc(p.p[1])}</text></g>`;
-    }).join('');
-    return `<svg class="apr-ciclo" viewBox="0 0 720 540" role="img" aria-label="Ciclo: decidir, registrar, consolidar, recuperar e responder">
-      <defs><marker id="apr-ponta" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="apr-ciclo-ponta"/></marker></defs>
-      ${arcos}${nos}
-      <text x="${cx}" y="${cy + 22}" text-anchor="middle" class="apr-ciclo-centro">base mais rica</text><text x="${cx}" y="${cy + 50}" text-anchor="middle" class="apr-ciclo-centro2">respostas mais ancoradas</text>
-    </svg>
-    <ol class="apr-alt apr-ciclo-alt" aria-hidden="true">${passos.map(p => `<li><strong>${p[0]}</strong><span>${esc(p[1])}</span></li>`).join('')}<li class="volta"><strong>E volta ao começo</strong><span>base mais rica, respostas mais ancoradas</span></li></ol>`;
-  }
-
-  const linhaTabela = (rot, vals) => `<tr><th scope="row">${rot}</th>${vals.map(v => `<td>${v === 1 ? icone('ok', 'sim') : v === 0 ? icone('nao', 'nao') : `<span class="apr-parcial">${v}</span>`}</td>`).join('')}</tr>`;
-
-  // ---------- Lâminas ----------
-  const LAMINAS = [
+  const CEREBRO = [
     {
-      tempo: 25, olho: 'AfroConnect <span>/ abertura do jogo</span>', titulo: 'Como a IA usa os dados da empresa',
-      topo: '<div class="apr-capa-marca"><img src="/brand/biti9-logo-completa-branco.svg" alt="BITi9"></div>',
-      corpo: '<p class="apr-lead">Do modelo pré-treinado ao Company Brain, em 10 minutos.</p><div class="apr-proposito"><span>Propósito</span><p>Mostrar, na prática, que o valor de uma empresa orientada por IA está no conhecimento organizado e no julgamento humano, não numa ferramenta específica.</p></div>',
-      visual: constelacao(), layout: 'capa',
-      notas: 'Boas-vindas. Leia o propósito em voz alta: o participante é protagonista e a IA é instrumento. Hoje cada mesa vai operar uma área de uma empresa fictícia com uma IA diferente. Nestes 10 minutos, o objetivo é um só: entender por que a IA erra sobre a empresa e o que muda quando ela tem uma fonte de dados.',
+      tempo: 25, olho: 'AfroConnect <span>/ abertura do jogo</span>', titulo: 'Como montar um cérebro para a empresa',
+      topo: `<div class="apr-capa-marca"><img src="/brand/biti9-logo-completa-branco.svg" alt="BITi9"></div>`,
+      corpo: `<p class="apr-lead">Seis peças, do modelo pré-treinado ao Company Brain.</p>${proposito}`,
+      visual: mapa(0, { completo: true, numeros: false, semLegenda: true }), layout: 'capa',
+      notas: 'Boas-vindas. Leia o propósito em voz alta: o participante é protagonista e a IA é instrumento. Hoje vamos montar, peça por peça, o cérebro que faz uma IA responder como alguém da casa.',
     },
     {
-      tempo: 35, olho: 'A pergunta do dia', titulo: 'Se uma IA começasse amanhã na sua empresa, ela saberia como vocês trabalham?',
-      visual: `<div class="apr-duas">
-        <div class="apr-card apr-anim" style="--o:1"><h3>O que ela já sabe</h3><ul class="apr-lista ok"><li>${icone('ok')}Escrever, resumir, traduzir e calcular</li><li>${icone('ok')}Boas práticas de vendas, compras e finanças</li><li>${icone('ok')}O que estava público até a data em que foi treinada</li></ul></div>
-        <div class="apr-card alerta apr-anim" style="--o:2"><h3>O que ela não sabe</h3><ul class="apr-lista nao"><li>${icone('nao')}Quem são os seus clientes e o que eles pediram</li><li>${icone('nao')}O preço que o fornecedor mudou ontem</li><li>${icone('nao')}A regra que só existe na cabeça de alguém</li></ul></div>
-      </div>`, layout: 'largo',
-      notas: 'Peça para a sala responder levantando a mão. A maioria diz que não. O ponto: a IA é muito capaz, mas chega sem o contexto da empresa. Todo o resto da apresentação é sobre como entregar esse contexto.',
+      tempo: 40, olho: 'A pergunta do dia', titulo: pergunta,
+      visual: `${anim(1, bolha('CEO da AfroConnect', 'Preciso responder ao Instituto Horizonte ainda hoje.', 'pergunta'))}${anim(2, bolha('IA sem contexto', 'Depende do seu mercado. Descontos de 10% para volume são comuns. Verifique seus custos e sua capacidade antes de aceitar.', 'generica'))}${anim(3, 'Ela leu o mundo inteiro. Ainda não leu a AfroConnect.', 'p', 'apr-faixa')}`,
+      layout: 'largo',
+      notas: 'Faça a pergunta à plateia antes de mostrar a resposta. A IA responde com fluência e não serve para decidir: não conhece margem, alçada nem prazo da empresa. Essa é a Prova 1 do jogo.',
     },
     {
-      tempo: 45, olho: '1 · Modelo pré-treinado', titulo: 'Leu muito, mas não leu você',
-      corpo: '<ul class="apr-pontos"><li>Aprende padrões de linguagem lendo um volume enorme de textos públicos.</li><li>Responde prevendo, palavra por palavra, a continuação mais provável.</li><li>O conhecimento fica congelado na data do treino.</li></ul>',
-      visual: `<div class="apr-fluxo">
-        <div class="apr-caixa apr-anim" style="--o:1">${icone('doc')}<strong>Textos públicos</strong><span>livros, sites, código</span></div>${seta}
-        <div class="apr-caixa apr-anim" style="--o:2">${icone('ferramenta')}<strong>Treinamento</strong><span>semanas de computação</span></div>${seta}
-        <div class="apr-caixa destaque apr-anim" style="--o:3"><b class="apr-modelo">IA</b><strong>Modelo</strong><span>bilhões de pesos aprendidos</span></div>${seta}
-        <div class="apr-caixa apr-anim" style="--o:4">${icone('expressar')}<strong>Resposta</strong><span>a próxima palavra provável</span></div>
-      </div><p class="apr-analogia apr-anim" style="--o:5">É como um recém-formado brilhante no primeiro dia: sabe muito sobre o mundo e nada sobre a casa.</p>`,
-      notas: 'Modelo pré-treinado é a base: ChatGPT, Gemini, Claude e Copilot começam assim. O que ele aprendeu fica guardado nos pesos, bilhões de números ajustados no treino. Ele não consulta nada quando responde; usa só esses pesos. Por isso pode responder com segurança algo desatualizado ou inventado.',
+      tempo: 40, olho: 'O mapa', titulo: 'Vamos montar este cérebro em seis peças',
+      corpo: '<p class="apr-sub">Três atos: o que a IA já sabe, o que ela consulta e o que a empresa constrói. A cada lâmina, uma peça acende.</p>',
+      visual: mapa(0),
+      notas: 'Este é o mapa da conversa. Cada região do cérebro tem uma função parecida com a peça de IA que ela representa. Volte a este mapa sempre que alguém se perder: o rodapé mostra em que peça estamos.',
     },
+    peca(1, 'O modelo pré-treinado leu o mundo, não a sua empresa', 'mantém o corpo funcionando sem pensar. O modelo traz a linguagem pronta.',
+      '<ul class="apr-pontos"><li>Aprendeu com bilhões de textos públicos; o que sabe fica guardado nos pesos.</li><li>Não consulta nada ao responder e tem uma data de corte.</li><li>Não conhece clientes, preços nem decisões da empresa.</li></ul>',
+      'ChatGPT, Gemini, Claude e Copilot partem daqui nas quatro mesas.',
+      'Modelo pré-treinado é a base de qualquer IA generativa. Fluência não é conhecimento da empresa: o modelo não sabe nada do que aconteceu aqui dentro.'),
+    peca(2, 'O ajuste fino muda o jeito, não a memória do dia a dia', 'faz o ajuste fino dos movimentos. O treino ajusta o jeito de responder.',
+      '<ul class="apr-pontos"><li>Treinar de novo muda os pesos: tom, formato, vocabulário de um setor.</li><li>É caro, lento e envelhece: o preço de ontem não entra sozinho.</li><li>Para fatos que mudam toda semana, o caminho é contexto, não treino.</li></ul>',
+      'nenhuma IA é retreinada; cada uma é especializada por instruções e fontes.',
+      'Treinar muda os pesos, o que o modelo carrega para sempre. Ancorar muda o contexto, o que ele lê agora. No jogo, ninguém treina modelo: todo o ganho vem do contexto.'),
+    peca(3, 'Embeddings e RAG trazem o trecho certo na hora da pergunta', 'guarda e busca memórias. O RAG busca o trecho que responde.',
+      `<div class="cb-passos"><span>Pergunta</span><i></i><span>Busca por significado</span><i></i><span>Trecho com fonte</span><i></i><span>Resposta</span></div>
+      <ul class="apr-pontos"><li>Embeddings transformam significado em coordenadas: textos parecidos ficam perto.</li><li>O RAG recupera os trechos mais próximos e entrega junto com a pergunta.</li></ul>`,
+      'a busca acha "alçada de desconto" no Manual mesmo quando a pergunta diz "limite".',
+      'RAG é o que o botão Pergunte ao Company Brain faz no cockpit. A resposta vem com fonte, fica atualizada sem retreinar e inventa menos, porque trabalha em cima do que foi recuperado.'),
+    peca(4, 'Ferramentas, MCP e agentes dão olhos e mãos à IA', 'integra os sentidos. As conexões levam a IA aos sistemas da empresa.',
+      `<div class="cb-itens">
+        <div>${icone('memoria')}<strong>Memória</strong><span>lembra preferências e decisões</span></div>
+        <div>${icone('ferramenta')}<strong>Ferramentas</strong><span>calcula, lê e grava arquivos</span></div>
+        <div>${icone('plugue')}<strong>MCP</strong><span>padrão aberto de conexão (Anthropic, 2024)</span></div>
+        <div>${icone('agentes')}<strong>Agentes</strong><span>planejam e executam etapas</span></div>
+      </div>`,
+      'conectores de Google Drive, OneDrive, GitHub ou pasta local; mesas sem pessoas são jogadas por agentes.',
+      'MCP, Model Context Protocol, funciona como um USB-C para IAs: um jeito padrão de ligar fontes e ferramentas. Hoje vocês vão usar conectores para a IA ler e escrever no Company Brain.'),
+    peca(5, 'O Second Brain de cada um vira o Company Brain', 'dá a visão. A memória coletiva dá à empresa a visão do todo.',
+      `<div class="cb-passos code"><span>Capturar</span><i></i><span>Organizar</span><i></i><span>Destilar</span><i></i><span>Expressar</span></div>
+      <ul class="apr-pontos"><li>Second Brain, de Tiago Forte: o que importa sai da cabeça e vai para um sistema confiável.</li><li>No plural: cada área escreve a sua parte na mesma fonte, com chave e origem.</li><li>Multi-IA, multi-áreas, multi-pessoas: o conhecimento fica quando as pessoas saem.</li></ul>`,
+      'quatro mesas, quatro IAs, uma fonte única. Rascunho da IA fica na Inbox até a mesa validar.',
+      'CODE é o caminho do conhecimento; PARA (projetos, áreas, recursos, arquivo) é o endereço. O Company Brain é o Second Brain no plural: as áreas escrevem, as IAs leem, o CEO decide olhando a mesma fonte.'),
+    peca(6, 'Governança mantém o dado confiável e a decisão humana', 'planeja, julga e freia impulsos. A governança decide o que vale.',
+      `<div class="cb-sipoc"><span><b>S</b>Fornecedor<small>qualidade na origem</small></span><span><b>I</b>Entrada<small>estrutura conhecida</small></span><span><b>P</b>Processo<small>regras claras</small></span><span><b>O</b>Saída<small>só o que é íntegro</small></span><span><b>C</b>Cliente<small>quem recebe</small></span></div>
+      <p class="apr-sub">Decidir, registrar, consolidar, recuperar e responder: cada resposta melhor gera um registro melhor.</p>`,
+      'o CEO decide no cockpit com evidência e fonte; vale a versão mais recente publicada.',
+      'SIPOC é um framework clássico de processos usado para gestão de dados: cada mesa é cliente de quem publicou antes e fornecedora de quem vem depois. Se o fornecedor publica errado, todas as IAs repetem o erro com confiança.'),
     {
-      tempo: 40, olho: '2 · Modelo treinado para uma tarefa', titulo: 'O ajuste fino muda o jeito, não a memória do dia a dia',
-      corpo: '<ul class="apr-pontos"><li>Instruções e exemplos ensinam o modelo a conversar, seguir regras e usar um formato.</li><li>Dá para ajustar com dados da empresa: funciona para estilo e tarefas repetidas.</li><li>Para fatos que mudam toda semana, treinar de novo é lento, caro e a resposta não mostra de onde veio.</li></ul>',
-      visual: `<div class="apr-fluxo curto">
-        <div class="apr-caixa apr-anim" style="--o:1"><b class="apr-modelo">IA</b><strong>Pré-treinado</strong><span>sabe o mundo</span></div>
-        <div class="apr-mais apr-anim" style="--o:2">+</div>
-        <div class="apr-caixa apr-anim" style="--o:2">${icone('doc')}<strong>Exemplos</strong><span>perguntas e respostas certas</span></div>${seta}
-        <div class="apr-caixa destaque apr-anim" style="--o:3"><b class="apr-modelo">IA</b><strong>Ajustado</strong><span>assistente que segue regras</span></div>
-      </div><div class="apr-aviso apr-anim" style="--o:4"><strong>Limite:</strong> o preço que mudou ontem não entra no modelo até o próximo treino.</div>`,
-      notas: 'Ajuste fino, ou fine-tuning, é útil para comportamento: tom de voz, formato de relatório, uma classificação que se repete. Mas não é o melhor lugar para guardar o que muda: cliente novo, preço novo, decisão nova. Para isso existe a terceira forma.',
-    },
-    {
-      tempo: 40, olho: '3 · Modelo ancorado em dados', titulo: 'Em vez de treinar de novo, entregue o dado certo na hora da pergunta',
-      corpo: '<p class="apr-sub"><b>Treinar muda os pesos:</b> o que o modelo aprendeu e carrega para sempre. <b>Ancorar muda o contexto:</b> o que ele lê agora, na mesa de trabalho dele, com a fonte, antes de responder.</p>',
-      visual: `<table class="apr-tabela apr-anim" style="--o:1"><thead><tr><th></th><th>Pré-treinado</th><th>Ajustado</th><th class="foco">Ancorado em dados</th></tr></thead><tbody>
-        ${linhaTabela('Conhece o mundo e a linguagem', [1, 1, 1])}
-        ${linhaTabela('Fala do jeito da empresa', [0, 1, 1])}
-        ${linhaTabela('Sabe o que aconteceu ontem', [0, 0, 1])}
-        ${linhaTabela('Mostra de onde veio a resposta', [0, 0, 1])}
-        ${linhaTabela('Atualiza sem treinar de novo', [0, 0, 1])}
-      </tbody></table>`, layout: 'largo-texto',
-      notas: 'Esta é a virada da apresentação. Não precisamos mudar o modelo para ele saber da empresa: basta buscar a informação certa e entregar junto com a pergunta. No jogo nenhuma IA é retreinada; cada uma é especializada por instruções e fontes. As próximas lâminas mostram as formas de fazer isso.',
-    },
-    {
-      tempo: 40, olho: 'Como a IA acha o dado certo', titulo: 'Embeddings: o significado vira coordenada',
-      corpo: '<ul class="apr-pontos"><li>Cada trecho de documento vira uma lista de números que representa o sentido.</li><li>Textos parecidos ficam perto, mesmo com palavras diferentes.</li><li>A pergunta "por que o custo subiu?" cai perto do registro do reajuste do fornecedor.</li></ul><p class="apr-vetor apr-anim" style="--o:8">"reajuste do fornecedor" → [0,12 · −0,83 · 0,41 · … ]</p>',
-      visual: mapaEmbeddings(),
-      notas: 'Embedding é a forma de a máquina comparar sentidos. É a base da busca semântica. No jogo, para ficar simples e transparente, a busca é por palavras (BM25); numa empresa, usamos embeddings para achar pelo significado.',
-    },
-    {
-      tempo: 40, olho: 'RAG · Recuperar, aumentar, gerar', titulo: 'A IA consulta antes de responder',
-      visual: `<ol class="apr-passos">
-        <li class="apr-anim" style="--o:1"><b>1</b><strong>Indexar</strong><span>os documentos viram trechos com embeddings</span></li>
-        <li class="apr-anim" style="--o:2"><b>2</b><strong>Recuperar</strong><span>buscamos os trechos mais próximos da pergunta</span></li>
-        <li class="apr-anim" style="--o:3"><b>3</b><strong>Aumentar</strong><span>os trechos entram no prompt, com a fonte</span></li>
-        <li class="apr-anim" style="--o:4"><b>4</b><strong>Gerar</strong><span>a IA responde citando de onde veio</span></li>
-      </ol>
-      <div class="apr-bolha resposta apr-anim" style="--o:5"><span class="apr-quem">Company Brain</span>A margem do PED-001 caiu de 31,11% para 22,22% porque o fornecedor reajustou o kit para R$ 130. <em class="apr-fonte">R2 · Registro de Operações</em></div>`, layout: 'largo',
-      notas: 'RAG é o que o botão Pergunte ao Company Brain faz no cockpit do jogo. Benefícios: resposta com fonte, atualizada sem retreinar e com menos invenção, porque a IA trabalha em cima do que foi recuperado.',
-    },
-    {
-      tempo: 45, olho: 'Outras formas de dar contexto', titulo: 'Memória, ferramentas e conectores',
-      visual: `<div class="apr-quatro">
-        <div class="apr-card apr-anim" style="--o:1">${icone('memoria')}<h3>Memória</h3><p>Guarda fatos e preferências entre conversas: quem você é e o que já foi decidido.</p></div>
-        <div class="apr-card apr-anim" style="--o:2">${icone('ferramenta')}<h3>Ferramentas</h3><p>A IA chama funções: calcula, busca, lê e salva arquivos, consulta um sistema.</p></div>
-        <div class="apr-card apr-anim" style="--o:3">${icone('plugue')}<h3>MCP</h3><p>Padrão aberto, criado pela Anthropic em 2024, que liga IAs a Drive, GitHub, CRM e outros com o mesmo plugue.</p></div>
-        <div class="apr-card apr-anim" style="--o:4">${icone('agentes')}<h3>Agentes e outras fontes</h3><p>Uma IA pode pedir ajuda a outra, à busca na web ou a um banco de dados para completar a resposta.</p></div>
-      </div>
-      <p class="apr-faixa apr-anim" style="--o:5">No jogo: conectores de Google Drive, OneDrive, GitHub ou pasta local, o Plano B do app e agentes de IA nas mesas sem pessoas.</p>`, layout: 'largo',
-      notas: 'RAG não é a única forma. Memória lembra o que importa sobre você. Ferramentas deixam a IA agir e consultar. MCP, Model Context Protocol, é como um USB-C para IAs: um jeito padrão de conectar fontes e ferramentas. Hoje vocês vão usar conectores para a IA ler e escrever no Company Brain.',
-    },
-    {
-      tempo: 40, olho: 'A mesma pergunta, duas respostas', titulo: '200 kits a R$ 150, 10% de desconto, entrega em 10 dias. Aceitamos?',
-      visual: `<div class="apr-duas">
-        <div class="apr-bolha generica apr-anim" style="--o:1"><span class="apr-quem">IA sem contexto</span>Depende do seu mercado. Descontos de 10% para volume são comuns. Verifique seus custos e sua capacidade de produção antes de aceitar.</div>
-        <div class="apr-bolha resposta apr-anim" style="--o:2"><span class="apr-quem">IA com Company Brain</span>Sim, com aprovação do CEO. A margem fica em 31,11%, acima do mínimo de 30%, e a entrega sai no dia 9. Mas 10% passa da alçada de 5% do Comercial. <em class="apr-fonte">Manual AfroConnect · regras 1 e 2</em></div>
-      </div>
-      <div class="apr-beneficios apr-anim" style="--o:3"><span>Precisa</span><span>Rastreável</span><span>Atualizada</span><span>Igual para todas as áreas</span></div>`, layout: 'largo',
-      notas: 'Essa é a Prova 1 do jogo: cada mesa vai fazer essa pergunta numa conversa vazia e numa conversa com o Manual da empresa. A diferença não está no modelo, está no contexto.',
-    },
-    {
-      tempo: 45, olho: 'Second Brain', titulo: 'Um segundo cérebro fora da cabeça',
-      corpo: '<p class="apr-sub">Ideia popularizada por Tiago Forte: guardar o que importa num sistema confiável, para pensar com ele em vez de depender só da memória. O CODE diz como o conhecimento anda; o PARA diz onde ele fica.</p>',
-      visual: `<p class="apr-rotulo apr-anim" style="--o:1"><b>CODE</b> como o conhecimento anda</p>
-      <ol class="apr-code compacto">
-        <li class="apr-anim" style="--o:1">${icone('capturar')}<strong>Capturar</strong><span>os dados que surgem na conversa da mesa</span></li>
-        <li class="apr-anim" style="--o:2">${icone('organizar')}<strong>Organizar</strong><span>com nomes e chaves combinados, a ontologia</span></li>
-        <li class="apr-anim" style="--o:3">${icone('destilar')}<strong>Destilar</strong><span>em métricas e insights</span></li>
-        <li class="apr-anim" style="--o:4">${icone('expressar')}<strong>Expressar</strong><span>em decisões e entregas</span></li>
-      </ol>
-      <p class="apr-rotulo apr-anim" style="--o:5"><b>PARA</b> onde cada coisa fica no jogo</p>
-      <div class="apr-para apr-anim" style="--o:5">
-        <div class="inbox"><strong>Inbox</strong><span>rascunho da IA, fora da fonte oficial até a mesa validar</span></div>
-        <div><strong>Projetos</strong><span>pedidos em andamento, com prazo: PED-001 a PED-006</span></div>
-        <div><strong>Áreas</strong><span>a responsabilidade contínua de cada mesa</span></div>
-        <div><strong>Recursos</strong><span>conhecimento de consulta: o Manual AfroConnect</span></div>
-        <div><strong>Arquivo</strong><span>pedidos entregues e rodadas encerradas</span></div>
-      </div>`, layout: 'largo-texto',
-      notas: 'Second Brain é uma prática pessoal: o CODE é o caminho (capturar, organizar, destilar, expressar) e o PARA é o endereço (projetos, áreas, recursos, arquivo). A Inbox é a porta de entrada: tudo o que a IA responde começa como rascunho e só vira fato quando a mesa valida e publica. A pergunta seguinte é natural: e se a empresa inteira tivesse um?',
-    },
-    {
-      tempo: 40, olho: 'Company Brain', titulo: 'O segundo cérebro da empresa inteira',
-      corpo: '<ul class="apr-pontos"><li>Uma fonte única: cada área escreve a sua parte, no formato combinado, com chave e fonte.</li><li>Qualquer IA lê: ChatGPT, Gemini, Claude ou Copilot, pelo conector ou pelo contexto copiado.</li><li>O conhecimento fica quando as pessoas saem e vira resposta por inferência.</li></ul>',
-      visual: `${constelacao()}<p class="apr-legenda-visual">As áreas <b>escrevem</b> no Company Brain. As quatro IAs <b>leem</b> a mesma fonte.</p>`,
-      notas: 'Company Brain é o Second Brain no plural: conhecimento coletivo, consolidado e persistente. As áreas escrevem, as IAs leem. O CEO decide olhando a mesma fonte que todos usam.',
-    },
-    {
-      tempo: 30, olho: 'O ciclo que se retroalimenta', titulo: 'Cada resposta melhor gera um registro melhor',
-      corpo: '<p class="apr-sub">Quem decide registra. O registro consolidado alimenta a próxima resposta. A cada rodada a base fica mais rica e as respostas, mais ancoradas.</p>',
-      visual: ciclo(),
-      notas: 'Esse é o coração do jogo: cada rodada usa o que a rodada anterior deixou no Company Brain. Se uma área não registra, a outra decide no escuro. Se registra com chave e fonte, todo mundo, pessoas e IAs, decide melhor.',
-    },
-    {
-      tempo: 45, olho: 'SIPOC · gestão dos dados', titulo: 'Dado confiável tem dono do começo ao fim',
-      corpo: '<p class="apr-sub">O ciclo só melhora a base se cada etapa cuidar da qualidade. O SIPOC mostra quem responde por quê.</p>',
-      visual: `<ol class="apr-sipoc">
-        <li class="apr-anim" style="--o:1"><b>S</b><strong>Fornecedor</strong><span>Confie em quem fornece o dado e garanta a qualidade na origem.</span><em>No jogo: a mesa que publica o registro.</em></li>
-        <li class="apr-anim" style="--o:2"><b>I</b><strong>Entrada</strong><span>Conheça a estrutura do que entra: campos, chave e formato.</span><em>No jogo: a carta da rodada e a linha PED-001.</em></li>
-        <li class="apr-anim" style="--o:3"><b>P</b><strong>Processo</strong><span>Tenha claras as regras que transformam o dado.</span><em>No jogo: o Manual, com margem mínima de 30% e alçada de 5%.</em></li>
-        <li class="apr-anim" style="--o:4"><b>O</b><strong>Saída</strong><span>Só publique informação confiável e íntegra.</span><em>No jogo: o registro validado na fonte, com identidade e origem.</em></li>
-        <li class="apr-anim" style="--o:5"><b>C</b><strong>Cliente</strong><span>Saiba o que entregar e para quem.</span><em>No jogo: a mesa da rodada seguinte e o CEO no cockpit.</em></li>
-      </ol>`, layout: 'largo-texto',
-      notas: 'SIPOC é um framework clássico de processos usado aqui para gestão de dados. Cada mesa é cliente de quem publicou antes e fornecedora de quem vem depois. Se o fornecedor publica errado, todas as IAs repetem o erro com confiança. Por isso a qualidade se garante na origem, não na resposta.',
-    },
-    {
-      tempo: 50, olho: 'Hoje, no jogo', titulo: 'Multi-IA, multi-áreas, multi-pessoas',
-      visual: `<div class="apr-tres">
-        <div class="apr-card apr-anim" style="--o:1"><h3>Multi-IA</h3><p>Quatro IAs diferentes lendo e escrevendo na mesma fonte.</p><div class="apr-chips">${IAS.map(n => `<span>${n}</span>`).join('')}</div></div>
-        <div class="apr-card apr-anim" style="--o:2"><h3>Multi-áreas</h3><p>Quatro mesas, cada uma com a sua carta, os seus registros e as suas decisões.</p><div class="apr-chips">${['com', 'ops', 'fin', 'cs'].map(k => `<span style="--c:${AREA[k][1]}" class="cor">${AREA[k][0]}</span>`).join('')}</div></div>
-        <div class="apr-card apr-anim" style="--o:3"><h3>Multi-pessoas</h3><p>Líder, Piloto da IA, Guardião dos dados, Auditor e Porta-voz em cada mesa, o CEO e agentes de IA nas mesas sem pessoas.</p></div>
-      </div>
-      <ol class="apr-jornada apr-anim" style="--o:4">
-        <li><b>Nivelar</b><strong>Agora, nesta abertura</strong><span>IA genérica e IA com contexto; pesos e contexto.</span></li>
-        <li><b>Conscientizar</b><strong>Prova 1</strong><span>Sem base, a IA não sabe o que a empresa deve fazer. Com o Manual, aplica as regras certas.</span></li>
-        <li><b>Expandir</b><strong>Provas 2 e 3, nas rodadas</strong><span>Outra IA acha o dado pela chave e pela origem. O cockpit muda, a liderança pergunta e decide.</span></li>
-      </ol>
-    </div>`, layout: 'largo',
-      notas: 'Mostre o caminho do dia e o que observar em cada prova. Dentro de uma rodada nenhuma mesa depende de outra: a integração acontece pela fonte, entre as rodadas. Combinados: tudo é fictício, ninguém é avaliado pela habilidade técnica, não comparamos marcas de IA entre si e toda pergunta é bem-vinda. A IA é instrumento; o protagonista é quem está na mesa.',
-    },
-    {
-      tempo: 30, olho: 'Para jogar bem', titulo: 'Três regras para o Company Brain funcionar',
-      visual: `<ol class="apr-regras">
-        <li class="apr-anim" style="--o:1"><b>1</b><span>Se não está no Company Brain, não aconteceu.<small>Rascunho da IA não é fato: vale o que a mesa publicou.</small></span></li>
-        <li class="apr-anim" style="--o:2"><b>2</b><span>Todo registro tem identidade e origem.<small>Identidade é a chave, como PED-001. Origem é quem publicou, em que arquivo e rodada.</small></span></li>
-        <li class="apr-anim" style="--o:3"><b>3</b><span>Pergunte à fonte do dado, não à memória de alguém.<small>Vale a versão mais recente publicada, não o número que alguém lembra.</small></span></li>
-      </ol>
-      <div class="apr-fim apr-anim" style="--o:4"><button type="button" class="btn primario grande" data-apr="fechar">Começar o jogo</button><span>Company Brain · uma experiência <img src="/brand/biti9-logo-completa-branco.svg" alt="BITi9" width="54" height="26"></span></div>`, layout: 'largo',
-      notas: 'Feche com as três regras e chame o play. Elas são o SIPOC na prática: a regra 1 cuida da saída, a regra 2 do fornecedor e da entrada, a regra 3 do cliente. Total previsto: cerca de 10 minutos.',
+      tempo: 55, olho: 'Cérebro completo', titulo: 'Agora a IA responde como alguém da casa',
+      corpo: `${anim(1, bolha('IA com Company Brain', 'Sim, com aprovação do CEO. A margem fica em 31,11%, acima do mínimo de 30%, e a entrega sai no dia 9. Mas 10% passa da alçada de 5% do Comercial.', 'resposta', 'Manual AfroConnect · registros de Comercial e Operações'))}${anim(2, regras)}${anim(3, comecar)}`,
+      visual: mapa(0, { completo: true }), figTopo: true,
+      notas: 'Compare com a resposta do início: o modelo é o mesmo, o que mudou foi o cérebro em volta dele. Feche com as três regras, que são o SIPOC na prática, e chame o play.',
     },
   ];
+
+  /* ---------- C · a jornada da pergunta ---------- */
+  const CAMADAS = [
+    { n: 1, nome: 'Modelo pré-treinado', sub: 'linguagem pronta' },
+    { n: 2, nome: 'Ajuste fino', sub: 'tom e formato' },
+    { n: 3, nome: 'Embeddings e RAG', sub: 'busca a regra certa' },
+    { n: 4, nome: 'Ferramentas, MCP e agentes', sub: 'calcula e consulta' },
+    { n: 5, nome: 'Company Brain', sub: 'o que cada área sabe' },
+    { n: 6, nome: 'Governança', sub: 'decisão humana' },
+  ];
+  function pilha(de, ate, pct, completo) {
+    const st = n => (completo || n < de ? 'feito' : n >= de && n <= ate ? 'atual' : 'vazio');
+    return `<div class="jr-visual"><ol class="jr-pilha">${CAMADAS.map(c => `<li class="jr-camada ${st(c.n)}"><b>${c.n}</b><span><strong>${c.nome}</strong><small>${c.sub}</small></span></li>`).join('')}</ol>
+      <div class="jr-medidor" role="img" aria-label="Resposta útil para decidir: ${pct}%"><div class="jr-barra"><i style="--p:${pct}%"></i></div><strong>${pct}%</strong><small>resposta útil para decidir</small></div></div>`;
+  }
+  function camada(de, ate, pct, olho, titulo, pontos, resposta, notas, tempo = 45) {
+    return { camada: ate, pct, tempo, olho, titulo, corpo: `${anim(1, `<ul class="apr-pontos">${pontos.map(p => `<li>${p}</li>`).join('')}</ul>`)}${anim(2, resposta)}`, visual: pilha(de, ate, pct), notas, figTopo: true };
+  }
+  const JORNADA = [
+    {
+      tempo: 20, olho: 'AfroConnect <span>/ abertura rápida</span>', titulo: 'Uma pergunta, seis camadas',
+      topo: `<div class="apr-capa-marca"><img src="/brand/biti9-logo-completa-branco.svg" alt="BITi9"></div>`,
+      corpo: `<p class="apr-lead">Veja a resposta da IA melhorar camada por camada.</p>${proposito}`,
+      visual: pilha(0, 0, 0), layout: 'capa', camada: 0, pct: 0,
+      notas: 'Abertura rápida, de cerca de 5 minutos. Leia o propósito e avise: a mesma pergunta vai atravessar seis camadas, e o medidor mostra quanto a resposta serve para decidir.',
+    },
+    {
+      tempo: 35, olho: 'A pergunta do dia', titulo: pergunta, camada: 0, pct: 0,
+      corpo: `<p class="apr-sub">Entre uma IA genérica e uma resposta em que o CEO pode confiar existem seis camadas. O medidor começa vazio.</p>`,
+      visual: pilha(0, 0, 0),
+      notas: 'Peça palpites à plateia: a IA consegue responder? Mostre a pilha como mapa do caminho. O rodapé acompanha a camada atual.',
+    },
+    camada(1, 2, 15, 'Camadas 1 e 2 · o que a IA já sabe', 'Modelo e ajuste fino: fala bem, mas não conhece a empresa',
+      ['O modelo pré-treinado leu bilhões de textos; o que sabe está nos pesos e tem data de corte.', 'O ajuste fino muda os pesos: tom e formato, não os fatos do dia.'],
+      bolha('IA sem contexto', 'Descontos de 10% para volume são comuns. Verifique custos e capacidade antes de aceitar.', 'generica'),
+      'Fluência não é conhecimento. Treinar muda o jeito; para fatos que mudam toda semana, o caminho é contexto. No jogo, nenhuma IA é retreinada.'),
+    camada(3, 3, 40, 'Camada 3 · contexto', 'Embeddings e RAG buscam a regra certa',
+      ['Embeddings guardam o significado como coordenadas: a busca acha "alçada" mesmo se a pergunta disser "limite".', 'O RAG recupera o trecho e entrega junto com a pergunta, com a fonte.'],
+      bolha('IA com o Manual', 'A margem mínima é 30%, e desconto acima de 5% precisa do CEO.', 'resposta', 'Manual AfroConnect'),
+      'RAG é o que o botão Pergunte ao Company Brain faz no cockpit. A resposta já cita a regra, mas ainda não sabe os números deste pedido.'),
+    camada(4, 4, 60, 'Camada 4 · conexões', 'Ferramentas, MCP e agentes fazem as contas e consultam sistemas',
+      ['Ferramentas calculam, leem planilhas e gravam arquivos.', 'MCP é o padrão aberto que liga a IA a Drive, GitHub e outros sistemas; agentes executam etapas sozinhos.'],
+      bolha('IA com ferramentas', 'Receita: 200 × R$ 150 × 0,90 = R$ 27.000. Faltam os custos para fechar a margem.', 'resposta'),
+      'MCP funciona como um USB-C para IAs. Mesmo calculando, a IA ainda não sabe o custo: essa informação mora em outra área.', 40),
+    camada(5, 5, 85, 'Camada 5 · memória coletiva', 'O Company Brain junta o que cada área sabe',
+      ['Second Brain no plural: cada área captura, organiza e publica com chave e origem.', 'Multi-IA, multi-áreas, multi-pessoas: qualquer IA lê a mesma fonte.'],
+      bolha('IA com Company Brain', 'Sim, com aprovação do CEO. Custo de R$ 18.600, margem de 31,11% e entrega no dia 9. O desconto passa da alçada de 5%.', 'resposta', 'Manual · registros de Comercial e Operações'),
+      'Aqui a resposta fica útil: a IA cruzou o Manual com os registros de Operações pelo código PED-001. Ninguém conversou com ninguém; a integração veio da fonte única.', 50),
+    {
+      tempo: 55, olho: 'Camada 6 · governança', titulo: 'A decisão é humana, com evidência e fonte', camada: 6, pct: 100,
+      corpo: `${anim(1, bolha('CEO', 'Aprovo registrando a margem que vi: 31,11%. Se o custo mudar, a aprovação perde a validade.', 'pergunta'))}${anim(2, regras)}${anim(3, comecar)}`,
+      visual: pilha(6, 6, 100, true), figTopo: true,
+      notas: 'A IA recomenda, a pessoa decide e registra. As três regras são o SIPOC na prática: a regra 1 cuida da saída, a regra 2 do fornecedor e da entrada, a regra 3 do cliente. Chame o play.',
+    },
+  ];
+
+  const ROTEIROS = {
+    cerebro: { nome: 'Montar o cérebro', duracao: 9 * 60 * 1000, laminas: CEREBRO },
+    jornada: { nome: 'Jornada da pergunta', duracao: 5 * 60 * 1000, laminas: JORNADA },
+  };
 
   const fmtTempo = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
   const chave = 'cb-apresentacao';
@@ -262,18 +211,20 @@
   function mount(root, opts = {}) {
     if (root.apr) return root.apr;
     let salvo = {}; try { salvo = JSON.parse(sessionStorage.getItem(chave) || '{}'); } catch (e) { salvo = {}; }
-    let idx = Math.min(LAMINAS.length - 1, Math.max(0, salvo.idx || 0));
-    const inicio = salvo.inicio && Date.now() - salvo.inicio < 3 * 60 * 60 * 1000 ? salvo.inicio : Date.now();
+    let roteiro = ROTEIROS[salvo.roteiro] ? salvo.roteiro : null;
+    let idx = roteiro ? Math.min(ROTEIROS[roteiro].laminas.length - 1, Math.max(0, salvo.idx || 0)) : 0;
+    let inicio = salvo.inicio && Date.now() - salvo.inicio < 3 * 60 * 60 * 1000 ? salvo.inicio : Date.now();
     let notas = false;
-    const guardar = () => { try { sessionStorage.setItem(chave, JSON.stringify({ idx, inicio })); } catch (e) { /* sem armazenamento */ } };
+    const L = () => (roteiro ? ROTEIROS[roteiro].laminas : []);
+    const guardar = () => { try { sessionStorage.setItem(chave, JSON.stringify({ roteiro, idx, inicio })); } catch (e) { /* sem armazenamento */ } };
 
     root.innerHTML = `<div class="apr" role="region" aria-roledescription="apresentação" aria-label="Apresentação de abertura">
-      <header class="apr-topo">${opts.marca || ''}<div class="apr-topo-acoes"><button type="button" class="apr-btn" data-apr="tela" title="Tela cheia (F)">Tela cheia</button><button type="button" class="apr-btn fechar" data-apr="fechar" title="Fechar e voltar" aria-label="Fechar e voltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Fechar</button></div></header>
+      <header class="apr-topo">${opts.marca || ''}<div class="apr-topo-acoes"><button type="button" class="apr-btn" data-apr="roteiro" title="Escolher outro roteiro">Roteiros</button><button type="button" class="apr-btn" data-apr="tela" title="Tela cheia (F)">Tela cheia</button><button type="button" class="apr-btn fechar" data-apr="fechar" title="Fechar e voltar" aria-label="Fechar e voltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Fechar</button></div></header>
       <main class="apr-palco"><section class="apr-lamina" aria-live="polite"></section></main>
       <aside class="apr-notas" hidden><div class="apr-notas-cab"><strong>Notas do apresentador</strong><span data-apr-tempo-lamina></span></div><p data-apr-notas></p></aside>
       <footer class="apr-rodape">
         <button type="button" class="apr-btn nav" data-apr="anterior" aria-label="Lâmina anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Anterior</button>
-        <div class="apr-progresso" role="tablist" aria-label="Lâminas">${LAMINAS.map((l, i) => `<button type="button" role="tab" data-apr-ir="${i}" title="${esc(l.titulo.replace(/<[^>]+>/g, ''))}" aria-label="Lâmina ${i + 1}"></button>`).join('')}</div>
+        <div class="apr-onde" data-apr-onde></div>
         <div class="apr-info"><span data-apr-contador></span><span data-apr-relogio></span><button type="button" class="apr-btn mini" data-apr="notas" aria-pressed="false">Notas (N)</button></div>
         <button type="button" class="apr-btn nav proximo" data-apr="proximo" aria-label="Próxima lâmina">Próxima<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
       </footer>
@@ -281,33 +232,67 @@
     const el = root.querySelector('.apr');
     const lamina = root.querySelector('.apr-lamina');
 
-    function telaCheia() {
-      const d = document;
-      if (!d.fullscreenElement && d.documentElement.requestFullscreen) d.documentElement.requestFullscreen().catch(() => {});
-    }
+    function telaCheia() { if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); }
     function atualizarTelaCheia() { el.classList.toggle('em-tela-cheia', !!document.fullscreenElement); }
 
+    // Rodapé: onde estamos no todo (mini cérebro no roteiro A, mini medidor no C) e a barra de lâminas.
+    function onde(l) {
+      const segs = `<div class="apr-progresso" role="tablist" aria-label="Lâminas">${L().map((x, i) => `<button type="button" role="tab" data-apr-ir="${i}" class="${i < idx ? 'feito' : i === idx ? 'atual' : ''}" aria-selected="${i === idx}" aria-label="Lâmina ${i + 1}"></button>`).join('')}</div>`;
+      if (roteiro === 'cerebro') {
+        const p = l.peca ? PECAS[l.peca - 1] : null;
+        const rot = p ? `Peça ${p.n} de 6 · <strong>${p.nome}</strong>` : idx === L().length - 1 ? '<strong>Cérebro completo</strong>' : '<strong>Visão geral</strong>';
+        return `<div class="apr-mini">${cerebroSVG({ atual: l.peca || 0, feitas: l.peca ? l.peca - 1 : 0, completo: idx === L().length - 1, numeros: false })}<span>${rot}</span></div>${segs}`;
+      }
+      const c = l.camada || 0;
+      return `<div class="apr-mini jr"><div class="jr-mini-barra"><i style="--p:${l.pct || 0}%"></i></div><span>${c ? `Camada ${c} de 6` : 'Visão geral'} · <strong>${l.pct || 0}%</strong></span></div>${segs}`;
+    }
+
+    function desenharEscolha() {
+      el.classList.add('escolhendo');
+      lamina.className = 'apr-lamina layout-largo';
+      lamina.innerHTML = `<div class="apr-texto"><p class="apr-olho">AfroConnect <span>/ abertura do jogo</span></p><h1 class="apr-titulo">Escolha o roteiro da abertura</h1><p class="apr-sub">Os dois cobrem os mesmos conceitos, do modelo pré-treinado ao Company Brain. Mude a qualquer momento pelo botão Roteiros.</p></div>
+        <div class="apr-visual"><div class="apr-escolha">
+          <button type="button" class="apr-roteiro apr-anim" style="--o:1" data-apr-roteiro="cerebro"><span class="apr-roteiro-fig" aria-hidden="true">${cerebroSVG({ completo: true, numeros: false })}</span><span class="apr-roteiro-txt"><small>Tecla 1 · 10 lâminas · cerca de 9 minutos</small><strong>Montar o cérebro</strong><span>Um mapa de seis peças que acendem uma a uma. Para abrir o jogo com calma e profundidade.</span></span></button>
+          <button type="button" class="apr-roteiro apr-anim" style="--o:2" data-apr-roteiro="jornada"><span class="apr-roteiro-fig" aria-hidden="true">${pilha(6, 6, 100, true)}</span><span class="apr-roteiro-txt"><small>Tecla 2 · 7 lâminas · cerca de 5 minutos</small><strong>Jornada da pergunta</strong><span>Uma pergunta atravessa seis camadas e a resposta melhora a cada uma. Para quando o tempo é curto.</span></span></button>
+        </div></div>`;
+      root.querySelector('[data-apr-onde]').innerHTML = '';
+      root.querySelector('[data-apr-contador]').textContent = '';
+      root.querySelector('[data-apr-notas]').textContent = 'Escolha o roteiro: Montar o cérebro (cerca de 9 minutos) ou Jornada da pergunta (cerca de 5 minutos).';
+      root.querySelector('[data-apr-tempo-lamina]').textContent = '';
+      root.querySelector('[data-apr="anterior"]').disabled = true;
+      root.querySelector('[data-apr="proximo"]').disabled = true;
+      void lamina.offsetWidth; lamina.classList.add('entra');
+    }
     function desenhar() {
-      const l = LAMINAS[idx];
-      lamina.className = `apr-lamina layout-${l.layout || 'dupla'}`;
+      if (!roteiro) return desenharEscolha();
+      el.classList.remove('escolhendo');
+      el.dataset.roteiro = roteiro;
+      const l = L()[idx];
+      lamina.className = `apr-lamina layout-${l.layout || 'dupla'}${l.figTopo ? ' fig-topo' : ''}`;
       lamina.innerHTML = `<div class="apr-texto">${l.topo || ''}<p class="apr-olho">${l.olho}</p><h1 class="apr-titulo">${l.titulo}</h1>${l.corpo || ''}</div>${l.visual ? `<div class="apr-visual">${l.visual}</div>` : ''}`;
       const palco = root.querySelector('.apr-palco'); if (palco) palco.scrollTop = 0;
       void lamina.offsetWidth; lamina.classList.add('entra');
-      root.querySelectorAll('[data-apr-ir]').forEach((b, i) => { b.classList.toggle('feito', i < idx); b.classList.toggle('atual', i === idx); b.setAttribute('aria-selected', String(i === idx)); });
-      root.querySelector('[data-apr-contador]').textContent = `${String(idx + 1).padStart(2, '0')} / ${LAMINAS.length}`;
+      root.querySelector('[data-apr-onde]').innerHTML = onde(l);
+      root.querySelector('[data-apr-contador]').textContent = `${String(idx + 1).padStart(2, '0')} / ${L().length}`;
       root.querySelector('[data-apr-notas]').textContent = l.notas;
       root.querySelector('[data-apr-tempo-lamina]').textContent = `cerca de ${l.tempo} s nesta lâmina`;
       root.querySelector('[data-apr="anterior"]').disabled = idx === 0;
-      const prox = root.querySelector('[data-apr="proximo"]');
-      prox.disabled = idx === LAMINAS.length - 1;
+      root.querySelector('[data-apr="proximo"]').disabled = idx === L().length - 1;
       guardar();
     }
     function relogio() {
-      const t = Date.now() - inicio;
       const r = root.querySelector('[data-apr-relogio]');
-      if (r) { r.textContent = `${fmtTempo(t)} de 10:00`; r.classList.toggle('passou', t > DURACAO_MS); }
+      if (!r) return;
+      if (!roteiro) { r.textContent = ''; return; }
+      const t = Date.now() - inicio, total = ROTEIROS[roteiro].duracao;
+      r.textContent = `${fmtTempo(t)} de ${fmtTempo(total)}`; r.classList.toggle('passou', t > total);
     }
-    function ir(n) { const novo = Math.max(0, Math.min(LAMINAS.length - 1, n)); if (novo !== idx) { idx = novo; desenhar(); } }
+    function escolher(nome) {
+      if (!ROTEIROS[nome]) return;
+      if (nome !== roteiro) { roteiro = nome; idx = 0; inicio = Date.now(); }
+      desenhar(); relogio();
+    }
+    function ir(n) { if (!roteiro) return; const novo = Math.max(0, Math.min(L().length - 1, n)); if (novo !== idx) { idx = novo; desenhar(); } }
     function fechar() {
       try { sessionStorage.removeItem(chave); } catch (e) { /* sem armazenamento */ }
       if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
@@ -320,13 +305,15 @@
     }
 
     function onClick(e) {
-      const t = e.target.closest('[data-apr],[data-apr-ir]');
+      const t = e.target.closest('[data-apr],[data-apr-ir],[data-apr-roteiro]');
       if (!t || !root.contains(t)) return;
       const a = t.dataset.apr;
       if (a === 'fechar') return fechar();
       // Sempre em tela cheia: qualquer comando da apresentação volta para a tela cheia.
       telaCheia();
-      if (a === 'proximo') ir(idx + 1);
+      if (t.dataset.aprRoteiro) escolher(t.dataset.aprRoteiro);
+      else if (a === 'roteiro') { roteiro = null; guardar(); desenhar(); relogio(); }
+      else if (a === 'proximo') ir(idx + 1);
       else if (a === 'anterior') ir(idx - 1);
       else if (a === 'notas') alternarNotas();
       else if (t.dataset.aprIr !== undefined) ir(Number(t.dataset.aprIr));
@@ -334,22 +321,18 @@
     function onKey(e) {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       const k = e.key;
-      // Espaço e Enter num botão já disparam o clique dele: não avança duas vezes.
       if ((k === ' ' || k === 'Enter') && e.target && e.target.closest && e.target.closest('button')) return;
+      if (!roteiro && (k === '1' || k === '2')) { telaCheia(); escolher(k === '1' ? 'cerebro' : 'jornada'); return; }
       if (['ArrowRight', 'PageDown', ' '].includes(k)) { e.preventDefault(); telaCheia(); ir(idx + 1); }
       else if (['ArrowLeft', 'PageUp'].includes(k)) { e.preventDefault(); telaCheia(); ir(idx - 1); }
       else if (k === 'Home') { e.preventDefault(); ir(0); }
-      else if (k === 'End') { e.preventDefault(); ir(LAMINAS.length - 1); }
+      else if (k === 'End') { e.preventDefault(); ir(L().length - 1); }
       else if (k === 'n' || k === 'N') alternarNotas();
       else if (k === 'f' || k === 'F') telaCheia();
     }
-    // Toque: deslizar para o lado troca de lâmina (fora dos diagramas que rolam na horizontal).
+    // Toque: deslizar para o lado troca de lâmina.
     let toque = null;
-    function onToqueIni(e) {
-      const t = e.touches && e.touches[0];
-      const rola = e.target.closest && e.target.closest('.apr-visual');
-      toque = t && !(rola && rola.scrollWidth > rola.clientWidth + 4) ? { x: t.clientX, y: t.clientY, em: Date.now() } : null;
-    }
+    function onToqueIni(e) { const t = e.touches && e.touches[0]; toque = t ? { x: t.clientX, y: t.clientY, em: Date.now() } : null; }
     function onToqueFim(e) {
       if (!toque) return;
       const t = e.changedTouches && e.changedTouches[0]; const ini = toque; toque = null;
@@ -366,7 +349,7 @@
     desenhar(); relogio(); atualizarTelaCheia();
 
     const api = {
-      ir, total: LAMINAS.length, atual: () => idx,
+      ir, escolher, total: () => L().length, atual: () => idx, roteiro: () => roteiro,
       dispose() { clearInterval(timer); root.removeEventListener('click', onClick); root.removeEventListener('touchstart', onToqueIni); root.removeEventListener('touchend', onToqueFim); document.removeEventListener('keydown', onKey); document.removeEventListener('fullscreenchange', atualizarTelaCheia); delete root.apr; },
     };
     root.apr = api;
@@ -380,5 +363,5 @@
     location.hash = destinoHash || '#/apresentacao';
   }
 
-  window.CompanyBrainApresentacao = { mount, abrir, LAMINAS };
+  window.CompanyBrainApresentacao = { mount, abrir, ROTEIROS, PECAS, CAMADAS, cerebroSVG };
 })();
