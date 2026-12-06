@@ -72,7 +72,6 @@ p { margin: 0 0 .75em; max-width: 72ch; }
 .criar-mesas-fieldset { border: 0; padding: 0; margin: 0 0 1.15rem; display: grid; gap: .6rem; }
 .criar-mesas-fieldset legend { font-weight: 650; font-size: .92rem; padding: 0; margin-bottom: .15rem; color: var(--tinta); }
 .criar-mesas-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
-@media (max-width: 560px) { .criar-mesas-grid { grid-template-columns: 1fr; } }
 .criar-mesa-opt { display: flex; align-items: flex-start; gap: .65rem; padding: .7rem .85rem; border: 1.5px solid var(--linha); border-left: 4px solid var(--c, var(--ouro)); border-radius: var(--r-m); background: #FAFBFD; cursor: pointer; transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease; }
 .criar-mesa-opt:hover { background: var(--branco); border-color: var(--tinta-2); border-left-color: var(--c, var(--ouro)); }
 .criar-mesa-opt:has(input:checked) { background: var(--branco); border-color: var(--tinta); border-left-color: var(--c, var(--ouro)); box-shadow: 0 2px 8px rgba(29, 26, 43, .06); }

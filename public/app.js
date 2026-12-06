@@ -675,32 +675,48 @@
   // ======================= CRIAR SALA =======================
   function viewCriar() {
     setShell('criar', `<header class="topo">${marca()}<div class="linha-acoes"><button type="button" class="btn mini" data-act="apresentacao" title="Abrir a apresentação de abertura em tela cheia">Apresentação</button><a class="btn mini" href="#/jogos">Partidas salvas</a><a class="btn mini fantasma" href="#/">Início</a></div></header>
-    <main class="pagina" style="max-width:760px">
-      <h1>Criar uma sala</h1>
-      <p class="muted">Você é o mediador e faz o papel de CEO. A sala gera um código para cada mesa e salva automaticamente no banco de dados da sua conta para retomar depois.</p>
-      <form class="painel" id="form-criar">
-        <div class="campo"><label for="nome">Nome da sessão</label><input id="nome" required maxlength="80" value="Sessão Company Brain"></div>
-        <fieldset class="criar-mesas-fieldset">
-          <legend>Mesas que vão jogar (até 4)</legend>
-          <div class="criar-mesas-grid">
-            ${AREAS.map((k, i) => {
-              const nome = ['Comercial', 'Operações', 'Financeiro', 'Pós-Vendas'][i];
-              const ia = ['ChatGPT', 'Gemini', 'Claude', 'Microsoft Copilot'][i];
-              return `<label class="criar-mesa-opt" style="--c:${COR[k]}">
-                <input type="checkbox" name="area" value="${k}" checked>
-                <span class="criar-mesa-info">
-                  <strong>Mesa ${i + 1}: ${nome}</strong>
-                  <span class="small muted">IA sugerida: ${ia}</span>
-                </span>
-              </label>`;
-            }).join('')}
+    <main class="pagina criar-pagina">
+      <form class="criar" id="form-criar">
+        <div class="criar-cabeca">
+          <h1>Criar uma sala</h1>
+          <p class="muted">Você faz o papel de CEO. Cada mesa recebe um código e a partida fica salva na sua conta.</p>
+        </div>
+        <div class="painel criar-painel">
+          <div class="campo criar-nome"><label for="nome">Nome da sessão</label><input id="nome" required maxlength="80" value="Sessão Company Brain"></div>
+          <fieldset class="criar-mesas-fieldset">
+            <legend>Marque as mesas que terão pessoas</legend>
+            <div class="criar-mesas-grid">
+              ${AREAS.map((k, i) => {
+                const nome = ['Comercial', 'Operações', 'Financeiro', 'Pós-Vendas'][i];
+                const ia = ['ChatGPT', 'Gemini', 'Claude', 'Copilot'][i];
+                return `<label class="criar-mesa-opt" style="--c:${COR[k]}">
+                  <input type="checkbox" name="area" value="${k}" checked>
+                  <span class="criar-mesa-info"><strong>${nome}</strong><span>Mesa ${i + 1} · ${ia}</span></span>
+                </label>`;
+              }).join('')}
+            </div>
+            <p class="criar-resumo" id="criar-resumo" aria-live="polite"></p>
+          </fieldset>
+          <div class="criar-opcoes">
+            <label class="criar-agentes"><input type="checkbox" id="agentes" checked><span>Agentes de IA nas mesas sem pessoas</span></label>
+            <details class="criar-ajuda"><summary>Como funcionam as mesas sem pessoas</summary>
+              <p class="dica">Cada mesa desmarcada é jogada por um agente de IA: ele lê a carta e as fontes, decide e salva os artefatos com dados sintéticos em cada etapa, para nenhum processo quebrar. Com a opção desligada, essas mesas recebem os dados sintéticos automáticos da AfroConnect. Mesa marcada sem aparelho conectado também recebe dados sintéticos. Sem nenhuma mesa marcada, os quatro agentes jogam e você assiste como CEO.</p>
+            </details>
           </div>
-          <span class="dica">Marque as mesas que terão pessoas. As desmarcadas são jogadas por agentes de IA; com a opção abaixo desligada, recebem os dados sintéticos automáticos da AfroConnect. Mesa marcada sem aparelho conectado também recebe dados sintéticos.</span>
-        </fieldset>
-        <label class="campo" style="display:flex;gap:.6rem;align-items:flex-start;font-weight:600"><input type="checkbox" id="agentes" checked style="margin-top:.25rem"> <span>Completar as mesas sem pessoas com agentes de IA<br><span class="dica" style="font-weight:500">O agente lê a carta e as fontes, decide e salva os artefatos com dados sintéticos em cada etapa, para nenhum processo quebrar. Sem nenhuma mesa marcada, os quatro agentes jogam e você assiste como CEO.</span></span></label>
-        <button class="btn primario" type="submit">Criar sala e gerar códigos</button>
+          <button class="btn primario criar-enviar" type="submit">Criar sala e gerar códigos</button>
+        </div>
       </form>
     </main>`);
+    // Resumo ao vivo: quem joga cada mesa, conforme as marcações e a opção dos agentes.
+    const resumoCriar = () => {
+      const n = app.querySelectorAll('input[name=area]:checked').length, resto = 4 - n, ag = app.querySelector('#agentes').checked;
+      const outro = ag ? (resto === 1 ? 'agente de IA' : 'agentes de IA') : 'dados sintéticos';
+      app.querySelector('#criar-resumo').textContent = n === 4 ? 'As quatro mesas terão pessoas.'
+        : n === 0 ? (ag ? 'Os quatro agentes de IA jogam e você assiste como CEO.' : 'Nenhuma mesa com pessoas: as quatro recebem dados sintéticos.')
+        : `${n} ${n === 1 ? 'mesa' : 'mesas'} com pessoas e ${resto} com ${outro}.`;
+    };
+    app.querySelector('#form-criar').addEventListener('change', resumoCriar);
+    resumoCriar();
     app.querySelector('#form-criar').addEventListener('submit', async e => {
       e.preventDefault();
       const name = app.querySelector('#nome').value; const areas = [...app.querySelectorAll('input[name=area]:checked')].map(x => x.value);
