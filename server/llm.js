@@ -181,6 +181,7 @@ async function askGemini(c, prompt, options = {}) {
   }
   if (options.responseMimeType) config.responseMimeType = options.responseMimeType;
   if (options.responseSchema) config.responseSchema = options.responseSchema;
+  if (Array.isArray(options.tools) && options.tools.length) config.tools = options.tools;
   let model = normalizeGeminiModel(c.model) || DEFAULT_GEMINI_MODEL;
   const ov = adminConfig.getAiOverrides();
   const fallback = normalizeGeminiModel(ov.fallbackModel)

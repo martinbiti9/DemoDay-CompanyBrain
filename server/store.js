@@ -145,6 +145,7 @@ function restoreRoom(snap) {
       direcao: g.direcao && typeof g.direcao === 'object' ? { nome: g.direcao.nome, substituta: g.direcao.substituta, segunda: g.direcao.segunda } : undefined,
       pendencias: Array.isArray(g.pendencias) ? g.pendencias.slice(-40) : [],
     },
+    news: { itens: Array.isArray(snap.news) ? snap.news.slice(-40).map(x => ({ abertaPor: {}, citadaPor: [], ...x })) : [], fila: [], auto: true, seq: Array.isArray(snap.news) ? snap.news.length : 0 },
     brain: {
       files,
       lastScan: typeof snap.lastScan === 'number' ? snap.lastScan : null,

@@ -18,6 +18,8 @@ const game = require('./game');
 const P = require('./participants');
 const Cond = require('./conducao');
 const Cx = require('./conexao');
+const News = require('./news');
+game.onStageStart(room => News.prepararEtapa(room, game.stage(room), broadcast));
 const agents = require('./agents');
 const oauth = require('./oauth');
 const llm = require('./llm');
@@ -853,6 +855,7 @@ io.on('connection', socket => {
     return {};
   }));
   const pessoaAtual = room => socket.data.pid && room.participants && room.participants[socket.data.pid];
+  socket.on('mesa:noticia-aberta', mesaOnly(async (room, p) => { const pe = pessoaAtual(room); News.marcarAberta(room, String(p.id || ''), socket.data.area, pe ? P.primeiroNome(pe.nome) : 'mesa'); return {}; }));
   socket.on('mesa:rascunho', mesaOnly(async (room, p) => ({ rascunho: Cx.criarRascunho(room, socket.data.area, pessoaAtual(room), { nome: p.nome, conteudo: p.conteudo }, 'colado') })));
   socket.on('mesa:inbox-revisar', mesaOnly(async (room, p) => ({ rascunho: Cx.revisar(room, socket.data.area, socket.data.pid, p.id, !!p.aprovar, p.motivo) })));
   socket.on('mesa:inbox-publicar', mesaOnly(async (room, p) => ({ rascunho: await Cx.publicar(room, socket.data.area, socket.data.pid, p.id, game) })));
@@ -903,6 +906,7 @@ io.on('connection', socket => {
   socket.on('admin:start', ownerOnly(async room => { if (!room.storage.connected) throw new Error('Conecte o Company Brain antes de começar'); return game.start(room); }));
   socket.on('admin:next', ownerOnly(async room => game.next(room)));
   socket.on('admin:conducao', ownerOnly(async (room, p) => Cond.acao(room, game, p.acao)));
+  socket.on('admin:noticia', ownerOnly(async (room, p) => News.acaoMediador(room, game, p)));
   socket.on('admin:direcao', ownerOnly(async (room, p) => ({ direcao: Cond.configurarDirecao(room, p) })));
   socket.on('admin:prev', ownerOnly(async room => game.prev(room)));
   socket.on('admin:pause', ownerOnly(async room => { game.pause(room); }));
@@ -989,6 +993,7 @@ setInterval(async () => {
     for (const room of store.rooms.values()) {
       if (!['running', 'paused'].includes(room.game.status)) continue;
       try { if (await Cond.tick(room, game)) { store.save(); broadcast(room); } } catch (e) { game.log(room, 'erro', `Condução: ${e.message}`); }
+      try { if (await News.tick(room, game)) broadcast(room); } catch (e) { game.log(room, 'erro', `Notícias: ${e.message}`); }
     }
   } finally { conduzindo = false; }
 }, 1000).unref();

@@ -980,6 +980,29 @@
     </div>`;
   }
 
+  function painelNoticias() {
+    const N = S.noticias || { itens: [], fila: [] }; const st = S.stage;
+    const rodada = st && (/^r[1-4]$/.test(st.id) || /^ex\d+$/.test(st.id));
+    const passou = st ? (S.game.stageMin || 0) * 60000 - (S.game.remainingMs || 0) + (S.game.status === 'running' ? Date.now() - receivedAt : 0) : 0;
+    const fila = (N.fila || []).filter(x => st && x.stageId === st.id);
+    const daEtapa = (N.itens || []).filter(x => st && x.stageId === st.id && x.tipo !== 'regra').length;
+    const nomeArea = k => esc(areaNome(S, k));
+    return `<div class="painel painel-noticias"><h2>Notícias do mercado</h2>
+      <p class="small muted">${rodada ? `${daEtapa} de ${N.max || 2} nesta rodada.` : 'Notícias entram nas rodadas.'} ${N.iaAtiva ? (N.buscaOnline ? 'A IA do servidor escreve com os temas da semana.' : 'A IA do servidor escreve notícias novas.') : 'Sem IA no servidor: usando a biblioteca reserva.'} Sempre ficção, com selo de notícia simulada.</p>
+      <label class="cond-auto"><input type="checkbox" data-act="not-auto" ${N.auto ? 'checked' : ''}> Publicar sozinha no momento agendado</label>
+      ${fila.length ? `<h3>Na fila</h3><ul class="not-fila">${fila.map(x => { const falta = Math.max(0, Math.round((x.quandoMs - passou) / 1000)); return `<li><div><span class="ib-st">${esc(TIPO_NOTICIA[x.tipo] || x.tipo)}</span> <strong>${esc(x.titulo)}</strong></div><div class="small muted">${esc(x.texto)}</div><div class="small muted">${x.origem === 'biblioteca' ? 'biblioteca reserva' : x.origem === 'ia-busca' ? 'IA com temas da semana' : x.origem === 'ia' ? 'IA do servidor' : esc(x.origem || '')}${x.segurada ? ' · segurada' : N.auto ? ` · sai em ${Math.floor(falta / 60)}:${String(falta % 60).padStart(2, '0')}` : ''}</div>
+        <div class="linha-acoes"><button type="button" class="btn mini primario" data-act="not-pub" data-v="${x.id}">Publicar agora</button><button type="button" class="btn mini" data-act="not-segurar" data-v="${x.id}">${x.segurada ? 'Soltar' : 'Segurar'}</button><button type="button" class="btn mini" data-act="not-pular" data-v="${x.id}">Pular</button></div></li>`; }).join('')}</ul>` : ''}
+      ${rodada ? '<div class="linha-acoes"><button type="button" class="btn mini" data-act="not-gerar">Gerar outra</button></div>' : ''}
+      ${(N.itens || []).length ? `<h3>Publicadas</h3><ul class="not-pub">${N.itens.slice().reverse().map(x => `<li><strong>${esc(x.id)}</strong> <span class="ib-st">${esc(TIPO_NOTICIA[x.tipo] || x.tipo)}</span> ${esc(x.titulo)}<div class="small muted">${esc(x.stageTitulo || '')}${Object.keys(x.abertaPor || {}).length ? ` · aberta por ${Object.entries(x.abertaPor).map(([k, v]) => `${nomeArea(k)} (${v.map(esc).join(', ')})`).join('; ')}` : ''}${(x.citadaPor || []).length ? ` · citada por ${x.citadaPor.map(nomeArea).join(', ')}` : ''}</div></li>`).join('')}</ul>` : ''}
+      ${st ? `<details class="not-escrever"><summary>Escrever uma notícia</summary>
+        <div class="campo"><label for="not-tipo">Tipo</label><select id="not-tipo"><option value="contexto">Contexto (pode mudar a leitura dos números)</option><option value="ruido">Ruído (só chama atenção)</option><option value="regra">Regra do jogo (muda a regra a partir de agora)</option></select></div>
+        <div class="campo"><label for="not-tit">Título</label><input id="not-tit" maxlength="120"></div>
+        <div class="campo"><label for="not-txt">Texto</label><textarea id="not-txt" rows="3" maxlength="600"></textarea></div>
+        <p class="dica">Uma regra do jogo vale a partir da publicação e não altera sozinha a conferência automática das entregas: confira as decisões com a regra nova no debrief.</p>
+        <button type="button" class="btn mini primario" data-act="not-escrever">Publicar notícia</button></details>` : ''}
+    </div>`;
+  }
+
   function salaControle() {
     const st = S.stage; const ov = S.ownerView || {};
     const agora = st ? `<div class="painel"><div class="etapa-cabeca" style="--area:var(--ouro)"><div class="rotulo">${esc(st.rodada)}, ${esc(st.fase)}</div><h2>${esc(st.titulo)}</h2></div>
@@ -1015,7 +1038,7 @@
     const hasSynth = AREAS.some(k => S.mesas[k] && (S.mesas[k].synthetic || !S.mesas[k].active || S.mesas[k].online <= 0));
     return `<div class="grade-2 grade-controle">
         <div>${agora}</div>
-        <div>${painelConducao()}<div class="painel"><h2>Mesas nesta etapa</h2>${mesas}</div>
+        <div>${painelConducao()}${painelNoticias()}<div class="painel"><h2>Mesas nesta etapa</h2>${mesas}</div>
           <div class="painel"><h2>Company Brain</h2><p class="small muted">${b.lastScan ? `Última leitura às ${hora(b.lastScan)}` : 'Ainda não lido'} · ${b.total} arquivo(s)${b.error ? ` · <span style="color:var(--alerta)">${esc(b.error)}</span>` : ''}</p>
             <div class="linha-acoes"><button class="btn mini" data-act="scan">Ler agora</button>${hasSynth && st ? '<button class="btn mini" data-act="synthetic">Gerar sintéticos da etapa</button>' : ''}<label class="small" style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" data-act-check="planB" ${S.game.planB ? 'checked' : ''}> Plano B com IA do app (colar e salvar no Second Brain)</label></div>
             ${(S.parseErrors || []).length ? `<div class="aviso small"><strong>Registros com problema:</strong><br>${S.parseErrors.slice(0, 6).map(e => `${esc(e.file)}: ${esc(e.erro)}`).join('<br>')}</div>` : ''}
@@ -1330,7 +1353,8 @@
     patch('m-ia', `IA sugerida: ${esc(a.ia)} · pasta ${esc(a.pasta)} · ${S.mesas[a.key].online} aparelho(s) conectado(s)`);
     patch('m-etapa', S.stage ? esc(S.stage.titulo) : S.game.status === 'ended' ? 'Jogo encerrado' : 'Aguardando o play');
     patch('m-trilha', S.game.stageIndex >= 0 ? trilha(false) : '');
-    patch('m-main', mesaPessoasBarra(a) + mesaDirecaoPainel(a) + mesaMain(a) + mesaInboxPainel(a));
+    patch('m-main', mesaPessoasBarra(a) + mesaDirecaoPainel(a) + mesaMain(a) + (usaAssistente() ? '' : mesaInboxPainel(a)));
+    popupNoticia();
     patch('m-lado', mesaLado(a));
   }
 
@@ -1787,7 +1811,6 @@
 
     const cartasEtapa = (a.cartas || []).filter(c => (st.cartas || []).includes(c.id));
     const cartasAntigas = (a.cartas || []).filter(c => !(st.cartas || []).includes(c.id));
-    const showSetupDefaultOpen = st.id === 'abertura';
     const isProva1 = st.id === 'prova1';
     if (isProva1) {
       return `<div class="etapa-cabeca"><div class="rotulo">${esc(st.rodada)}, ${esc(st.fase)}</div><h2>${esc(st.titulo)}</h2></div>
@@ -1800,55 +1823,85 @@
 
     const skillColeta = (ins.prompts || []).filter(p => !p.decisao);
     const skillEntrega = (ins.prompts || []).filter(p => !!p.decisao);
-    const hasContextStep = st.id === 'abertura' || cartasEtapa.length > 0 || (a.fontes && a.fontes.length > 0);
     const hasDecision = !!(ins.decisao && ins.decisao.pergunta);
-    let stepNum = 0;
-    const nextNum = () => String(++stepNum).padStart(2, '0');
-
-    const stepContexto = hasContextStep ? `<section class="painel round-step">
-      <div class="round-step-head"><span class="round-step-num num">${nextNum()}</span><div><h3>Contexto e insumos da rodada</h3><p class="small muted" style="margin:.15rem 0 0">Leia a carta da rodada e confira os arquivos de entrada no Company Brain antes de rodar o Skill.</p></div></div>
-      ${st.id === 'abertura' ? `<div class="setup-missao" style="margin-bottom:.75rem"><div class="setup-meta-line">Missão da Mesa ${a.n} · ${esc(a.nome)}</div><p style="margin:.25rem 0 0">${esc(a.missao)}</p></div>` : ''}
-      ${cartasEtapa.map(c => `<article class="carta nova"><div class="cab"><h3>Carta ${c.id}: ${esc(c.titulo)}</h3><span class="letra" aria-hidden="true">${c.id}</span></div>${c.fala ? `<p class="muted">${esc(c.fala)}</p>` : ''}<pre>${esc(c.texto)}</pre><div class="linha-acoes" style="margin-top:.6rem"><button class="btn mini" data-copy="${copyId(c.texto)}">Copiar carta</button><span class="dica">Também está na pasta ${esc(a.pasta)}/Caixa de entrada.</span></div></article>`).join('')}
-      ${mesaFontesBox(a)}
-    </section>` : '';
-
-    const stepSkill1 = `<section class="painel round-step">
-      <div class="round-step-head"><span class="round-step-num num">${nextNum()}</span><div><h3>${skillEntrega.length ? 'Rodar o Skill na IA · Parte 1 (Coleta e análise)' : 'Rodar o Skill na IA da mesa'}</h3><p class="small muted" style="margin:.15rem 0 0">O Piloto da IA cola o Skill na Conversa B e conduz as perguntas com a mesa.</p></div></div>
-      ${ins.passos && ins.passos.length ? `<ol class="passos">${ins.passos.map(p => `<li>${esc(p)}</li>`).join('')}</ol>` : ''}
-      ${skillColeta.map((p, i) => promptCardHtml(p, a.decisao, { open: !a.decisao && i === 0, index: i })).join('')}
-      ${st.id === 'pitch' ? '<p class="dica" style="margin-top:.6rem">Os arquivos da mesa estão na coluna à direita, prontos para abrir durante o pitch.</p>' : ''}
-    </section>`;
-
-    const stepDecisao = hasDecision ? `<section class="painel round-step">
-      <div class="round-step-head"><span class="round-step-num num">${nextNum()}</span><div><h3>Decisão do time</h3><p class="small muted" style="margin:.15rem 0 0">A IA organiza e recomenda; a mesa escolhe e registra a decisão oficial desta etapa.</p></div></div>
-      ${mesaDecisionCard(a, ins)}
-    </section>` : '';
-
-    const stepEntrega = `<section class="painel round-step">
-      <div class="round-step-head"><span class="round-step-num num">${nextNum()}</span><div><h3>${skillEntrega.length ? 'Gerar arquivos (Parte 2) e salvar no Second Brain' : 'Salvar entregas no Second Brain'}</h3><p class="small muted" style="margin:.15rem 0 0">Converta as respostas da mesa em arquivos oficiais em <strong>${esc(a.pasta)}</strong>. Se a IA não gravar direto, use o Plano B abaixo.</p></div></div>
-      ${skillEntrega.map((p, i) => promptCardHtml(p, a.decisao, { open: !!a.decisao || i === 0, index: i })).join('')}
-      <div style="margin:.75rem 0 .9rem">
-        <div class="small muted" style="font-weight:650;margin-bottom:.35rem">Status das entregas desta etapa em ${esc(a.pasta)}:</div>
-        ${checksHtml(ck)}
-      </div>
-      ${mesaPlanBBox(a, ins, ck)}
-    </section>`;
 
     const isAbertura = st.id === 'abertura';
-    return `<div class="etapa-cabeca"><div class="rotulo">${esc(st.rodada)}, ${esc(st.fase)}</div><h2>${esc(st.titulo)}</h2></div>
-      ${isAbertura ? `<div style="margin-bottom:1rem">${mesaSetupGuide(a, { defaultOpen: true })}</div>` : ''}
-      <div class="round-flow">
-        ${stepContexto}
-        ${stepSkill1}
-        ${stepDecisao}
-        ${stepEntrega}
-      </div>
-      ${isAbertura ? '' : mesaSetupGuide(a, { defaultOpen: false })}
+    const noticiasEtapa = ((S.noticias && S.noticias.itens) || []).filter(n => n.stageId === st.id);
+    const entender = `
+      ${isAbertura ? `<div class="painel setup-missao"><div class="setup-meta-line">Missão da Mesa ${a.n} · ${esc(a.nome)}</div><p style="margin:.25rem 0 0">${esc(a.missao)}</p></div>${mesaSetupGuide(a, { defaultOpen: true })}` : ''}
+      ${cartasEtapa.length || (a.fontes && a.fontes.length) ? `<div class="painel"><h3>Carta e fontes da etapa</h3>
+        ${cartasEtapa.map(c => `<article class="carta nova"><div class="cab"><h3>Carta ${c.id}: ${esc(c.titulo)}</h3><span class="letra" aria-hidden="true">${c.id}</span></div>${c.fala ? `<p class="muted">${esc(c.fala)}</p>` : ''}<p>${esc(c.texto)}</p></article>`).join('')}
+        ${mesaFontesBox(a)}</div>` : ''}
+      ${noticiasEtapa.length ? `<div class="painel wiz-noticias"><h3>Notícias do mercado</h3><p class="small muted">Notícias simuladas. Algumas mudam a leitura dos números, outras só fazem barulho. Citem o código (NOT) quando usarem uma delas.</p>${noticiasEtapa.map(n => noticiaCard(n)).join('')}</div>` : ''}
       ${cartasAntigas.length ? `<details class="prompt"><summary>Cartas anteriores (${cartasAntigas.length})</summary><pre>${cartasAntigas.map(c => `Carta ${c.id}: ${c.titulo}\n${c.texto}`).map(esc).join('\n\n')}</pre></details>` : ''}
-      <div class="conceito" style="margin-top:1rem"><h3>Aprendizado da etapa: ${esc(st.conceito.nome)}</h3><p>${esc(st.conceito.texto)}</p><p class="pergunta">Para apresentar: ${esc(st.conceito.pergunta)}</p></div>`;
+      <div class="conceito"><h3>Aprendizado da etapa: ${esc(st.conceito.nome)}</h3><p>${esc(st.conceito.texto)}</p></div>`;
+    const decidir = `<div class="painel">
+        <h3>${skillEntrega.length ? 'Rodar o Skill na IA (Parte 1: coleta e análise)' : 'Rodar o Skill na IA da mesa'}</h3>
+        ${ins.passos && ins.passos.length ? `<ol class="passos">${ins.passos.map(p => `<li>${esc(p)}</li>`).join('')}</ol>` : ''}
+        ${skillColeta.map((p, i) => promptCardHtml(p, a.decisao, { open: false, index: i })).join('')}
+        ${st.id === 'pitch' ? '<p class="dica" style="margin-top:.6rem">Os arquivos da mesa estão na coluna ao lado, prontos para abrir durante o pitch.</p>' : ''}
+      </div>
+      ${hasDecision ? `<div class="painel"><h3>Decisão do time</h3><p class="small muted">A IA organiza e recomenda; a mesa escolhe e a liderança registra.</p>${mesaDecisionCard(a, ins)}</div>` : ''}`;
+    const registrar = `<div class="painel">
+        <h3>${skillEntrega.length ? 'Gerar os arquivos (Parte 2) e salvar no Company Brain' : 'Salvar as entregas no Company Brain'}</h3>
+        ${skillEntrega.map((p, i) => promptCardHtml(p, a.decisao, { open: false, index: i })).join('')}
+        <div style="margin:.75rem 0 .9rem"><div class="small muted" style="font-weight:650;margin-bottom:.35rem">Entregas desta etapa em ${esc(a.pasta)}:</div>${checksHtml(ck)}</div>
+        ${mesaPlanBBox(a, ins, ck)}
+      </div>
+      ${mesaInboxPainel(a)}`;
+    const okEntregas = ck.filter(c => c.ok).length;
+    const inboxPend = ((S.mesa.inbox) || []).filter(d => d.status === 'rascunho' || d.status === 'aprovado').length;
+    const wkey = stageAreaKey(a);
+    const concluir = `<div class="painel wiz-concluir">
+        <h3>Antes de concluir</h3>
+        <ul class="wiz-check">
+          ${hasDecision ? `<li class="${a.decisao ? 'ok' : 'pend'}">${a.decisao ? `Decisão registrada: ${esc(a.decisao.opcao || a.decisao.texto)}${a.decisao.foraDoPrazo ? ' (fora do prazo)' : ''}` : 'Decisão ainda não registrada'}${a.decisao ? '' : ' <button type="button" class="btn mini" data-act="wiz-ir" data-v="1">Ir para Decidir</button>'}</li>` : ''}
+          ${ck.length ? `<li class="${okEntregas === ck.length ? 'ok' : 'pend'}">${okEntregas} de ${ck.length} entregas no Company Brain${okEntregas === ck.length ? '' : ' <button type="button" class="btn mini" data-act="wiz-ir" data-v="2">Ir para Registrar</button>'}</li>` : ''}
+          ${inboxPend ? `<li class="pend">${inboxPend} rascunho(s) na Inbox esperando revisão</li>` : ''}
+        </ul>
+        <p class="pergunta">Para apresentar: ${esc(st.conceito.pergunta)}</p>
+        ${wizConcluido[wkey] ? '<div class="ck-aviso verde">Etapa concluída pela mesa. Aguardem o mediador avançar; enquanto isso, preparem a fala do Porta-voz.</div>' : ''}
+      </div>`;
+    const passosWiz = [
+      { nome: 'Entender', html: entender, feito: true },
+      { nome: 'Decidir', html: decidir, feito: !hasDecision || !!a.decisao },
+      { nome: 'Registrar', html: registrar, feito: ck.length > 0 && okEntregas === ck.length },
+      { nome: 'Concluir', html: concluir, feito: !!wizConcluido[wkey] },
+    ];
+    const atual = Math.min(3, Math.max(0, wizPasso[wkey] || 0));
+    return `<div class="etapa-cabeca"><div class="rotulo">${esc(st.rodada)}, ${esc(st.fase)}</div><h2>${esc(st.titulo)}</h2></div>
+      <nav class="wiz-passos" aria-label="Passos da etapa">${passosWiz.map((p, k) => `<button type="button" data-act="wiz-ir" data-v="${k}" class="${k === atual ? 'atual' : ''} ${p.feito && k !== atual && k < 3 ? 'feito' : ''}" ${k === atual ? 'aria-current="step"' : ''}><span class="wiz-n">${p.feito && k !== atual && k < 3 ? '✓' : k + 1}</span><span class="wiz-nome">${p.nome}</span></button>`).join('')}</nav>
+      <div class="wiz-corpo" id="wiz-corpo">${passosWiz[atual].html}</div>
+      <div class="wiz-nav">${atual > 0 ? '<button type="button" class="btn fantasma grande" data-act="wiz-voltar">Voltar</button>' : '<span></span>'}${atual < 3 ? `<button type="button" class="btn primario grande" data-act="wiz-proximo">Próximo: ${passosWiz[atual + 1].nome}</button>` : `<button type="button" class="btn primario grande" data-act="wiz-concluir" ${wizConcluido[wkey] ? 'disabled' : ''}>${wizConcluido[wkey] ? 'Etapa concluída' : 'Concluir etapa'}</button>`}</div>`;
+  }
+
+  // Passo atual do assistente da mesa por etapa (Entender, Decidir, Registrar, Concluir).
+  const wizPasso = {}; const wizConcluido = {};
+  function usaAssistente() { const st = S && S.stage; return !!(st && S.game.status !== 'ended' && st.id !== 'prova1' && st.id !== 'cockpit'); }
+  const TIPO_NOTICIA = { contexto: 'Contexto', ruido: 'Ruído', regra: 'Regra do jogo' };
+  function noticiaCard(n, extra = '') {
+    return `<article class="noticia tipo-${esc(n.tipo)}"><div class="noticia-topo"><span class="noticia-selo">Notícia simulada</span><span class="noticia-cod">${esc(n.id)}</span></div><h4>${esc(n.titulo)}</h4><p>${esc(n.texto)}</p>${extra}</article>`;
+  }
+  // Popup na mesa: aparece quando sai uma notícia nova e fecha sozinho em 30 s.
+  const noticiasVistas = new Set(); let popupTimer = null;
+  function popupNoticia() {
+    if (!S || S.role !== 'mesa' || !S.mesa || !S.mesa.eu) return;
+    const itens = (S.noticias && S.noticias.itens) || [];
+    const code = codeStore.get();
+    const chaveVista = id => `cb_not_${code}_${id}`;
+    let jaVista = id => { if (noticiasVistas.has(id)) return true; try { return !!sessionStorage.getItem(chaveVista(id)); } catch { return false; } };
+    const nova = itens.filter(n => S.stage && n.stageId === S.stage.id && !jaVista(n.id) && Date.now() + (S.now - receivedAt) - n.at < 5 * 60000).pop();
+    if (!nova || document.getElementById('not-popup')) return;
+    noticiasVistas.add(nova.id); try { sessionStorage.setItem(chaveVista(nova.id), '1'); } catch { /* sem armazenamento */ }
+    const ms = (S.noticias && S.noticias.popupMs) || 30000;
+    const el = document.createElement('div'); el.id = 'not-popup'; el.className = 'not-popup'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-live', 'assertive'); el.setAttribute('aria-label', 'Notícia do mercado');
+    el.innerHTML = `${noticiaCard(nova, `<div class="not-acoes"><button type="button" class="btn mini" data-act="not-fechar">Fechar</button><button type="button" class="btn mini primario" data-act="not-ler" data-v="${esc(nova.id)}">Ler no Entender</button></div><div class="not-barra" style="animation-duration:${ms}ms"></div>`)}`;
+    document.body.appendChild(el);
+    clearTimeout(popupTimer); popupTimer = setTimeout(() => { const x = document.getElementById('not-popup'); if (x) x.remove(); }, ms);
   }
 
   function mesaLado(a) {
+
     const st = S.stage;
     const ck = S.checks && S.checks[a.key];
     const meus = S.files.filter(f => f.area === a.key && f.kind !== 'kit');
@@ -1880,11 +1933,13 @@
     const h = !qc && o ? { roomId: o.id, ownerKey: o.key } : { code: qc || codeStore.get() };
     if (!h.code && !h.ownerKey) { go(''); return; }
     if (!hello || JSON.stringify(hello) !== JSON.stringify(h)) connectAs(h);
-    setShell('telao', `<div class="telao"><div class="cabeca"><div><div id="t-sala" class="muted" style="color:#BDB5DE"></div><div class="etapa-grande" id="t-etapa">Company Brain</div></div><div class="telao-direita"><div class="relogio" data-relogio>--:--</div><div class="telao-assinatura"><span>Company Brain · uma experiência</span><img src="${logoBiti9(true)}" alt="BITi9" width="54" height="26"></div></div></div><div id="t-meio"></div><div id="t-pe"></div></div>`);
+    setShell('telao', `<div class="telao"><div class="cabeca"><div><div id="t-sala" class="muted" style="color:#BDB5DE"></div><div class="etapa-grande" id="t-etapa">Company Brain</div></div><div class="telao-direita"><div class="relogio" data-relogio>--:--</div><div class="telao-assinatura"><span>Company Brain · uma experiência</span><img src="${logoBiti9(true)}" alt="BITi9" width="54" height="26"></div></div></div><div id="t-meio"></div><div id="t-pe"></div><div id="t-noticia" aria-live="polite"></div></div>`);
     if (!S) return;
     const st = S.stage;
     patch('t-sala', `${esc(S.room.name)}${st ? ` · ${esc(st.rodada)}, ${esc(st.fase)}` : ''}`);
     patch('t-etapa', st ? esc(st.titulo) : S.game.status === 'ended' ? 'Cockpit executivo' : 'Company Brain');
+    { const ult = ((S.noticias && S.noticias.itens) || []).slice(-1)[0]; const recente = ult && st && ult.stageId === st.id && (S.now - ult.at) < 180000;
+      patch('t-noticia', recente ? `<div class="telao-noticia tipo-${esc(ult.tipo)}"><span class="noticia-selo">Notícia simulada · ${esc(ult.id)}</span><strong>${esc(ult.titulo)}</strong><span>${esc(ult.texto)}</span></div>` : ''); }
     let meio = '';
     if (!st && S.game.status !== 'ended') {
       meio = `<div class="meio"><div class="conceito"><h3>Como entrar</h3><p>Abra <strong>${esc(((config && config.publicUrl) || location.origin).replace(/^https?:\/\//, ''))}</strong> e digite o código da sua mesa.</p><p class="pergunta">Se uma IA começasse amanhã na sua empresa, ela saberia como vocês trabalham?</p></div>
@@ -2599,6 +2654,42 @@
       }
     }
     switch (act) {
+      case 'not-auto': { r = await emit('admin:noticia', { acao: 'auto', valor: !!t.checked }); if (!r.ok) toast(r.erro || 'Não foi possível'); return; }
+      case 'not-pub': case 'not-pular': case 'not-segurar': {
+        r = await emit('admin:noticia', { acao: { 'not-pub': 'publicar', 'not-pular': 'pular', 'not-segurar': 'segurar' }[act], id: t.dataset.v });
+        toast(r.ok ? ({ 'not-pub': 'Notícia publicada no telão e nas mesas', 'not-pular': 'Notícia retirada da fila', 'not-segurar': 'Fila atualizada' })[act] : (r.erro || 'Não foi possível'));
+        return;
+      }
+      case 'not-gerar': { t.disabled = true; r = await emit('admin:noticia', { acao: 'gerar' }); t.disabled = false; toast(r.ok ? 'Nova notícia na fila' : (r.erro || 'Não foi possível gerar')); return; }
+      case 'not-escrever': {
+        const tipo = (document.getElementById('not-tipo') || {}).value; const titulo = (document.getElementById('not-tit') || {}).value || ''; const texto = (document.getElementById('not-txt') || {}).value || '';
+        r = await emit('admin:noticia', { acao: 'escrever', tipo, titulo, texto });
+        if (r.ok) { toast('Notícia publicada'); const a1 = document.getElementById('not-tit'); const a2 = document.getElementById('not-txt'); if (a1) a1.value = ''; if (a2) a2.value = ''; }
+        else toast(r.erro || 'Não foi possível publicar');
+        return;
+      }
+      case 'wiz-ir':
+      case 'wiz-voltar':
+      case 'wiz-proximo':
+      case 'wiz-concluir': {
+        if (!S || !S.mesa) return;
+        const k = stageAreaKey(S.mesa); const at = wizPasso[k] || 0;
+        if (act === 'wiz-ir') wizPasso[k] = Number(t.dataset.v) || 0;
+        else if (act === 'wiz-voltar') wizPasso[k] = Math.max(0, at - 1);
+        else if (act === 'wiz-proximo') wizPasso[k] = Math.min(3, at + 1);
+        else { wizConcluido[k] = true; toast('Etapa concluída pela mesa'); }
+        regions.delete('m-main'); render();
+        const alvo = document.querySelector('#m-main .etapa-cabeca') || document.getElementById('wiz-corpo'); if (alvo) alvo.scrollIntoView({ block: 'start' });
+        return;
+      }
+      case 'not-fechar': { const x = document.getElementById('not-popup'); if (x) x.remove(); return; }
+      case 'not-ler': {
+        const x = document.getElementById('not-popup'); if (x) x.remove();
+        emit('mesa:noticia-aberta', { id: t.dataset.v });
+        if (S && S.mesa) { wizPasso[stageAreaKey(S.mesa)] = 0; regions.delete('m-main'); render(); }
+        const card = document.querySelector('.wiz-noticias'); if (card) card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        return;
+      }
       case 'cond-aguardar':
       case 'cond-continuar': {
         const m = document.getElementById('cond-modal'); if (m) m.querySelectorAll('button').forEach(b => { b.disabled = true; });

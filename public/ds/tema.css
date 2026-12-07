@@ -531,5 +531,52 @@ h3 { font-family: var(--font-sans); font-size: 18px; line-height: 24px; font-wei
 .inbox-envio summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .inbox-envio .campo textarea, .inbox-envio .campo input { width: 100%; box-sizing: border-box; }
 @media (max-width: 520px) { .cx-op { flex-wrap: wrap; } .cx-op .btn { width: 100%; justify-content: center; } }
+
+/* ---------- Assistente da mesa: Entender, Decidir, Registrar, Concluir ---------- */
+.wiz-passos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 4px 0 12px; position: sticky; top: 0; z-index: 3; padding: 6px 0; background: var(--bg-weak-50, var(--bg-weak-100)); }
+.wiz-passos button { all: unset; box-sizing: border-box; cursor: pointer; display: grid; justify-items: center; gap: 2px; padding: 8px 4px; border-radius: 12px; background: var(--bg-white-0); box-shadow: 0 0 0 1px rgba(10,13,20,.1); text-align: center; min-width: 0; }
+.wiz-passos button:focus-visible { outline: 2px solid var(--stroke-strong-900); outline-offset: 2px; }
+.wiz-passos .wiz-n { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 700 12px/1 var(--font-sans); background: var(--bg-soft-200); color: var(--text-sub-500); }
+.wiz-passos .wiz-nome { font: 600 12.5px/16px var(--font-sans); color: var(--text-sub-500); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.wiz-passos button.atual { box-shadow: 0 0 0 2px var(--stroke-strong-900); }
+.wiz-passos button.atual .wiz-n { background: var(--stroke-strong-900); color: #fff; }
+.wiz-passos button.atual .wiz-nome { color: var(--text-main-900); }
+.wiz-passos button.feito .wiz-n { background: var(--state-success); color: #fff; }
+.wiz-corpo { display: grid; gap: 12px; min-width: 0; }
+#m-main .etapa-cabeca { scroll-margin-top: 12px; }
+.wiz-corpo > .painel, .wiz-corpo > .conceito { margin: 0; }
+.wiz-nav { display: flex; justify-content: space-between; gap: 8px; margin: 14px 0 6px; }
+.wiz-nav .btn { min-width: 0; }
+.wiz-nav .btn.primario { flex: 1 1 auto; justify-content: center; max-width: 360px; margin-left: auto; }
+.wiz-check { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; font-size: 14px; line-height: 20px; }
+.wiz-check li { padding: 8px 10px 8px 34px; border-radius: 10px; position: relative; background: var(--bg-weak-100); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.wiz-check li::before { content: '!'; position: absolute; left: 10px; top: 9px; width: 18px; height: 18px; border-radius: 50%; background: #c2410c; color: #fff; font-size: 11px; display: grid; place-items: center; }
+.wiz-check li.ok::before { content: '✓'; background: var(--state-success); }
+
+/* ---------- Notícias do mercado ---------- */
+.noticia { padding: 12px; border-radius: 12px; background: var(--bg-white-0); box-shadow: 0 0 0 1px rgba(10,13,20,.08); display: grid; gap: 4px; margin-top: 8px; }
+.noticia h4 { margin: 0; font: 700 15px/21px var(--font-sans); }
+.noticia p { margin: 0; font-size: 14px; line-height: 20px; color: var(--text-sub-500); }
+.noticia-topo { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.noticia-selo { font: 600 11.5px/16px var(--font-sans); padding: 1px 8px; border-radius: 999px; background: #efe7ff; color: #4b2a99; }
+.noticia-cod { font: 600 12px/16px ui-monospace, monospace; color: var(--text-soft-400); }
+.noticia.tipo-regra { box-shadow: 0 0 0 2px #c2410c; }
+.not-popup { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 80; width: min(440px, calc(100vw - 24px)); animation: notEntra .25s ease-out; }
+.not-popup .noticia { margin: 0; box-shadow: 0 18px 40px rgba(10,13,20,.28); position: relative; overflow: hidden; }
+.not-acoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.not-barra { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #4b2a99; transform-origin: left; animation-name: notTempo; animation-timing-function: linear; animation-fill-mode: forwards; }
+@keyframes notTempo { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@keyframes notEntra { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { .not-popup { animation: none; } .not-barra { animation: none; display: none; } }
+.telao-noticia { position: fixed; left: 24px; right: 24px; bottom: 20px; z-index: 5; display: grid; gap: 4px; padding: 14px 18px; border-radius: 16px; background: rgba(255,255,255,.96); color: #171226; box-shadow: 0 18px 40px rgba(0,0,0,.35); }
+.telao-noticia strong { font: 800 clamp(1.1rem, 2.2vw, 1.8rem)/1.2 var(--font-display, 'Archivo'); }
+.telao-noticia span:last-child { font-size: clamp(.95rem, 1.4vw, 1.2rem); line-height: 1.4; color: #4a4560; }
+.painel-noticias h3 { margin: 12px 0 6px; font-size: 14px; }
+.not-fila, .not-pub { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 13.5px; line-height: 19px; }
+.not-fila li { padding: 10px; border-radius: 10px; background: var(--bg-weak-100); display: grid; gap: 4px; }
+.not-escrever { margin-top: 10px; }
+.not-escrever summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.not-escrever input, .not-escrever textarea, .not-escrever select { width: 100%; box-sizing: border-box; }
+@media (max-width: 420px) { .wiz-passos .wiz-nome { font-size: 11.5px; } }
 }
 

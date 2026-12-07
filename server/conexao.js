@@ -11,6 +11,7 @@ const C = require('./content');
 const P = require('./participants');
 const store = require('./store');
 const { makeProvider } = require('./providers');
+const News = require('./news');
 
 const VALIDADE_MAX_MS = 24 * 3600000;
 const LIMITE_POR_MIN = Number(process.env.CONEXAO_LIMITE_MIN || 90);
@@ -144,6 +145,7 @@ function criarRascunho(room, mesa, pessoa, { nome, conteudo }, via) {
   if (inboxDe(room, mesa).filter(d => d.status === 'rascunho').length >= 20) throw erro(429, 'A Inbox da mesa tem 20 rascunhos esperando revisão');
   const d = { id: crypto.randomBytes(5).toString('hex'), mesa, nome: nomeSeguro(nome, a), texto, pid: pessoa.id, autor: P.primeiroNome(pessoa.nome), ia: pessoa.ia.nome, funcao: pessoa.ia.funcao, via, status: 'rascunho', at: now() };
   room.inbox.push(d);
+  News.marcarCitacoes(room, mesa, texto);
   if (room.inbox.length > 200) room.inbox.splice(0, room.inbox.length - 200);
   P.registrarSelo(room, mesa, 'rascunho', `${d.ia} (${P.nomeFuncao(d.funcao)}) enviou "${d.nome}" para a Inbox`, { pid: pessoa.id });
   store.save();

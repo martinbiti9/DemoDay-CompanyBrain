@@ -41,6 +41,7 @@ function areaFromFolder(seg) {
 const P = require('./participants');
 const Cond = require('./conducao');
 const Cx = require('./conexao');
+const News = require('./news');
 
 function stagesOf(room) {
   const list = [...C.STAGES];
@@ -592,6 +593,7 @@ async function mesaDecisao(room, area, p = {}, opts = {}) {
   if (idx >= 0) room.teamDecisions[idx] = entry;
   else room.teamDecisions.push(entry);
   Cond.resolverPendencia(room, st.id, area);
+  News.marcarCitacoes(room, area, `${texto} ${porque}`);
   if (entry.foraDoPrazo) P.registrarSelo(room, area, 'fora-do-prazo', `${a.nome} registrou a decisão de ${st.titulo} fora do prazo`, { stageId: st.id });
 
   if (room.storage.connected) {
@@ -831,6 +833,8 @@ function contextFor(room, area) {
       }
     }
   }
+  const noticias = News.paraContexto(room);
+  if (noticias) lines.push(noticias);
   lines.push('fonte: Company Brain AfroConnect');
   return lines.join('\n');
 }
@@ -949,6 +953,7 @@ function exportSnapshot(room) {
     teamDecisions: (Array.isArray(room.teamDecisions) ? room.teamDecisions : []).slice(0, 120),
     participantCount: Object.keys(room.participants || {}).length,
     participants: P.paraPersistir(room).slice(0, 200),
+    news: News.paraPersistir(room),
     kpis: room.derived && room.derived.kpis ? room.derived.kpis : null,
     orders: ((room.derived && room.derived.orders) || []).slice(0, 80),
     snapshots: (room.snapshots || []).slice(-40),
@@ -1029,6 +1034,7 @@ function publicState(room, role, area, pid) {
     kpis: room.derived.kpis, ai: room.derived.ai, orders: room.derived.orders, snapshots: room.snapshots,
     learnings: room.derived.learnings, parseErrors: isOwner ? room.derived.parseErrors : (room.derived.parseErrors || []).filter(e => e.area === area),
     direcao: { nome: room.game.direcao.nome },
+    noticias: News.publico(room, role),
     timeline: room.timeline.slice(-60).filter(ev => role === 'owner' || !['erro', 'conducao', 'proposta'].includes(ev.type)).map(ev => (
       ev.type === 'carta' && role !== 'owner' && /Carta (B|R2ops)\b/.test(ev.text) && area !== 'ops' && r2Idx >= 0 && room.game.stageIndex <= r2Idx
         ? { ...ev, text: 'Uma carta foi entregue a uma das mesas' }
