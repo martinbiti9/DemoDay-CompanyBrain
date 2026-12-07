@@ -20,6 +20,8 @@ const oauth = require('./oauth');
 const llm = require('./llm');
 const C = require('./content');
 const { allowAbsolute, LOCAL_BASE, makeProvider } = require('./providers');
+const adminConfig = require('./adminConfig');
+const adminAuth = require('./adminAuth');
 
 const app = express();
 const server = http.createServer(app);
@@ -133,11 +135,19 @@ app.get('/api/config', (req, res) => res.json({
   localBase: LOCAL_BASE(),
   publicUrl: (process.env.PUBLIC_URL && !/^https?:\/\/localhost(?::\d+)?\/?$/i.test(process.env.PUBLIC_URL)) ? oauth.baseUrl() : '',
   firebaseAuth: !!firebaseClientConfig,
+  analytics: adminConfig.getAnalyticsConfig(),
 }));
 
 app.post('/api/rooms', (req, res) => {
   const room = store.createRoom({ name: req.body.name, areas: req.body.areas, agentes: req.body.agentes, planB: req.body.planB });
   game.log(room, 'sala', 'Sala criada');
+  adminConfig.logAccess({
+    type: 'room_create',
+    route: '#/criar',
+    roomCode: room.id,
+    detail: `Sala criada: ${room.name}`,
+    userAgent: req.headers['user-agent'] || '',
+  });
   res.json({ id: room.id, ownerKey: room.ownerKey, persist: game.exportSnapshot(room) });
 });
 
@@ -156,6 +166,15 @@ app.post('/api/rooms/restore', async (req, res) => {
       game.log(room, 'sala', 'Partida restaurada do banco de dados');
       store.save();
     }
+    adminConfig.logAccess({
+      type: 'room_restore',
+      route: '#/jogos',
+      roomCode: room.id,
+      email: (req.body && req.body.ownerEmail) || '',
+      name: (req.body && req.body.ownerName) || '',
+      detail: `Sala restaurada: ${room.name}`,
+      userAgent: req.headers['user-agent'] || '',
+    });
     res.json({ ok: true, id: room.id, ownerKey: room.ownerKey, name: room.name, alreadyLoaded, reconnected });
   } catch (e) {
     res.status(400).json({ ok: false, erro: e.message || 'Não foi possível restaurar a partida' });
@@ -365,6 +384,378 @@ app.get('/auth/:kind/callback', async (req, res) => {
   } catch (e) { res.redirect(`/#/sala?erro=${encodeURIComponent(e.message)}`); }
 });
 
+// ---------------- Administração & RBAC (usuario | admin) ----------------
+app.get('/api/auth/role', adminAuth.requireAuth, (req, res) => {
+  const entry = adminConfig.registerOrTouchUser({
+    email: req.authUser.email,
+    name: req.authUser.name,
+    uid: req.authUser.uid,
+    photoURL: req.authUser.picture,
+  });
+  res.json({
+    ok: true,
+    email: req.authUser.email,
+    role: entry.role,
+    isAdmin: entry.role === 'admin',
+    isBootstrapAdmin: adminConfig.isBootstrapAdmin(req.authUser.email),
+  });
+});
+
+app.post('/api/access-events', async (req, res) => {
+  try {
+    let authUser = null;
+    try {
+      const decoded = await adminAuth.verifyBearerToken(req);
+      if (decoded && decoded.email) {
+        const email = adminConfig.normalizeEmail(decoded.email);
+        authUser = {
+          uid: decoded.uid || decoded.sub || '',
+          email,
+          name: decoded.name || email.split('@')[0],
+          role: adminConfig.getRoleForEmail(email),
+        };
+      }
+    } catch (_) { /* permite log anônimo ou autenticado */ }
+
+    const b = req.body || {};
+    const email = authUser ? authUser.email : adminConfig.normalizeEmail(b.email || '');
+    const role = authUser ? authUser.role : (email ? adminConfig.getRoleForEmail(email) : 'visitante');
+    if (authUser) {
+      adminConfig.registerOrTouchUser({
+        email: authUser.email,
+        name: b.name || authUser.name,
+        uid: authUser.uid,
+        domain: b.domain || '',
+      });
+    }
+    const entry = adminConfig.logAccess({
+      type: b.type || 'page_view',
+      email,
+      name: b.name || (authUser && authUser.name) || '',
+      company: b.company || '',
+      domain: b.domain || '',
+      role,
+      route: b.route || '',
+      roomCode: b.roomCode || '',
+      detail: b.detail || '',
+      userAgent: req.headers['user-agent'] || '',
+    });
+    res.json({ ok: true, id: entry.id });
+  } catch (e) {
+    res.status(400).json({ ok: false, erro: e.message || 'Erro ao registrar acesso' });
+  }
+});
+
+function summarizeActiveRoomsForAdmin() {
+  const list = [];
+  for (const r of store.rooms.values()) {
+    const st = game.stage(r);
+    const k = (r.derived && r.derived.kpis) || {};
+    const mesasOnline = C.AREA_KEYS.reduce((s, areaKey) => s + ((r._presence && r._presence[areaKey]) || 0), 0);
+    const agentesAtivos = C.AREA_KEYS.filter(areaKey => r.mesas && r.mesas[areaKey] && r.mesas[areaKey].agente).length;
+    list.push({
+      id: r.id,
+      name: r.name,
+      ownerKey: r.ownerKey,
+      createdAt: r.createdAt,
+      status: r.game.status,
+      stageIndex: r.game.stageIndex,
+      stageId: st ? st.id : 'setup',
+      stageTitle: st ? `${st.rodada}: ${st.titulo}` : (r.game.status === 'ended' ? 'Encerrado' : 'Preparação'),
+      storage: {
+        provider: r.storage.provider,
+        connected: !!r.storage.connected,
+        root: r.storage.root || '',
+        seeded: !!r.storage.seeded,
+      },
+      filesCount: (r.brain && r.brain.files && r.brain.files.length) || 0,
+      ordersCount: (r.derived && r.derived.orders && r.derived.orders.length) || 0,
+      mesasOnline,
+      agentesAtivos,
+      kpis: {
+        carteira: k.carteira ?? null,
+        receitaRealizada: k.receitaRealizada ?? null,
+        resultado: k.resultado ?? null,
+        caixa: k.caixa ?? null,
+        alertas: k.alertas ?? 0,
+      },
+      codes: {
+        telao: r.telaoCode,
+        mesas: Object.fromEntries(C.AREA_KEYS.map(ak => [ak, r.mesas[ak] ? r.mesas[ak].code : ''])),
+      },
+    });
+  }
+  return list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
+app.get('/api/admin/overview', adminAuth.requireAdmin, (req, res) => {
+  const rooms = summarizeActiveRoomsForAdmin();
+  res.json({
+    ok: true,
+    me: req.authUser,
+    ai: {
+      overrides: adminConfig.getAiOverrides(),
+      secretStatus: llm.secretStatus(),
+      recommendedModels: adminConfig.RECOMMENDED_GEMINI_MODELS,
+      activeSummary: llm.info(),
+    },
+    prompts: adminConfig.getPromptsWithMeta(),
+    analytics: adminConfig.getAnalyticsConfig(),
+    roles: adminConfig.listRoles(),
+    activeRooms: rooms,
+    accessLogs: adminConfig.queryAccessLogs({ limit: 300 }),
+    storage: adminConfig.getStorageDiagnostics(store),
+  });
+});
+
+app.put('/api/admin/ai', adminAuth.requireAdmin, (req, res) => {
+  try {
+    const overrides = adminConfig.updateAiConfig(req.body || {}, req.authUser.email);
+    adminConfig.logAccess({
+      type: 'admin_ai_config',
+      email: req.authUser.email,
+      name: req.authUser.name,
+      role: 'admin',
+      route: '#/admin',
+      detail: `IA atualizada: modelo=${overrides.primaryModel || 'padrão'}, fallback=${overrides.fallbackModel || 'padrão'}`,
+      userAgent: req.headers['user-agent'] || '',
+    });
+    res.json({
+      ok: true,
+      overrides,
+      secretStatus: llm.secretStatus(),
+      activeSummary: llm.info(),
+    });
+  } catch (e) {
+    res.status(e.statusCode || 400).json({ ok: false, erro: e.message });
+  }
+});
+
+app.post('/api/admin/ai/test', adminAuth.requireAdmin, async (req, res) => {
+  const result = await llm.testConnection();
+  res.json(result);
+});
+
+app.put('/api/admin/prompts', adminAuth.requireAdmin, (req, res) => {
+  try {
+    const prompts = adminConfig.updatePrompts((req.body && req.body.prompts) || req.body || {}, req.authUser.email);
+    adminConfig.logAccess({
+      type: 'admin_prompts_update',
+      email: req.authUser.email,
+      name: req.authUser.name,
+      role: 'admin',
+      route: '#/admin',
+      detail: 'Prompts da aplicação atualizados',
+      userAgent: req.headers['user-agent'] || '',
+    });
+    res.json({ ok: true, prompts });
+  } catch (e) {
+    res.status(e.statusCode || 400).json({ ok: false, erro: e.message });
+  }
+});
+
+app.post('/api/admin/prompts/reset', adminAuth.requireAdmin, (req, res) => {
+  try {
+    const key = String((req.body && req.body.key) || 'all');
+    const prompts = adminConfig.resetPrompt(key, req.authUser.email);
+    adminConfig.logAccess({
+      type: 'admin_prompts_reset',
+      email: req.authUser.email,
+      name: req.authUser.name,
+      role: 'admin',
+      route: '#/admin',
+      detail: `Prompt restaurado para padrão: ${key}`,
+      userAgent: req.headers['user-agent'] || '',
+    });
+    res.json({ ok: true, prompts });
+  } catch (e) {
+    res.status(e.statusCode || 400).json({ ok: false, erro: e.message });
+  }
+});
+
+app.put('/api/admin/analytics', adminAuth.requireAdmin, (req, res) => {
+  try {
+    const analytics = adminConfig.updateAnalyticsConfig(req.body || {}, req.authUser.email);
+    adminConfig.logAccess({
+      type: 'admin_analytics_config',
+      email: req.authUser.email,
+      name: req.authUser.name,
+      role: 'admin',
+      route: '#/admin',
+      detail: `Analytics atualizado (ativo=${analytics.enabled})`,
+      userAgent: req.headers['user-agent'] || '',
+    });
+    res.json({ ok: true, analytics });
+  } catch (e) {
+    res.status(e.statusCode || 400).json({ ok: false, erro: e.message });
+  }
+});
+
+app.get('/api/admin/roles', adminAuth.requireAdmin, (req, res) => {
+  res.json({ ok: true, roles: adminConfig.listRoles() });
+});
+
+app.put('/api/admin/roles', adminAuth.requireAdmin, (req, res) => {
+  try {
+    const b = req.body || {};
+    const entry = adminConfig.setUserRole({
+      targetEmail: b.email,
+      role: b.role,
+      name: b.name,
+      actorEmail: req.authUser.email,
+    });
+    adminConfig.logAccess({
+      type: 'admin_role_change',
+      email: req.authUser.email,
+      name: req.authUser.name,
+      role: 'admin',
+      route: '#/admin',
+      detail: `Permissão de ${entry.email} definida como ${entry.role}`,
+      userAgent: req.headers['user-agent'] || '',
+    });
+    res.json({ ok: true, entry, roles: adminConfig.listRoles() });
+  } catch (e) {
+    res.status(e.statusCode || 400).json({ ok: false, erro: e.message });
+  }
+});
+
+app.get('/api/admin/access-logs', adminAuth.requireAdmin, (req, res) => {
+  const logs = adminConfig.queryAccessLogs({
+    type: req.query.type,
+    email: req.query.email,
+    domain: req.query.domain,
+    search: req.query.search,
+    fromTs: req.query.fromTs,
+    toTs: req.query.toTs,
+    limit: req.query.limit || 500,
+  });
+  res.json({ ok: true, logs });
+});
+
+app.get('/api/admin/rooms', adminAuth.requireAdmin, (req, res) => {
+  res.json({ ok: true, rooms: summarizeActiveRoomsForAdmin() });
+});
+
+app.get('/api/admin/rooms/:id', adminAuth.requireAdmin, (req, res) => {
+  const room = store.rooms.get(req.params.id);
+  if (!room) return res.status(404).json({ ok: false, erro: 'Sala não encontrada em memória' });
+  const files = (room.brain && room.brain.files ? room.brain.files : []).map(f => ({
+    path: f.path,
+    name: f.name,
+    area: f.area,
+    kind: f.kind,
+    size: (room._texts && room._texts[f.path] && room._texts[f.path].text ? room._texts[f.path].text.length : 0),
+    preview: (room._texts && room._texts[f.path] && room._texts[f.path].text ? room._texts[f.path].text.slice(0, 600) : ''),
+  }));
+  res.json({
+    ok: true,
+    room: {
+      id: room.id,
+      name: room.name,
+      ownerKey: room.ownerKey,
+      createdAt: room.createdAt,
+      status: room.game.status,
+      stageIndex: room.game.stageIndex,
+      storage: room.storage,
+      kpis: room.derived && room.derived.kpis,
+      orders: room.derived && room.derived.orders,
+      decisions: room.decisions,
+      teamDecisions: room.teamDecisions,
+      timeline: (room.timeline || []).slice(-60),
+      files,
+    },
+  });
+});
+
+app.post('/api/admin/rooms/:id/action', adminAuth.requireAdmin, async (req, res) => {
+  const room = store.rooms.get(req.params.id);
+  if (!room) return res.status(404).json({ ok: false, erro: 'Sala não encontrada em memória' });
+  const action = String((req.body && req.body.action) || '');
+  try {
+    if (action === 'pause') game.pause(room);
+    else if (action === 'resume') game.resume(room);
+    else if (action === 'next') await game.next(room);
+    else if (action === 'prev') await game.prev(room);
+    else if (action === 'scan') await game.scan(room, true, { onAiUpdate: () => broadcast(room) });
+    else if (action === 'end') {
+      room.game.status = 'ended';
+      room.game.remainingMs = 0;
+      game.log(room, 'etapa', 'Jogo encerrado pelo administrador');
+      store.save();
+    } else {
+      return res.status(400).json({ ok: false, erro: 'Ação desconhecida' });
+    }
+    broadcast(room);
+    adminConfig.logAccess({
+      type: 'admin_game_action',
+      email: req.authUser.email,
+      name: req.authUser.name,
+      role: 'admin',
+      route: '#/admin',
+      roomCode: room.id,
+      detail: `Ação "${action}" executada na sala "${room.name}"`,
+      userAgent: req.headers['user-agent'] || '',
+    });
+    res.json({ ok: true, rooms: summarizeActiveRoomsForAdmin() });
+  } catch (e) {
+    res.status(400).json({ ok: false, erro: e.message || 'Falha ao executar ação na sala' });
+  }
+});
+
+app.delete('/api/admin/rooms/:id', adminAuth.requireAdmin, (req, res) => {
+  const room = store.rooms.get(req.params.id);
+  if (!room) return res.status(404).json({ ok: false, erro: 'Sala não encontrada em memória' });
+  const roomName = room.name;
+  store.rooms.delete(req.params.id);
+  store.save();
+  adminConfig.logAccess({
+    type: 'admin_game_delete',
+    email: req.authUser.email,
+    name: req.authUser.name,
+    role: 'admin',
+    route: '#/admin',
+    roomCode: req.params.id,
+    detail: `Sala "${roomName}" removida da memória do servidor`,
+    userAgent: req.headers['user-agent'] || '',
+  });
+  res.json({ ok: true, rooms: summarizeActiveRoomsForAdmin() });
+});
+
+app.get('/api/admin/storage', adminAuth.requireAdmin, (req, res) => {
+  const name = String(req.query.file || '').trim();
+  if (!name) {
+    return res.json({ ok: true, storage: adminConfig.getStorageDiagnostics(store) });
+  }
+  const allowedFiles = {
+    'data/rooms.json': path.join(__dirname, '..', 'data', 'rooms.json'),
+    'data/admin-config.json': path.join(__dirname, '..', 'data', 'admin-config.json'),
+    'data/access-logs.json': path.join(__dirname, '..', 'data', 'access-logs.json'),
+  };
+  const target = allowedFiles[name];
+  if (!target) return res.status(400).json({ ok: false, erro: 'Arquivo de diagnóstico não permitido' });
+  let content = null;
+  try {
+    if (fs.existsSync(target)) {
+      const raw = JSON.parse(fs.readFileSync(target, 'utf8'));
+      if (name === 'data/rooms.json' && Array.isArray(raw)) {
+        content = raw.map(r => ({
+          id: r.id,
+          name: r.name,
+          createdAt: r.createdAt,
+          game: r.game,
+          storage: r.storage,
+          filesCount: (r.brain && r.brain.files && r.brain.files.length) || 0,
+        }));
+      } else {
+        content = raw;
+      }
+    }
+  } catch (e) {
+    return res.status(500).json({ ok: false, erro: e.message });
+  }
+  res.json({ ok: true, file: name, content });
+});
+
 // ---------------- Socket.IO ----------------
 io.on('connection', socket => {
   const ctx = () => socket.data.roomId && store.rooms.get(socket.data.roomId);
@@ -383,6 +774,12 @@ io.on('connection', socket => {
     if (!room) return done({ ok: false, erro: 'Código não encontrado. Confira com o mediador.' });
     socket.data = { roomId: room.id, role, area };
     socket.join(`room:${room.id}`);
+    adminConfig.logAccess({
+      type: role === 'owner' ? 'room_owner_join' : role === 'telao' ? 'room_telao_join' : 'room_mesa_join',
+      roomCode: room.id,
+      route: role === 'owner' ? '#/sala' : role === 'telao' ? '#/telao' : '#/mesa',
+      detail: `Conexão na sala "${room.name}" como ${role}${area ? ` (${area})` : ''}`,
+    });
     done({ ok: true, role, area, roomId: room.id });
     broadcast(room);
   });

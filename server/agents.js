@@ -317,11 +317,18 @@ const SISTEMA_AGENTE = [
   'Responda só com o conteúdo do arquivo pedido, em português do Brasil e markdown simples, até 20 linhas, sem travessão (—).',
 ].join('\n');
 async function textoPorIA(room, k, st, ins, decisaoTxt, arq) {
+  const adminConfig = require('./adminConfig');
+  if (adminConfig.getAiOverrides().agentAiText === false) return null;
   if (!llm.enabled() || /registro/i.test(arq.nome)) return null;
   const prompts = ins.prompts.map(p => p.texto.split(C.DEC_TAG).join(decisaoTxt)).join('\n\n');
   const pedido = `${prompts}\n\nCONTEXTO DO COMPANY BRAIN:\n${game.contextFor(room, k).slice(0, 9000)}\n\nVocê é o agente de IA que opera a mesa ${A(k).nome}, sem pessoas. Escreva somente o conteúdo do arquivo "${arq.nome}" em markdown, em português, até 20 linhas, com dados sintéticos coerentes com as fontes. Sem travessão longo. Termine com as linhas "aprendizado:" e "fonte:".`;
   try {
-    const t = await llm.ask(pedido, { perfil: 'agente', systemInstruction: SISTEMA_AGENTE });
+    let sysPrompt = adminConfig.getPrompt('agente') || SISTEMA_AGENTE;
+    sysPrompt = sysPrompt
+      .replace(/\{\{areaNome\}\}/g, A(k).nome)
+      .replace(/\{\{papel\}\}/g, `Mesa ${A(k).n}`)
+      .replace(/\{\{contexto\}\}/g, st ? `${st.rodada} · ${st.titulo}` : '');
+    const t = await llm.ask(pedido, { perfil: 'agente', systemInstruction: sysPrompt });
     if (!t || t.length < 40) return null;
     return [`# ${arq.nome.replace(/\.md$/, '')}`, autor(k, `IA ${llm.info()}`), '', t.replace(/—/g, ',')].join('\n') + '\n';
   } catch (e) { return null; }

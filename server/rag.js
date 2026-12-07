@@ -45,14 +45,21 @@ function search(index, query, k = 5) {
 }
 
 function augmentedPrompt(question, hits) {
-  const ctx = hits.map(h => `[${h.n}] (${h.path})\n${h.text}`).join('\n\n');
+  const adminConfig = require('./adminConfig');
+  const ctx = hits.map(h => `[${h.n}] (${h.path})\n${h.text}`).join('\n\n') || '(nenhum trecho encontrado)';
+  const meta = adminConfig.getPromptsWithMeta().ragTemplate;
+  if (meta && meta.isCustomized && meta.currentText) {
+    return meta.currentText
+      .replace(/\{\{contexto\}\}/g, ctx)
+      .replace(/\{\{pergunta\}\}/g, question);
+  }
   return [
     'Você é o analista do CEO da AfroConnect (empresa fictícia).',
     'Responda em português usando APENAS os trechos do Company Brain abaixo. Cite as fontes no formato [n].',
     'Se os trechos não trouxerem evidência suficiente, diga o que falta. Separe FATO de HIPÓTESE.',
     '',
     'TRECHOS RECUPERADOS DO COMPANY BRAIN:',
-    ctx || '(nenhum trecho encontrado)',
+    ctx,
     '',
     `PERGUNTA: ${question}`,
     '',
@@ -65,3 +72,4 @@ function augmentedPrompt(question, hits) {
 }
 
 module.exports = { tokens, chunk, buildIndex, search, augmentedPrompt };
+

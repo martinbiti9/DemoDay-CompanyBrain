@@ -179,10 +179,13 @@ function montarPedido({ pergunta, trechos, dossie, historico }) {
 }
 
 async function responder({ pergunta, trechos, view, historico }) {
+  const adminConfig = require('./adminConfig');
   const dossie = montarDossie(view);
   const pedido = montarPedido({ pergunta, trechos, dossie, historico });
-  const texto = await llm.ask(pedido, { perfil: 'analista', systemInstruction: INSTRUCAO_ANALISTA });
+  const sysPrompt = adminConfig.getPrompt('analista') || INSTRUCAO_ANALISTA;
+  const texto = await llm.ask(pedido, { perfil: 'analista', systemInstruction: sysPrompt });
   return { texto: String(texto || '').replace(/\s—\s/g, ', ').replace(/—/g, ','), tamanhoDossie: dossie.length };
 }
 
 module.exports = { INSTRUCAO_ANALISTA, montarDossie, montarPedido, limparHistorico, responder };
+

@@ -193,11 +193,13 @@ function buildPlanBPrompt({ stage, areaObj, expectedFiles = [], decision = null,
 }
 
 async function organizeWithAi({ stage, areaObj, expectedFiles = [], decision = null, text, askJsonFn = llm.askJson }) {
+  const adminConfig = require('./adminConfig');
   const clean = String(text || '').trim();
   if (!clean) throw new Error('Cole o texto gerado pela IA antes de salvar.');
   const prompt = buildPlanBPrompt({ stage, areaObj, expectedFiles, decision, text: clean });
+  const sysPrompt = adminConfig.getPrompt('planb') || PLANB_SYSTEM_INSTRUCTION;
   const result = await askJsonFn(prompt, {
-    systemInstruction: PLANB_SYSTEM_INSTRUCTION,
+    systemInstruction: sysPrompt,
     responseSchema: PLANB_RESPONSE_SCHEMA,
     perfil: 'arquivista',
   });

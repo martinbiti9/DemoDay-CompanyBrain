@@ -2,377 +2,365 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Global default-deny safety net
-    match /{document=**} {
-      allow read, write: if false;
-    }
 
-    // ---------------- Hardened Primitives ----------------
-    function isSignedIn() {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: /leads/{uid}
+    // Document ID: Firebase Auth UID of the authenticated Google user
+    // Fields:
+    //   - uid: string (required, immutable) — must match request.auth.uid
+    //   - email: string (required, immutable) — must match request.auth.token.email
+    //   - emailVerified: bool (required)
+    //   - displayName: string (optional, <= 120 chars)
+    //   - photoURL: string (optional, <= 500 chars)
+    //   - fullName: string (required, 2..120 chars)
+    //   - companyName: string (required, 2..140 chars)
+    //   - jobTitle: string (required, 2..120 chars)
+    //   - phone: string (required, 8..30 chars)
+    //   - companySize: string (optional, <= 40 chars)
+    //   - challenge: string (optional, <= 600 chars)
+    //   - domain: string (required, 3..120 chars)
+    //   - isCorporateDomain: bool (required)
+    //   - consentAccepted: bool (required, must be true)
+    //   - onboardingCompleted: bool (required, must be true)
+    //   - createdAt: timestamp (required, immutable)
+    //   - updatedAt: timestamp (required)
+    //   - lastLoginAt: timestamp (required)
+    //
+    // Collection: /userRoles/{emailLower}
+    // Document ID: Lowercase user email
+    // Fields:
+    //   - email: string (required, lowercase email)
+    //   - role: string (required, enum: 'usuario' | 'admin')
+    //   - name: string (optional, <= 120 chars)
+    //   - uid: string (optional, <= 128 chars)
+    //   - domain: string (optional, <= 120 chars)
+    //   - updatedAt: timestamp (required)
+    //   - updatedBy: string (required, <= 120 chars)
+    //
+    // Collection: /games/{code}
+    // Document ID: 5-char uppercase room code (e.g. "AB23K")
+    // Fields:
+    //   - code: string (required, immutable, 4..10 chars) — must match document ID
+    //   - companyType: string (required, <= 60 chars)
+    //   - companyName: string (required, <= 140 chars)
+    //   - scenarioId: string (required, <= 60 chars)
+    //   - stage: string (required, <= 30 chars)
+    //   - status: string (required, enum: 'active' | 'paused' | 'ended')
+    //   - round: int (required, 0..10)
+    //   - totalExpectedCount: int (required, 0..500)
+    //   - filesCount: int (required, 0..500)
+    //   - connectionsCount: int (required, 0..1000)
+    //   - participantCount: int (required, 0..500)
+    //   - ownerUid: string (required, immutable) — creator's request.auth.uid
+    //   - ownerEmail: string (required, immutable, <= 160 chars)
+    //   - ownerName: string (required, <= 120 chars)
+    //   - ownerCompany: string (optional, <= 140 chars)
+    //   - payloadJson: string (required, <= 900000 chars) — JSON snapshot of room state
+    //   - createdAt: timestamp (required, immutable)
+    //   - updatedAt: timestamp (required)
+    //
+    // Collection: /accessLogs/{logId}
+    // Document ID: auto-generated or timestamped log ID
+    // Fields:
+    //   - type: string (required, <= 60 chars)
+    //   - uid: string (required, <= 128 chars)
+    //   - email: string (required, <= 160 chars)
+    //   - name: string (optional, <= 120 chars)
+    //   - company: string (optional, <= 140 chars)
+    //   - domain: string (optional, <= 120 chars)
+    //   - role: string (optional, <= 40 chars)
+    //   - route: string (optional, <= 160 chars)
+    //   - roomCode: string (optional, <= 20 chars)
+    //   - detail: string (optional, <= 300 chars)
+    //   - createdAt: timestamp (required, immutable)
+    //
+    // Collection: /appConfig/{docId}
+    // Document ID: configuration section ('ai' | 'prompts' | 'analytics')
+    // Fields:
+    //   - section: string (required, <= 40 chars)
+    //   - payloadJson: string (required, <= 200000 chars)
+    //   - updatedAt: timestamp (required)
+    //   - updatedBy: string (required, <= 160 chars)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
       return request.auth != null;
     }
 
-    function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
-    function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
-    }
-
-    function incoming() {
-      return request.resource.data;
-    }
-
-    function existing() {
-      return resource.data;
-    }
-
     function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
+      return isAuthenticated() && request.auth.uid == userId;
     }
 
-    function isAdmin() {
-      return isVerified()
-        && request.auth.token.email is string
+    function isBootstrapAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email != null
         && request.auth.token.email.lower() == 'martin@biti9.com.br';
     }
 
-    function isPublicEmailDomain(domain) {
-      return domain in [
-        'gmail.com',
-        'googlemail.com',
-        'hotmail.com',
-        'hotmail.com.br',
-        'outlook.com',
-        'outlook.com.br',
-        'live.com',
-        'live.com.br',
-        'msn.com',
-        'yahoo.com',
-        'yahoo.com.br',
-        'ymail.com',
-        'rocketmail.com',
-        'icloud.com',
-        'me.com',
-        'mac.com',
-        'aol.com',
-        'proton.me',
-        'protonmail.com',
-        'tutanota.com',
-        'tuta.io',
-        'zoho.com',
-        'yandex.com',
-        'gmx.com',
-        'gmx.net',
-        'mail.com',
-        'fastmail.com',
-        'uol.com.br',
-        'bol.com.br',
-        'terra.com.br',
-        'ig.com.br',
-        'globo.com',
-        'globomail.com',
-        'r7.com',
-        'zipmail.com.br',
-        'mailinator.com',
-        'guerrillamail.com',
-        'tempmail.com',
-        '10minutemail.com',
-        'yopmail.com'
-      ];
+    function hasAdminRoleDoc() {
+      return isAuthenticated()
+        && request.auth.token.email != null
+        && exists(/databases/$(database)/documents/userRoles/$(request.auth.token.email.lower()))
+        && get(/databases/$(database)/documents/userRoles/$(request.auth.token.email.lower())).data.role == 'admin';
     }
 
-    function isValidEmailParts(email, domain) {
+    function isAdmin() {
+      return isBootstrapAdmin() || hasAdminRoleDoc();
+    }
+
+    function isValidEmail(email) {
       return email is string
         && email.size() >= 5
-        && email.size() <= 254
-        && email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}$')
-        && domain is string
-        && domain.size() >= 4
-        && domain.size() <= 120
-        && domain.matches('^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}$')
-        && email.lower().split('@').size() == 2
-        && email.lower().split('@')[1] == domain;
+        && email.size() <= 160
+        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
     }
 
-    function isValidLead(data, userId) {
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidLeadKeys(data) {
       return data.keys().hasAll([
-          'uid',
-          'authEmail',
-          'authProviderDomain',
-          'corporateEmail',
-          'corporateDomain',
-          'fullName',
-          'company',
-          'role',
-          'onboardingCompleted',
-          'createdAt',
-          'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'uid',
-          'authEmail',
-          'authProviderDomain',
-          'corporateEmail',
-          'corporateDomain',
-          'fullName',
-          'company',
-          'role',
-          'phone',
-          'onboardingCompleted',
-          'createdAt',
-          'updatedAt'
-        ])
+        'uid',
+        'email',
+        'emailVerified',
+        'fullName',
+        'companyName',
+        'jobTitle',
+        'phone',
+        'domain',
+        'isCorporateDomain',
+        'consentAccepted',
+        'onboardingCompleted',
+        'createdAt',
+        'updatedAt',
+        'lastLoginAt'
+      ]) && data.keys().hasOnly([
+        'uid',
+        'email',
+        'emailVerified',
+        'displayName',
+        'photoURL',
+        'fullName',
+        'companyName',
+        'jobTitle',
+        'phone',
+        'companySize',
+        'challenge',
+        'domain',
+        'isCorporateDomain',
+        'consentAccepted',
+        'onboardingCompleted',
+        'createdAt',
+        'updatedAt',
+        'lastLoginAt'
+      ]);
+    }
+
+    function isValidLeadPayload(data, userId) {
+      return isValidLeadKeys(data)
         && data.uid is string
-        && isValidId(data.uid)
         && data.uid == userId
-        && data.uid == request.auth.uid
-        && data.authEmail is string
-        && data.authEmail.size() >= 5
-        && data.authEmail.size() <= 254
-        && request.auth.token.email is string
-        && data.authEmail.lower() == request.auth.token.email.lower()
-        && isValidEmailParts(data.authEmail, data.authProviderDomain)
-        && isValidEmailParts(data.corporateEmail, data.corporateDomain)
-        && !isPublicEmailDomain(data.corporateDomain)
-        && data.fullName is string
-        && data.fullName.size() >= 2
-        && data.fullName.size() <= 120
-        && data.company is string
-        && data.company.size() >= 2
-        && data.company.size() <= 120
+        && isValidEmail(data.email)
+        && (request.auth.token.email == null || data.email.lower() == request.auth.token.email.lower())
+        && data.emailVerified is bool
+        && isValidOptionalString(data, 'displayName', 120)
+        && isValidOptionalString(data, 'photoURL', 500)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 140
+        && data.jobTitle is string && data.jobTitle.size() >= 2 && data.jobTitle.size() <= 120
+        && data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 30
+        && isValidOptionalString(data, 'companySize', 40)
+        && isValidOptionalString(data, 'challenge', 600)
+        && data.domain is string && data.domain.size() >= 3 && data.domain.size() <= 120
+        && data.isCorporateDomain is bool
+        && data.consentAccepted is bool && data.consentAccepted == true
+        && data.onboardingCompleted is bool && data.onboardingCompleted == true
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.lastLoginAt is timestamp;
+    }
+
+    function isValidRoleDoc(data, emailId) {
+      return data.keys().hasAll(['email', 'role', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['email', 'role', 'name', 'uid', 'domain', 'updatedAt', 'updatedBy'])
+        && isValidEmail(data.email)
+        && data.email.lower() == emailId
         && data.role is string
-        && data.role.size() >= 2
-        && data.role.size() <= 80
-        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
-        && data.onboardingCompleted is bool
-        && data.onboardingCompleted == true
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && (data.role == 'usuario' || data.role == 'admin')
+        && (emailId != 'martin@biti9.com.br' || data.role == 'admin')
+        && isValidOptionalString(data, 'name', 120)
+        && isValidOptionalString(data, 'uid', 128)
+        && isValidOptionalString(data, 'domain', 120)
+        && data.updatedAt is timestamp
+        && data.updatedBy is string && data.updatedBy.size() >= 2 && data.updatedBy.size() <= 160;
     }
 
-    function isBoundedMapList(arr, maxLen) {
-      return arr is list
-        && arr.size() <= maxLen
-        && (arr.size() == 0 || arr[0] is map);
-    }
-
-    function isValidGame(data, gameId) {
+    function isValidGameKeys(data) {
       return data.keys().hasAll([
-          'id',
-          'ownerUid',
-          'ownerEmail',
-          'ownerName',
-          'ownerKey',
-          'name',
-          'createdAtMs',
-          'status',
-          'stageIndex',
-          'stageId',
-          'stageTitle',
-          'stageRodada',
-          'telaoCode',
-          'mesas',
-          'storage',
-          'game',
-          'decisions',
-          'teamDecisions',
-          'orders',
-          'snapshots',
-          'learnings',
-          'timeline',
-          'filesSummary',
-          'brainTotal',
-          'createdAt',
-          'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'id',
-          'ownerUid',
-          'ownerEmail',
-          'ownerName',
-          'ownerKey',
-          'name',
-          'createdAtMs',
-          'status',
-          'stageIndex',
-          'stageId',
-          'stageTitle',
-          'stageRodada',
-          'telaoCode',
-          'mesas',
-          'storage',
-          'game',
-          'decisions',
-          'teamDecisions',
-          'kpis',
-          'orders',
-          'snapshots',
-          'learnings',
-          'timeline',
-          'filesSummary',
-          'brainTotal',
-          'lastScan',
-          'createdAt',
-          'updatedAt'
-        ])
-        && data.id is string
-        && data.id.size() >= 4
-        && isValidId(data.id)
-        && data.id == gameId
-        && data.ownerUid is string
-        && isValidId(data.ownerUid)
-        && (data.ownerUid == request.auth.uid || isAdmin())
-        && data.ownerEmail is string
-        && data.ownerEmail.size() >= 5
-        && data.ownerEmail.size() <= 254
-        && data.ownerName is string
-        && data.ownerName.size() <= 120
-        && data.ownerKey is string
-        && data.ownerKey.size() >= 12
-        && data.ownerKey.size() <= 128
-        && data.ownerKey.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.name is string
-        && data.name.size() >= 1
-        && data.name.size() <= 80
-        && data.createdAtMs is int
-        && data.createdAtMs >= 0
-        && data.status is string
-        && data.status in ['setup', 'running', 'paused', 'ended']
-        && data.stageIndex is int
-        && data.stageIndex >= -1
-        && data.stageIndex <= 50
-        && data.stageId is string
-        && data.stageId.size() <= 40
-        && data.stageTitle is string
-        && data.stageTitle.size() <= 120
-        && data.stageRodada is string
-        && data.stageRodada.size() <= 40
-        && data.telaoCode is string
-        && data.telaoCode.size() <= 16
-        && data.mesas is map
-        && data.mesas.size() <= 6
-        && data.storage is map
-        && data.storage.size() <= 10
-        && !('token' in data.storage)
-        && !('githubToken' in data.storage)
-        && data.game is map
-        && data.game.size() <= 16
-        && data.decisions is map
-        && data.decisions.size() <= 100
-        && isBoundedMapList(data.teamDecisions, 120)
-        && (!('kpis' in data) || data.kpis == null || (data.kpis is map && data.kpis.size() <= 40))
-        && isBoundedMapList(data.orders, 80)
-        && isBoundedMapList(data.snapshots, 40)
-        && isBoundedMapList(data.learnings, 100)
-        && isBoundedMapList(data.timeline, 120)
-        && isBoundedMapList(data.filesSummary, 200)
-        && data.brainTotal is int
-        && data.brainTotal >= 0
-        && data.brainTotal <= 5000
-        && (!('lastScan' in data) || data.lastScan == null || (data.lastScan is int && data.lastScan >= 0))
+        'code',
+        'companyType',
+        'companyName',
+        'scenarioId',
+        'stage',
+        'status',
+        'round',
+        'totalExpectedCount',
+        'filesCount',
+        'connectionsCount',
+        'participantCount',
+        'ownerUid',
+        'ownerEmail',
+        'ownerName',
+        'payloadJson',
+        'createdAt',
+        'updatedAt'
+      ]) && data.keys().hasOnly([
+        'code',
+        'companyType',
+        'companyName',
+        'scenarioId',
+        'stage',
+        'status',
+        'round',
+        'totalExpectedCount',
+        'filesCount',
+        'connectionsCount',
+        'participantCount',
+        'ownerUid',
+        'ownerEmail',
+        'ownerName',
+        'ownerCompany',
+        'payloadJson',
+        'createdAt',
+        'updatedAt'
+      ]);
+    }
+
+    function isValidGamePayload(data, roomCode) {
+      return isValidGameKeys(data)
+        && data.code is string && data.code == roomCode && data.code.size() >= 4 && data.code.size() <= 10
+        && data.companyType is string && data.companyType.size() >= 1 && data.companyType.size() <= 60
+        && data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 140
+        && data.scenarioId is string && data.scenarioId.size() <= 60
+        && data.stage is string && data.stage.size() >= 1 && data.stage.size() <= 30
+        && data.status is string && (data.status == 'active' || data.status == 'paused' || data.status == 'ended')
+        && data.round is int && data.round >= 0 && data.round <= 10
+        && data.totalExpectedCount is int && data.totalExpectedCount >= 0 && data.totalExpectedCount <= 500
+        && data.filesCount is int && data.filesCount >= 0 && data.filesCount <= 500
+        && data.connectionsCount is int && data.connectionsCount >= 0 && data.connectionsCount <= 1000
+        && data.participantCount is int && data.participantCount >= 0 && data.participantCount <= 500
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isValidEmail(data.ownerEmail)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120
+        && isValidOptionalString(data, 'ownerCompany', 140)
+        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 900000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
-    // ---------------- Leads Collection (PII isolated to owner + verified admin) ----------------
-    match /leads/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin();
-      allow create: if isSignedIn()
-        && isVerified()
-        && isValidId(userId)
-        && isOwner(userId)
-        && isValidLead(incoming(), userId)
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isSignedIn()
-        && isVerified()
-        && isValidId(userId)
-        && isOwner(userId)
-        && isValidLead(incoming(), userId)
-        && incoming().uid == existing().uid
-        && incoming().authEmail == existing().authEmail
-        && incoming().authProviderDomain == existing().authProviderDomain
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'fullName',
+    function isValidAccessLogPayload(data) {
+      return data.keys().hasAll(['type', 'uid', 'email', 'createdAt'])
+        && data.keys().hasOnly([
+          'type',
+          'uid',
+          'email',
+          'name',
           'company',
+          'domain',
           'role',
-          'phone',
-          'corporateEmail',
-          'corporateDomain',
-          'updatedAt'
-        ]);
-      allow delete: if false;
+          'route',
+          'roomCode',
+          'detail',
+          'createdAt'
+        ])
+        && data.type is string && data.type.size() >= 2 && data.type.size() <= 60
+        && data.uid is string && data.uid == request.auth.uid
+        && isValidEmail(data.email)
+        && isValidOptionalString(data, 'name', 120)
+        && isValidOptionalString(data, 'company', 140)
+        && isValidOptionalString(data, 'domain', 120)
+        && isValidOptionalString(data, 'role', 40)
+        && isValidOptionalString(data, 'route', 160)
+        && isValidOptionalString(data, 'roomCode', 20)
+        && isValidOptionalString(data, 'detail', 300)
+        && data.createdAt is timestamp;
     }
 
-    // ---------------- Games Collection (Persisted sessions isolated to owning mediator + verified admin) ----------------
-    match /games/{gameId} {
-      allow get: if isSignedIn()
-        && isVerified()
-        && isValidId(gameId)
-        && (resource == null || isOwner(existing().ownerUid) || isAdmin());
-      allow list: if isSignedIn()
-        && isVerified()
-        && (existing().ownerUid == request.auth.uid || isAdmin());
-      allow create: if isSignedIn()
-        && isVerified()
-        && isValidId(gameId)
-        && isValidGame(incoming(), gameId)
-        && incoming().ownerUid == request.auth.uid
-        && request.auth.token.email is string
-        && incoming().ownerEmail.lower() == request.auth.token.email.lower()
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isSignedIn()
-        && isVerified()
-        && isValidId(gameId)
-        && isValidGame(incoming(), gameId)
-        && incoming().id == existing().id
-        && incoming().ownerUid == existing().ownerUid
-        && incoming().ownerEmail == existing().ownerEmail
-        && incoming().ownerKey == existing().ownerKey
-        && incoming().createdAt == existing().createdAt
-        && incoming().createdAtMs == existing().createdAtMs
-        && incoming().updatedAt == request.time
-        && (
-          isAdmin()
-          || (
-            isOwner(existing().ownerUid)
-            && existing().status != 'ended'
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'name',
-              'ownerName',
-              'status',
-              'stageIndex',
-              'stageId',
-              'stageTitle',
-              'stageRodada',
-              'telaoCode',
-              'mesas',
-              'storage',
-              'game',
-              'decisions',
-              'teamDecisions',
-              'kpis',
-              'orders',
-              'snapshots',
-              'learnings',
-              'timeline',
-              'filesSummary',
-              'brainTotal',
-              'lastScan',
-              'updatedAt'
-            ])
-          )
-        );
-      allow delete: if isSignedIn()
-        && isVerified()
-        && isValidId(gameId)
-        && (isOwner(existing().ownerUid) || isAdmin());
+    function isValidAppConfigPayload(data, docId) {
+      return data.keys().hasAll(['section', 'payloadJson', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['section', 'payloadJson', 'updatedAt', 'updatedBy'])
+        && data.section is string && data.section == docId && data.section.size() <= 40
+        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 200000
+        && data.updatedAt is timestamp
+        && data.updatedBy is string && data.updatedBy.size() >= 2 && data.updatedBy.size() <= 160;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /leads/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId)
+        && isValidLeadPayload(request.resource.data, userId);
+      allow update: if (isOwner(userId) || isAdmin())
+        && isValidLeadPayload(request.resource.data, userId)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAdmin();
+    }
+
+    match /userRoles/{emailLower} {
+      allow read: if isAdmin()
+        || (isAuthenticated() && request.auth.token.email != null && request.auth.token.email.lower() == emailLower);
+      allow create: if (isAdmin() && isValidRoleDoc(request.resource.data, emailLower))
+        || (isAuthenticated()
+            && request.auth.token.email != null
+            && request.auth.token.email.lower() == emailLower
+            && isValidRoleDoc(request.resource.data, emailLower)
+            && (request.resource.data.role == 'usuario' || isBootstrapAdmin()));
+      allow update: if isAdmin() && isValidRoleDoc(request.resource.data, emailLower);
+      allow delete: if isAdmin() && emailLower != 'martin@biti9.com.br';
+    }
+
+    match /games/{roomCode} {
+      allow read: if (isAuthenticated() && resource.data.ownerUid == request.auth.uid) || isAdmin();
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerUid == request.auth.uid
+        && (request.auth.token.email == null || request.resource.data.ownerEmail.lower() == request.auth.token.email.lower())
+        && isValidGamePayload(request.resource.data, roomCode);
+      allow update: if isAuthenticated()
+        && (resource.data.ownerUid == request.auth.uid || isAdmin())
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.ownerEmail == resource.data.ownerEmail
+        && request.resource.data.code == resource.data.code
+        && request.resource.data.createdAt == resource.data.createdAt
+        && isValidGamePayload(request.resource.data, roomCode);
+      allow delete: if isAuthenticated()
+        && (resource.data.ownerUid == request.auth.uid || isAdmin());
+    }
+
+    match /accessLogs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAuthenticated() && isValidAccessLogPayload(request.resource.data);
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    match /appConfig/{docId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidAppConfigPayload(request.resource.data, docId);
+      allow delete: if isAdmin();
     }
   }
 }

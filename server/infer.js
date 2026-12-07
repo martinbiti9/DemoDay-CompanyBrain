@@ -123,6 +123,8 @@ function brainFingerprint(room) {
 }
 
 function shouldAutoInfer(room, kpis, orders) {
+  const adminConfig = require('./adminConfig');
+  if (adminConfig.getAiOverrides().autoInfer === false) return false;
   if (!llm.enabled()) return false;
   const files = relevantFiles(room);
   const nonCardFiles = files.filter(f => f.kind !== 'carta' && f.kind !== 'checkin');
@@ -372,8 +374,10 @@ async function inferFromBrain(room, { force = false, orders = [], kpis = null } 
     dossier,
   ].join('\n');
 
+  const adminConfig = require('./adminConfig');
+  const sysPrompt = adminConfig.getPrompt('infer') || INFER_SYSTEM_INSTRUCTION;
   const raw = await llm.askJson(prompt, {
-    systemInstruction: INFER_SYSTEM_INSTRUCTION,
+    systemInstruction: sysPrompt,
     responseSchema: INFER_RESPONSE_SCHEMA,
     perfil: 'extracao',
   });

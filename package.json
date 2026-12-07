@@ -7,8 +7,8 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
-    "build": "node --check server/index.js && node --check server/llm.js && node --check server/game.js && node --check server/demo.js && node --check public/demo.js && node --check public/app.js",
-    "lint": "node --check server/index.js && node --check server/llm.js && node --check server/game.js && node --check server/demo.js && node --check public/demo.js && node --check public/app.js && npx eslint firestore.rules",
+    "build": "node --check server/index.js && node --check server/llm.js && node --check server/adminConfig.js && node --check server/adminAuth.js && node --check server/game.js && node --check server/demo.js && node --check public/demo.js && node --check public/admin.js && node --check public/analytics.js && node --check public/app.js",
+    "lint": "node --check server/index.js && node --check server/llm.js && node --check server/adminConfig.js && node --check server/adminAuth.js && node --check server/game.js && node --check server/demo.js && node --check public/demo.js && node --check public/admin.js && node --check public/analytics.js && node --check public/app.js && npx eslint firestore.rules",
     "test": "node --test test/*.test.js"
   },
   "engines": {
@@ -21,6 +21,7 @@
     "eslint": "^10.16.0",
     "express": "^4.22.3",
     "firebase": "^13.4.0",
+    "firebase-admin": "^14.5.1",
     "qrcode": "^1.5.4",
     "socket.io": "^4.8.4",
     "three": "^0.180.0"

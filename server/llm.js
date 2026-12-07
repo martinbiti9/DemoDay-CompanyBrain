@@ -2,6 +2,7 @@
 // Usa Google Gemini (@google/genai) por padrão quando GEMINI_API_KEY está configurada,
 // mantendo compatibilidade opcional com Anthropic e OpenAI via LLM_PROVIDER.
 const { GoogleGenAI, ThinkingLevel } = require('@google/genai');
+const adminConfig = require('./adminConfig');
 
 // Gemini 4 Hydrogen: modelo padrão da geração Gemini 4 na Gemini API (rápido, alta qualidade e compatível com chaves gratuitas e pagas).
 // Se o modelo principal estiver indisponível ou atingir limite de cota, a chamada tenta o modelo reserva (GEMINI_FALLBACK_MODEL).
@@ -34,7 +35,23 @@ const PERFIS = {
   agente: { thinking: 'low', maxTokens: 1500, timeoutMs: 60000 }, // agentes das mesas sem pessoas: textos de trabalho curtos e rápidos
 };
 const NIVEL = { low: ThinkingLevel.LOW, medium: ThinkingLevel.MEDIUM, high: ThinkingLevel.HIGH };
-const perfilDe = options => PERFIS[(options && options.perfil) || 'analista'] || PERFIS.analista;
+
+function perfilDe(options) {
+  const pKey = (options && options.perfil) || 'analista';
+  const base = PERFIS[pKey] || PERFIS.analista;
+  const ov = adminConfig.getAiOverrides();
+  let thinking = base.thinking;
+  if (pKey === 'agente' || pKey === 'arquivista' || pKey === 'extracao') {
+    thinking = ov.thinkingFast || base.thinking;
+  } else if (pKey === 'analista') {
+    thinking = ov.thinkingBalanced || base.thinking;
+  } else if (pKey === 'deep') {
+    thinking = ov.thinkingDeep || 'high';
+  }
+  const timeoutMs = Number.isFinite(ov.timeoutMs) && ov.timeoutMs >= 3000 ? ov.timeoutMs : base.timeoutMs;
+  const maxTokens = Number.isFinite(ov.maxOutputTokens) && ov.maxOutputTokens >= 128 ? ov.maxOutputTokens : base.maxTokens;
+  return { thinking, maxTokens, timeoutMs };
+}
 
 // Instrução de reserva. Cada chamada do jogo envia a própria instrução, de acordo com a função
 // (analista do Pergunte ao Company Brain, extração de indicadores, arquivista do Plano B, agente da mesa).
@@ -42,6 +59,10 @@ const DEFAULT_SYSTEM_INSTRUCTION = [
   'Você é a IA do business game The AI First Company, que trabalha com o Company Brain da AfroConnect (empresa fictícia).',
   'Responda em português do Brasil, com tom humano e profissional, ancorado no material enviado, sem inventar números ou fatos e sem travessão (—).',
 ].join('\n');
+
+function getDefaultSystemInstruction() {
+  return adminConfig.getPrompt('defaultSystem') || DEFAULT_SYSTEM_INSTRUCTION;
+}
 
 let cachedGeminiKey = null;
 let cachedGeminiClient = null;
@@ -61,23 +82,28 @@ function getGeminiClient(apiKey) {
 }
 
 function cfg() {
+  const ov = adminConfig.getAiOverrides();
   const explicitProvider = (process.env.LLM_PROVIDER || '').trim().toLowerCase();
   const explicitKey = (process.env.LLM_API_KEY || '').trim();
   const explicitModel = (process.env.LLM_MODEL || '').trim();
 
   if ((explicitProvider === 'anthropic' || explicitProvider === 'openai') && explicitKey && explicitModel) {
-    return { provider: explicitProvider, key: explicitKey, model: explicitModel };
+    return { provider: explicitProvider, key: explicitKey, model: ov.primaryModel || explicitModel };
   }
 
   const geminiKey = (process.env.GEMINI_API_KEY || (explicitProvider === 'gemini' ? explicitKey : '')).trim();
   if (geminiKey) {
-    const model = normalizeGeminiModel(process.env.GEMINI_MODEL)
+    const model = normalizeGeminiModel(ov.primaryModel)
+      || normalizeGeminiModel(process.env.GEMINI_MODEL)
       || (explicitProvider === 'gemini' ? normalizeGeminiModel(explicitModel) : '')
       || DEFAULT_GEMINI_MODEL;
-    return { provider: 'gemini', key: geminiKey, model };
+    const fallbackModel = normalizeGeminiModel(ov.fallbackModel)
+      || normalizeGeminiModel(process.env.GEMINI_FALLBACK_MODEL)
+      || DEFAULT_FALLBACK_MODEL;
+    return { provider: 'gemini', key: geminiKey, model, fallbackModel };
   }
 
-  return { provider: explicitProvider, key: explicitKey, model: explicitModel };
+  return { provider: explicitProvider, key: explicitKey, model: ov.primaryModel || explicitModel };
 }
 
 function enabled() {
@@ -90,6 +116,16 @@ function info() {
   const c = cfg();
   const label = c.provider === 'gemini' ? 'Gemini' : c.provider;
   return `${label} · ${c.model}`;
+}
+
+function secretStatus() {
+  const c = cfg();
+  return {
+    configured: !!(c.provider && c.key),
+    provider: c.provider || 'gemini',
+    effectivePrimaryModel: c.model || DEFAULT_GEMINI_MODEL,
+    effectiveFallbackModel: c.fallbackModel || normalizeGeminiModel(process.env.GEMINI_FALLBACK_MODEL) || DEFAULT_FALLBACK_MODEL,
+  };
 }
 
 function isRetryableError(err) {
@@ -137,7 +173,7 @@ function isMaxTokensError(err) {
 async function askGemini(c, prompt, options = {}) {
   const ai = getGeminiClient(c.key);
   const perfil = perfilDe(options);
-  const systemInstruction = options.systemInstruction || DEFAULT_SYSTEM_INSTRUCTION;
+  const systemInstruction = options.systemInstruction || getDefaultSystemInstruction();
   const level = NIVEL[options.thinkingLevel || perfil.thinking] || ThinkingLevel.LOW;
   const config = { systemInstruction, thinkingConfig: { thinkingLevel: level } };
   if (Number.isFinite(options.maxOutputTokens) && options.maxOutputTokens > 0) {
@@ -146,7 +182,10 @@ async function askGemini(c, prompt, options = {}) {
   if (options.responseMimeType) config.responseMimeType = options.responseMimeType;
   if (options.responseSchema) config.responseSchema = options.responseSchema;
   let model = normalizeGeminiModel(c.model) || DEFAULT_GEMINI_MODEL;
-  const fallback = normalizeGeminiModel(process.env.GEMINI_FALLBACK_MODEL) || DEFAULT_FALLBACK_MODEL;
+  const ov = adminConfig.getAiOverrides();
+  const fallback = normalizeGeminiModel(ov.fallbackModel)
+    || normalizeGeminiModel(process.env.GEMINI_FALLBACK_MODEL)
+    || DEFAULT_FALLBACK_MODEL;
   let lastErr = null;
   const maxAttempts = 4;
 
@@ -210,7 +249,7 @@ async function ask(prompt, options = {}) {
         body: JSON.stringify({
           model: c.model,
           max_tokens: options.maxTokens || perfil.maxTokens,
-          system: options.systemInstruction || DEFAULT_SYSTEM_INSTRUCTION,
+          system: options.systemInstruction || getDefaultSystemInstruction(),
           messages: [{ role: 'user', content: prompt }],
         }),
       });
@@ -223,7 +262,7 @@ async function ask(prompt, options = {}) {
         model: c.model,
         max_tokens: options.maxTokens || perfil.maxTokens,
         messages: [
-          { role: 'system', content: options.systemInstruction || DEFAULT_SYSTEM_INSTRUCTION },
+          { role: 'system', content: options.systemInstruction || getDefaultSystemInstruction() },
           { role: 'user', content: prompt },
         ],
       };
@@ -272,4 +311,37 @@ async function askJson(prompt, options = {}) {
   return parseJsonPayload(raw);
 }
 
-module.exports = { enabled, ask, askJson, info, cfg, normalizeGeminiModel, DEFAULT_GEMINI_MODEL, DEFAULT_FALLBACK_MODEL, DEFAULT_SYSTEM_INSTRUCTION, PERFIS };
+async function testConnection() {
+  const started = Date.now();
+  const st = secretStatus();
+  if (!st.configured) {
+    return {
+      ok: false,
+      latencyMs: 0,
+      model: st.effectivePrimaryModel,
+      error: 'Chave da API Gemini não configurada no ambiente do servidor (Settings > Secrets).',
+    };
+  }
+  try {
+    const reply = await ask('Responda apenas com a frase curta: "Conexão Company Brain ativa."', {
+      perfil: 'agente',
+      maxOutputTokens: 64,
+    });
+    return {
+      ok: true,
+      latencyMs: Date.now() - started,
+      model: info(),
+      reply: String(reply || '').slice(0, 180),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      latencyMs: Date.now() - started,
+      model: info() || st.effectivePrimaryModel,
+      error: err.message || 'Falha ao testar conexão com o modelo.',
+    };
+  }
+}
+
+module.exports = { enabled, ask, askJson, info, cfg, secretStatus, testConnection, normalizeGeminiModel, DEFAULT_GEMINI_MODEL, DEFAULT_FALLBACK_MODEL, DEFAULT_SYSTEM_INSTRUCTION, PERFIS };
+

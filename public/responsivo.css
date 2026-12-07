@@ -338,4 +338,17 @@ pre { white-space: pre-wrap; }
   .pagina.criar-pagina { padding-block: 6px; }
   .painel.criar-painel { padding-block: 10px; }
 }
+
+/* ---------- Ambiente de Administração responsivo ---------- */
+@media (max-width: 1080px) {
+  .admin-workspace { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px 12px 36px; }
+  .admin-sidebar { position: static; padding: 16px; }
+  .admin-nav { grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); }
 }
+@media (max-width: 599.98px) {
+  .admin-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-nav-sub { display: none; }
+  .admin-prompts-grid { grid-template-columns: minmax(0, 1fr); }
+}
+}
+

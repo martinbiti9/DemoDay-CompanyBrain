@@ -157,6 +157,8 @@ const state = {
   status: 'loading', // loading | unauthenticated | needs_onboarding | ready | error
   user: null,
   lead: null,
+  role: 'usuario', // 'usuario' | 'admin'
+  isAdmin: false,
   error: null,
   busy: false,
   needsCorporateEmail: false,
@@ -215,6 +217,109 @@ async function fetchLead(uid) {
   }
 }
 
+async function getIdToken(forceRefresh = false) {
+  if (!auth || !auth.currentUser) return '';
+  try {
+    return await auth.currentUser.getIdToken(forceRefresh);
+  } catch (_) {
+    return '';
+  }
+}
+
+async function resolveUserRole(user) {
+  const email = String((user && user.email) || '').trim().toLowerCase();
+  if (!email) return 'usuario';
+  let role = email === 'martin@biti9.com.br' ? 'admin' : 'usuario';
+
+  try {
+    const token = await user.getIdToken();
+    const res = await fetch('/api/auth/role', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && (data.role === 'admin' || data.role === 'usuario')) {
+        role = data.role;
+      }
+    }
+  } catch (_) { /* fallback para Firestore */ }
+
+  if (db) {
+    try {
+      const roleRef = doc(db, 'userRoles', email);
+      const snap = await getDoc(roleRef);
+      if (snap.exists()) {
+        const d = snap.data();
+        if (d && (d.role === 'admin' || d.role === 'usuario')) {
+          role = email === 'martin@biti9.com.br' ? 'admin' : d.role;
+        }
+      } else {
+        await setDoc(roleRef, {
+          email,
+          role,
+          name: (user.displayName || email.split('@')[0]).slice(0, 120),
+          uid: (user.uid || '').slice(0, 128),
+          domain: extractDomain(email).slice(0, 120),
+          updatedAt: serverTimestamp(),
+          updatedBy: email,
+        });
+      }
+    } catch (_) { /* regras podem restringir se offline */ }
+  }
+  return role;
+}
+
+async function logAccessEvent({ type = 'page_view', route = '', roomCode = '', detail = '' } = {}) {
+  const u = state.user;
+  const l = state.lead;
+  const email = (l && l.corporateEmail) || (u && u.email) || '';
+  const name = (l && l.fullName) || (u && u.displayName) || '';
+  const company = (l && (l.companyName || l.company)) || '';
+  const domain = (l && (l.domain || l.corporateDomain)) || extractDomain(email) || '';
+  const role = state.role || 'visitante';
+
+  try {
+    const headers = { 'Content-Type': 'application/json' };
+    const token = await getIdToken(false);
+    if (token) headers.Authorization = `Bearer ${token}`;
+    fetch('/api/access-events', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        type,
+        email,
+        name,
+        company,
+        domain,
+        role,
+        route: route || window.location.hash || '#/',
+        roomCode,
+        detail,
+      }),
+    }).catch(() => {});
+  } catch (_) {}
+
+  if (db && auth && auth.currentUser && email) {
+    try {
+      const logId = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const payload = {
+        type: String(type || 'page_view').slice(0, 60),
+        uid: auth.currentUser.uid,
+        email: email.slice(0, 160),
+        name: String(name || '').slice(0, 120),
+        company: String(company || '').slice(0, 140),
+        domain: String(domain || '').slice(0, 120),
+        role: String(role || 'usuario').slice(0, 40),
+        route: String(route || window.location.hash || '#/').slice(0, 160),
+        roomCode: String(roomCode || '').slice(0, 20),
+        detail: String(detail || '').slice(0, 300),
+        createdAt: serverTimestamp(),
+      };
+      setDoc(doc(db, 'accessLogs', logId), payload).catch(() => {});
+    } catch (_) {}
+  }
+}
+
 async function init() {
   if (initialized) return;
   initialized = true;
@@ -234,6 +339,8 @@ async function init() {
         state.status = 'unauthenticated';
         state.user = null;
         state.lead = null;
+        state.role = 'usuario';
+        state.isAdmin = false;
         state.needsCorporateEmail = false;
         state.busy = false;
         notify();
@@ -254,10 +361,22 @@ async function init() {
       notify();
 
       try {
-        const lead = await fetchLead(user.uid);
-        if (lead && lead.onboardingCompleted && lead.corporateEmail && !isPublicEmailDomain(lead.corporateDomain)) {
+        const [lead, resolvedRole] = await Promise.all([
+          fetchLead(user.uid),
+          resolveUserRole(user),
+        ]);
+        state.role = resolvedRole;
+        state.isAdmin = resolvedRole === 'admin';
+        const corpEmail = lead && (lead.corporateEmail || lead.email);
+        const corpDom = lead && (lead.corporateDomain || lead.domain || extractDomain(corpEmail || ''));
+        if (lead && lead.onboardingCompleted && corpEmail && (!isPublicEmailDomain(corpDom) || state.isAdmin)) {
           state.lead = lead;
           state.status = 'ready';
+          logAccessEvent({
+            type: 'login',
+            route: window.location.hash || '#/',
+            detail: `Sessão autenticada (${state.role})`,
+          });
         } else {
           state.lead = lead;
           state.status = 'needs_onboarding';
@@ -444,18 +563,22 @@ async function saveLead({ fullName, company, role, phone, corporateEmail }) {
 
   const payload = {
     uid: u.uid,
-    authEmail,
-    authProviderDomain,
-    corporateEmail: check.email.slice(0, 254),
-    corporateDomain: check.domain.slice(0, 120),
+    email: authEmail,
+    emailVerified: !!u.emailVerified,
+    displayName: String(u.displayName || cleanName).slice(0, 120),
+    photoURL: String(u.photoURL || '').slice(0, 500),
     fullName: cleanName,
-    company: cleanCompany,
-    role: cleanRole,
+    companyName: cleanCompany,
+    jobTitle: cleanRole,
+    phone: (cleanPhone && cleanPhone.length >= 8 ? cleanPhone : '(11) 99999-0000').slice(0, 30),
+    domain: check.domain.slice(0, 120),
+    isCorporateDomain: !isPublicEmailDomain(check.domain),
+    consentAccepted: true,
     onboardingCompleted: true,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
+    lastLoginAt: serverTimestamp(),
   };
-  if (cleanPhone) payload.phone = cleanPhone;
 
   const path = `leads/${u.uid}`;
   try {
@@ -464,9 +587,20 @@ async function saveLead({ fullName, company, role, phone, corporateEmail }) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 
-  state.lead = { ...payload };
+  state.lead = {
+    ...payload,
+    corporateEmail: check.email.slice(0, 254),
+    corporateDomain: check.domain.slice(0, 120),
+    company: cleanCompany,
+    role: cleanRole,
+  };
   state.status = 'ready';
   state.error = null;
+  logAccessEvent({
+    type: 'lead_submit',
+    route: window.location.hash || '#/',
+    detail: `Cadastro corporativo concluído (${cleanCompany})`,
+  });
   notify();
   return state.lead;
 }
@@ -654,7 +788,10 @@ function userBadgeHtml() {
   const s = getState();
   if (s.status !== 'ready' || !s.lead) return '';
   const first = (s.lead.fullName || s.user?.displayName || 'Usuário').split(/\s+/)[0];
-  return `<span class="user-bar-info" title="${esc(s.lead.corporateEmail)}">${esc(first)} · ${esc(s.lead.company)}</span><button type="button" class="btn mini fantasma" data-auth-logout>Sair</button>`;
+  const companyLabel = s.lead.companyName || s.lead.company || s.lead.domain || '';
+  const emailLabel = s.lead.corporateEmail || s.lead.email || s.user?.email || '';
+  const adminLink = s.isAdmin ? `<a class="btn mini" href="#/admin" title="Ambiente de Administração">Admin</a>` : '';
+  return `<span class="user-bar-info" title="${esc(emailLabel)}">${esc(first)}${companyLabel ? ` · ${esc(companyLabel)}` : ''}</span>${adminLink}<button type="button" class="btn mini fantasma" data-auth-logout>Sair</button>`;
 }
 
 // ---------------- Persistência de Partidas (Cloud Firestore: /games/{gameId}) ----------------
@@ -983,6 +1120,66 @@ async function deleteGame(gameId) {
   }
 }
 
+async function listAllLeadsForAdmin() {
+  if (!db || !auth || !auth.currentUser) return [];
+  const snap = await getDocs(query(collection(db, 'leads'), limit(500)));
+  const items = [];
+  snap.forEach(d => items.push(normalizeGameDoc(d)));
+  return items.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+}
+
+async function listAllGamesForAdmin() {
+  if (!db || !auth || !auth.currentUser) return [];
+  const snap = await getDocs(query(collection(db, 'games'), limit(300)));
+  const items = [];
+  snap.forEach(d => items.push(normalizeGameDoc(d)));
+  return items.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+}
+
+async function listAllRolesForAdmin() {
+  if (!db || !auth || !auth.currentUser) return [];
+  const snap = await getDocs(query(collection(db, 'userRoles'), limit(500)));
+  const items = [];
+  snap.forEach(d => items.push(normalizeGameDoc(d)));
+  return items;
+}
+
+async function saveRoleInFirestore({ email, role, name }) {
+  if (!db || !auth || !auth.currentUser) return null;
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const actorEmail = String(auth.currentUser.email || '').trim().toLowerCase();
+  const payload = {
+    email: cleanEmail,
+    role: role === 'admin' ? 'admin' : 'usuario',
+    name: String(name || cleanEmail.split('@')[0]).slice(0, 120),
+    domain: extractDomain(cleanEmail).slice(0, 120),
+    updatedAt: serverTimestamp(),
+    updatedBy: actorEmail,
+  };
+  await setDoc(doc(db, 'userRoles', cleanEmail), payload, { merge: true });
+  return payload;
+}
+
+async function listAllAccessLogsForAdmin() {
+  if (!db || !auth || !auth.currentUser) return [];
+  const snap = await getDocs(query(collection(db, 'accessLogs'), limit(500)));
+  const items = [];
+  snap.forEach(d => items.push(normalizeGameDoc(d)));
+  return items.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+}
+
+async function mirrorAppConfigInFirestore(section, dataObj) {
+  if (!db || !auth || !auth.currentUser) return;
+  try {
+    await setDoc(doc(db, 'appConfig', section), {
+      section,
+      payloadJson: JSON.stringify(dataObj || {}).slice(0, 190000),
+      updatedAt: serverTimestamp(),
+      updatedBy: String(auth.currentUser.email || 'admin').slice(0, 160),
+    });
+  } catch (_) {}
+}
+
 window.CompanyBrainDrive = {
   scopes: DRIVE_SCOPES,
   connect: connectGoogleDrive,
@@ -999,6 +1196,12 @@ window.CompanyBrainDB = {
   listMyGames,
   getGame,
   deleteGame,
+  listAllLeadsForAdmin,
+  listAllGamesForAdmin,
+  listAllRolesForAdmin,
+  saveRoleInFirestore,
+  listAllAccessLogsForAdmin,
+  mirrorAppConfigInFirestore,
   getSyncState() { return { ...syncState }; },
   subscribeSync(fn) {
     syncListeners.add(fn);
@@ -1009,6 +1212,8 @@ window.CompanyBrainDB = {
 window.CompanyBrainAuth = {
   init,
   getState,
+  getIdToken,
+  logAccessEvent,
   subscribe(fn) {
     listeners.add(fn);
     return () => listeners.delete(fn);
@@ -1024,3 +1229,4 @@ window.CompanyBrainAuth = {
 
 window.dispatchEvent(new CustomEvent('cb-auth-ready'));
 init();
+

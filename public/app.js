@@ -483,7 +483,13 @@
   function connectAs(h) { hello = h; S = null; if (socket.connected) socket.emit('hello', h, onHello); }
   const emit = (ev, payload) => new Promise(res => socket.emit(ev, payload || {}, r => res(r || { ok: false, erro: 'Sem resposta' })));
 
-  fetch('/api/config').then(r => r.json()).then(c => { config = c; render(); }).catch(() => {});
+  fetch('/api/config').then(r => r.json()).then(c => {
+    config = c;
+    if (c && c.analytics && window.CompanyBrainAnalytics) {
+      window.CompanyBrainAnalytics.configure(c.analytics);
+    }
+    render();
+  }).catch(() => {});
 
   // ---------- Utilidades de UI ----------
   function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); }
@@ -2037,7 +2043,42 @@
         description: 'Validando código de acesso para entrar na sessão do Company Brain.',
       };
     }
+    if (r.path === 'admin') {
+      return {
+        title: 'Administração · Company Brain',
+        description: 'Painel administrativo do Company Brain: configuração de IA, prompts, permissões, acessos, games e analytics.',
+      };
+    }
     return DEFAULT_META;
+  }
+
+  function viewAdmin() {
+    const authState = window.CompanyBrainAuth ? window.CompanyBrainAuth.getState() : { isAdmin: false };
+    if (!authState.isAdmin) {
+      setShell('admin-denied', `<div class="admin-shell">
+        <header class="topo">${marca(false, '#/')}<nav class="linha-acoes"><a class="btn mini" href="#/">Início</a>${authBadge()}</nav></header>
+        <main class="pagina">
+          <div class="painel" style="max-width:640px;margin:2rem auto">
+            <h2>Acesso restrito a administradores</h2>
+            <p class="muted">Sua conta está autenticada com o perfil <strong>${esc(authState.role || 'usuario')}</strong>. O ambiente de administração é exclusivo para usuários com permissão <strong>admin</strong>.</p>
+            <div class="linha-acoes" style="margin-top:16px">
+              <a class="btn primario" href="#/">Voltar ao início</a>
+              <a class="btn" href="#/jogos">Minhas partidas salvas</a>
+            </div>
+          </div>
+        </main>
+      </div>`);
+      return;
+    }
+    if (shell !== 'admin') {
+      setShell('admin', '<div id="admin-root"></div>');
+      if (window.CompanyBrainAdmin) {
+        window.CompanyBrainAdmin.mount(document.getElementById('admin-root'), {
+          marcaHtml: marca(false, '#/'),
+          authBadgeHtml: authBadge(),
+        });
+      }
+    }
   }
 
   // ======================= RENDER =======================
@@ -2064,11 +2105,11 @@
       return;
     }
 
-    // Login Google (com cadastro corporativo) só para criar um jogo e ver as partidas salvas da conta.
+    // Login Google (com cadastro corporativo) só para criar um jogo, ver as partidas salvas da conta e acessar o admin.
     // Mesas, telão, sala do mediador, Modo Demo, Live Mode e Jogue em casa abrem sem login.
     const authApi = window.CompanyBrainAuth;
     const authState = authApi ? authApi.getState() : { status: 'loading' };
-    const precisaLogin = ['criar', 'jogos', 'jogo'].includes(r.path);
+    const precisaLogin = ['criar', 'jogos', 'jogo', 'admin'].includes(r.path);
     if (precisaLogin && authState.status !== 'ready') {
       applyPageMeta(resolvePageMeta(r, authState));
       const sig = JSON.stringify([authState.status, authState.user?.uid || '', authState.busy, authState.error || '', authState.needsCorporateEmail]);
@@ -2105,11 +2146,19 @@
       else if (r.path === 'casa') viewCasa();
       else if (r.path === 'jogos') viewJogos();
       else if (r.path === 'jogo') viewJogoSalvo();
+      else if (r.path === 'admin') viewAdmin();
       else viewEntrada();
     } catch (e) { console.error(e); }
-    applyPageMeta(resolvePageMeta(route(), authState));
+    const metaNow = resolvePageMeta(route(), authState);
+    applyPageMeta(metaNow);
   }
-  window.addEventListener('hashchange', () => { shell = ''; render(); });
+  window.addEventListener('hashchange', () => {
+    shell = '';
+    render();
+    if (window.CompanyBrainAnalytics) {
+      window.CompanyBrainAnalytics.trackPageView(location.hash || '#/', document.title);
+    }
+  });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') fecharMenusTopo(); });
   let faixaTela = innerWidth < 640; let tResize = 0;
   window.addEventListener('resize', () => {
