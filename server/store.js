@@ -142,6 +142,8 @@ function restoreRoom(snap) {
       extrasCount: Number.isInteger(g.extrasCount) ? g.extrasCount : 0,
       extras: Array.isArray(g.extras) ? g.extras.slice(0, 20) : [],
       stageStart: g.stageStart && typeof g.stageStart === 'object' ? g.stageStart : null,
+      direcao: g.direcao && typeof g.direcao === 'object' ? { nome: g.direcao.nome, substituta: g.direcao.substituta, segunda: g.direcao.segunda } : undefined,
+      pendencias: Array.isArray(g.pendencias) ? g.pendencias.slice(-40) : [],
     },
     brain: {
       files,

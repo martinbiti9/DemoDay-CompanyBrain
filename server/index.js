@@ -16,6 +16,7 @@ const QRCode = require('qrcode');
 const store = require('./store');
 const game = require('./game');
 const P = require('./participants');
+const Cond = require('./conducao');
 const agents = require('./agents');
 const oauth = require('./oauth');
 const llm = require('./llm');
@@ -141,6 +142,9 @@ app.get('/api/config', (req, res) => res.json({
 
 app.post('/api/rooms', (req, res) => {
   const room = store.createRoom({ name: req.body.name, areas: req.body.areas, agentes: req.body.agentes, planB: req.body.planB });
+  if (req.body.direcao && typeof req.body.direcao === 'object') {
+    try { Cond.configurarDirecao(room, { nome: req.body.direcao.nome, substituta: req.body.direcao.substituta, segunda: req.body.direcao.segunda }); } catch { /* configuração opcional */ }
+  }
   game.log(room, 'sala', 'Sala criada');
   adminConfig.logAccess({
     type: 'room_create',
@@ -796,6 +800,15 @@ io.on('connection', socket => {
     try { const r = await fn(room, payload || {}); done({ ok: true, ...(r || {}) }); } catch (e) { done({ ok: false, erro: e.message }); }
     broadcast(room);
   };
+  socket.on('mesa:decisoes-direcao', mesaOnly(async (room, p) => {
+    const area = socket.data.area; Cond.ensure(room);
+    if (room.game.direcao.exercidaPor !== area) throw new Error('A direção está com o mediador');
+    if (room.mesas[area].agente) throw new Error('Agente de IA não exerce a direção');
+    if (!P.podeDecidir(room, area, socket.data.pid)) throw new Error('Só a liderança da mesa registra as decisões da direção');
+    const pessoa = socket.data.pid && room.participants && room.participants[socket.data.pid];
+    await game.recordDecisions(room, p.rows, { mesa: area, autor: pessoa ? P.primeiroNome(pessoa.nome) : null });
+    return {};
+  }));
   socket.on('mesa:checkin-pessoa', mesaOnly(async (room, p) => {
     const r = P.checkin(room, socket.data.area, p);
     socket.data.pid = r.participante.id;
@@ -842,6 +855,8 @@ io.on('connection', socket => {
   socket.on('admin:rename', ownerOnly(async (room, p) => { room.name = String(p.name || room.name).slice(0, 80); store.save(); }));
   socket.on('admin:start', ownerOnly(async room => { if (!room.storage.connected) throw new Error('Conecte o Company Brain antes de começar'); return game.start(room); }));
   socket.on('admin:next', ownerOnly(async room => game.next(room)));
+  socket.on('admin:conducao', ownerOnly(async (room, p) => Cond.acao(room, game, p.acao)));
+  socket.on('admin:direcao', ownerOnly(async (room, p) => ({ direcao: Cond.configurarDirecao(room, p) })));
   socket.on('admin:prev', ownerOnly(async room => game.prev(room)));
   socket.on('admin:pause', ownerOnly(async room => { game.pause(room); }));
   socket.on('admin:resume', ownerOnly(async room => { game.resume(room); }));
@@ -919,6 +934,17 @@ setInterval(async () => {
     if (room.brain.files.map(f => f.path + f.version).join('|') !== before) broadcast(room);
   }
 }, 2000).unref();
+// Condução automática: alerta de 3 min, avanço sem resposta e direção por substituição.
+let conduzindo = false;
+setInterval(async () => {
+  if (conduzindo) return; conduzindo = true;
+  try {
+    for (const room of store.rooms.values()) {
+      if (!['running', 'paused'].includes(room.game.status)) continue;
+      try { if (await Cond.tick(room, game)) { store.save(); broadcast(room); } } catch (e) { game.log(room, 'erro', `Condução: ${e.message}`); }
+    }
+  } finally { conduzindo = false; }
+}, 1000).unref();
 // Relógio: atualiza telas a cada 15 s (o cronômetro roda no navegador)
 setInterval(() => { for (const room of store.rooms.values()) if (room.game.status === 'running') broadcast(room); }, 15000).unref();
 

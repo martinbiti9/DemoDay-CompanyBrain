@@ -39,6 +39,7 @@ function areaFromFolder(seg) {
 }
 
 const P = require('./participants');
+const Cond = require('./conducao');
 
 function stagesOf(room) {
   const list = [...C.STAGES];
@@ -562,7 +563,7 @@ async function mesaDecisao(room, area, p = {}, opts = {}) {
   // Só a liderança ativa envia a decisão; quem não lidera deixa uma proposta para a Líder confirmar.
   if (!opts.agente && !P.podeDecidir(room, area, opts.pid)) {
     const prop = P.proporDecisao(room, area, st.id, opts.pid, { opcao, texto, porque, pergunta: (dec && dec.pergunta) || '', ia: opts.ia || null }, opts.via || 'app');
-    log(room, 'decisao', `${a.nome}: proposta de decisão de ${prop.autor || 'participante'}${viaIA ? ` via ${opts.ia || 'IA'}` : ''} aguardando a liderança`, area);
+    log(room, 'proposta', `${a.nome}: proposta de decisão de ${prop.autor || 'participante'}${viaIA ? ` via ${opts.ia || 'IA'}` : ''} aguardando a liderança`, area);
     store.save();
     return { proposta: true, ...prop };
   }
@@ -588,6 +589,8 @@ async function mesaDecisao(room, area, p = {}, opts = {}) {
   const idx = room.teamDecisions.findIndex(d => d.stage === st.id && d.area === area);
   if (idx >= 0) room.teamDecisions[idx] = entry;
   else room.teamDecisions.push(entry);
+  Cond.resolverPendencia(room, st.id, area);
+  if (entry.foraDoPrazo) P.registrarSelo(room, area, 'fora-do-prazo', `${a.nome} registrou a decisão de ${st.titulo} fora do prazo`, { stageId: st.id });
 
   if (room.storage.connected) {
     const num = String(room.game.stageIndex + 1).padStart(2, '0');
@@ -599,6 +602,8 @@ async function mesaDecisao(room, area, p = {}, opts = {}) {
       dec && dec.pergunta ? `Pergunta: ${dec.pergunta}` : '',
       `Decisão: ${opcao}`,
       porque ? `Por quê: ${porque}` : '',
+      entry.foraDoPrazo ? 'Selo: fora do prazo' : '',
+      entry.via && !['app', 'agente'].includes(entry.via) ? `Origem: ${entry.ia || 'IA'} (${entry.via}), confirmada pela liderança` : '',
       `Registrado em: ${new Date(entry.at).toISOString()}`,
     ].filter(Boolean).join('\n') + '\n';
     try {
@@ -614,7 +619,9 @@ async function mesaDecisao(room, area, p = {}, opts = {}) {
   return entry;
 }
 
-async function recordDecisions(room, rows) {
+async function recordDecisions(room, rows, opts = {}) {
+  Cond.ensure(room);
+  const dir = room.game.direcao;
   const clean = [];
   for (const r of rows || []) {
     if (!/^PED-\d{3}$/.test(r.pedido) || !C.VALORES.decisao.includes(r.decisao)) continue;
@@ -634,10 +641,13 @@ async function recordDecisions(room, rows) {
       rodada = room.game.stageIndex <= r1Idx ? 'R1' : 'R3';
     }
   }
-  const text = `# Registro | CEO | ${rodada}\nAta de decisões gravada pelo aplicativo do jogo.\n\n\`\`\`registro\n${C.CEO_AREA.colunas.join(';')}\n${clean.join('\n')}\n\`\`\`\n`;
+  const subst = opts.mesa ? `Decisão por substituição: liderança da Mesa ${C.AREAS[opts.mesa].n} (${C.AREAS[opts.mesa].nome})${opts.autor ? `, ${opts.autor}` : ''}, no papel de ${dir.nome}.\n` : '';
+  const text = `# Registro | CEO | ${rodada}\nAta de decisões de ${dir.nome} gravada pelo aplicativo do jogo.\n${subst}\n\`\`\`registro\n${C.CEO_AREA.colunas.join(';')}\n${clean.join('\n')}\n\`\`\`\n`;
   const p = makeProvider(room);
   await p.writeText(`${C.CEO_AREA.pasta}/${rodada} - Registro CEO.md`, text);
-  log(room, 'decisao', `CEO registrou decisões: ${Object.entries(room.decisions).map(([k, v]) => `${k} ${v.decisao}`).join(', ')}`, 'ceo');
+  Cond.marcarDecisaoDirecao(room, st && st.id);
+  if (opts.mesa) P.registrarSelo(room, opts.mesa, 'decisao-substituicao', `Decisão por substituição: ${opts.autor || 'liderança'} registrou as decisões de ${dir.nome}`, { stageId: st && st.id });
+  log(room, 'decisao', `${opts.mesa ? `${dir.nome} (por substituição, Mesa ${C.AREAS[opts.mesa].nome})` : dir.nome} registrou decisões: ${Object.entries(room.decisions).map(([k, v]) => `${k} ${v.decisao}`).join(', ')}`, 'ceo');
   await scan(room, true);
 }
 
@@ -926,6 +936,8 @@ function exportSnapshot(room) {
       planB: !!room.game.planB,
       extrasCount: Number.isInteger(room.game.extrasCount) ? room.game.extrasCount : 0,
       extras: Array.isArray(room.game.extras) ? room.game.extras.slice(0, 20) : [],
+      direcao: room.game.direcao ? { nome: room.game.direcao.nome, substituta: room.game.direcao.substituta, segunda: room.game.direcao.segunda } : null,
+      pendencias: Array.isArray(room.game.pendencias) ? room.game.pendencias.slice(-40) : [],
       stageStart: room.game.stageStart ? {
         orders: Array.isArray(room.game.stageStart.orders) ? room.game.stageStart.orders.slice(0, 80) : [],
         files: Array.isArray(room.game.stageStart.files) ? room.game.stageStart.files.slice(0, 200) : [],
@@ -969,6 +981,7 @@ function filesFor(room, role, area) {
 }
 
 function publicState(room, role, area, pid) {
+  Cond.ensure(room);
   const list = stagesOf(room);
   const st = list[room.game.stageIndex] || null;
   const isOwner = role === 'owner';
@@ -1013,7 +1026,8 @@ function publicState(room, role, area, pid) {
     decisoesMesas: showAllDecisions ? allTeamDecs : allTeamDecs.filter(d => d.area === area),
     kpis: room.derived.kpis, ai: room.derived.ai, orders: room.derived.orders, snapshots: room.snapshots,
     learnings: room.derived.learnings, parseErrors: isOwner ? room.derived.parseErrors : (room.derived.parseErrors || []).filter(e => e.area === area),
-    timeline: room.timeline.slice(-60).filter(ev => role === 'owner' || ev.type !== 'erro').map(ev => (
+    direcao: { nome: room.game.direcao.nome },
+    timeline: room.timeline.slice(-60).filter(ev => role === 'owner' || !['erro', 'conducao', 'proposta'].includes(ev.type)).map(ev => (
       ev.type === 'carta' && role !== 'owner' && /Carta (B|R2ops)\b/.test(ev.text) && area !== 'ops' && r2Idx >= 0 && room.game.stageIndex <= r2Idx
         ? { ...ev, text: 'Uma carta foi entregue a uma das mesas' }
         : ev
@@ -1045,6 +1059,10 @@ function publicState(room, role, area, pid) {
       podeDecidir: P.podeDecidir(room, area, pid),
       podeAssumir: !!(pid && room.participants && room.participants[pid]) && !P.podeDecidir(room, area, pid) && !!P.motivoParaAssumir(room, area, { tempoEstourado: typeof remaining(room) === 'number' && remaining(room) < 0, decidida: !!(st && findTeamDecision(room, st.id, area)) }),
       checkinConfig: { papeis: P.PAPEIS, funcoes: P.FUNCOES_IA, ias: P.IAS, limites: P.LIMITES, toleranciaMs: P.toleranciaLider() },
+      direcao: (() => {
+        const d = room.game.direcao; const exerce = d.exercidaPor === area;
+        return { nome: d.nome, exercendo: exerce, podeRegistrar: exerce && P.podeDecidir(room, area, pid), decisoes: exerce ? room.decisions : undefined };
+      })(),
       cartas: Object.keys(room.game.delivered)
         .filter(id => C.CARTAS[id] && C.CARTAS[id].para.includes(area))
         .map(id => ({ id, rodada: C.CARTAS[id].rodada, titulo: C.CARTAS[id].titulo, texto: C.CARTAS[id].texto, fala: C.CARTAS[id].fala || null })),
@@ -1058,6 +1076,9 @@ function publicState(room, role, area, pid) {
       pessoas: Object.fromEntries(C.AREA_KEYS.map(k => [k, P.resumoMesa(room, k)])),
       propostas: Object.fromEntries(C.AREA_KEYS.map(k => [k, st ? P.propostaDe(room, k, st.id) : null])),
       selos: (room.selos || []).slice(-60),
+      conducao: Cond.publicoMediador(room),
+      direcao: Cond.publicoDirecao(room),
+      podeDirigir: Object.fromEntries(C.AREA_KEYS.map(k => [k, !!Cond.mesaQuePodeDirigir(room, [k])])),
     };
     base.persist = exportSnapshot(room);
   }

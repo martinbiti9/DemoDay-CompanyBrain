@@ -334,6 +334,10 @@ h3 { font-family: var(--font-sans); font-size: 18px; line-height: 24px; font-wei
   .criar-mesa-info > span { font-size: 12px; line-height: 16px; }
   .criar-enviar { justify-self: stretch; justify-content: center; min-height: 44px; }
 }
+@media (max-width: 839.98px) and (max-height: 700px) {
+  .criar-painel { gap: 10px; }
+  .criar-ajuda summary { padding-block: 2px; }
+}
 /* Telas baixas (celular pequeno ou deitado): a frase de abertura sai e o respiro diminui */
 @media (max-width: 839.98px) and (max-height: 600px), (max-height: 420px) {
   .criar-cabeca p { display: none; }
@@ -357,6 +361,7 @@ h3 { font-family: var(--font-sans); font-size: 18px; line-height: 24px; font-wei
   .criar-mesa-opt { min-height: 44px; padding-block: 4px; }
   .criar-agentes { min-height: 32px; }
   .criar-enviar { min-height: 38px; padding-block: 8px; }
+  .criar-ajuda-mesas { display: none; }
 }
 
 /* ---------- Ambiente de Administração (#/admin) ---------- */
@@ -461,5 +466,46 @@ h3 { font-family: var(--font-sans); font-size: 18px; line-height: 24px; font-wei
 .mesa-pessoas .mp.off::before { background: var(--text-soft-400); }
 .mesa-aviso { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 10px 12px; border-radius: 12px; background: #fff3d6; color: #6b4600; font-size: 13.5px; line-height: 19px; }
 .mesa-aviso.info { background: var(--bg-weak-100); color: var(--text-sub-500); }
+
+/* ---------- Condução: alerta do mediador ---------- */
+.cond-modal { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 16px; background: rgba(10, 13, 20, .55); }
+.cond-caixa { width: min(440px, 100%); background: var(--bg-white-0); border-radius: 18px; padding: 20px; box-shadow: 0 24px 48px rgba(10,13,20,.25); display: grid; gap: 10px; }
+.cond-caixa h2 { margin: 0; font: 800 1.35rem/1.2 var(--font-display, 'Archivo'); font-stretch: 115%; }
+.cond-caixa p { margin: 0; font-size: 14.5px; line-height: 21px; color: var(--text-sub-500); }
+.cond-caixa .cond-etapa { font: 600 12.5px/16px var(--font-sans); color: var(--text-soft-400); }
+.cond-conta b { font-variant-numeric: tabular-nums; color: var(--text-main-900); font-size: 18px; }
+.cond-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.cond-acoes .btn { flex: 1 1 160px; justify-content: center; }
+
+/* Cockpit: condução, presença e selos */
+.painel-conducao .cond-form { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin: 8px 0; }
+.painel-conducao .cond-form .campo { margin: 0; min-width: 0; }
+.painel-conducao .cond-form input, .painel-conducao .cond-form select { width: 100%; box-sizing: border-box; }
+.cond-auto { display: inline-flex; gap: 6px; align-items: center; font-size: 13.5px; }
+.painel-conducao h3 { margin: 12px 0 6px; font-size: 14px; }
+.cp-pend, .cp-selos ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13.5px; line-height: 19px; }
+.cp-pend li { padding: 8px 10px; border-radius: 10px; background: #fff3d6; color: #6b4600; }
+.cp-selos { margin-top: 10px; }
+.cp-selos summary { cursor: pointer; font-size: 13.5px; font-weight: 600; }
+.cp-selos ul { margin-top: 8px; }
+.cp-lista { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; line-height: 18px; }
+.cp-lista li { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; overflow-wrap: anywhere; }
+.cp-lista .cp-ponto { width: 7px; height: 7px; border-radius: 50%; background: var(--state-success); flex: 0 0 auto; }
+.cp-lista li.off { opacity: .6; }
+.cp-lista li.off .cp-ponto { background: var(--text-soft-400); }
+.cp-ia { padding: 0 6px; border-radius: 999px; background: #fff3d6; color: #6b4600; font-size: 12px; }
+.cp-ia.ok { background: #e0f5e9; color: #0f5530; }
+.cp-prop { margin: .4rem 0 0; padding: 6px 8px; border-radius: 8px; background: var(--bg-weak-100); }
+.cp-vazio { margin: .4rem 0 0; }
+.selo.atencao { background: #fff3d6; color: #6b4600; }
+.mesa-direcao { border: 2px solid var(--game-ouro, #f5a524); }
+
+/* Criar sala: papel de direção */
+.criar-direcao { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.criar-direcao .campo { margin: 0; min-width: 0; }
+.criar-direcao input, .criar-direcao select { width: 100%; box-sizing: border-box; }
+@media (max-width: 720px) {
+  .painel-conducao .cond-form { grid-template-columns: minmax(0, 1fr); }
+}
 }
 

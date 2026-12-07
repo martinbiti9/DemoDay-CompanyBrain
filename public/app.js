@@ -569,6 +569,10 @@
   setInterval(() => {
     const ms = remaining();
     document.querySelectorAll('[data-relogio]').forEach(el => { el.textContent = fmtTime(ms); el.classList.toggle('esgotado', ms !== null && ms < 0); });
+    document.querySelectorAll('[data-alerta-seg]').forEach(el => {
+      const al = S && S.ownerView && S.ownerView.conducao && S.ownerView.conducao.alerta; if (!al) return;
+      el.textContent = String(Math.max(0, Math.ceil((al.ate - (Date.now() + (S.now - receivedAt))) / 1000)));
+    });
     document.querySelectorAll('[data-holofote]').forEach(el => {
       if (!S || !S.game.spotlightAt) return;
       const left = 120000 - (Date.now() + (S.now - receivedAt) - S.game.spotlightAt);
@@ -688,7 +692,7 @@
       <form class="criar" id="form-criar">
         <div class="criar-cabeca">
           <h1>Criar uma sala</h1>
-          <p class="muted">Você faz o papel de CEO. Cada mesa recebe um código e a partida fica salva na sua conta.</p>
+          <p class="muted">Você faz o papel de direção. Cada mesa recebe um código e a partida fica salva na sua conta.</p>
         </div>
         <div class="painel criar-painel">
           <div class="campo criar-nome"><label for="nome">Nome da sessão</label><input id="nome" required maxlength="80" value="Sessão Company Brain"></div>
@@ -708,8 +712,14 @@
           </fieldset>
           <div class="criar-opcoes">
             <label class="criar-agentes"><input type="checkbox" id="agentes" checked><span>Agentes de IA nas mesas sem pessoas</span></label>
-            <details class="criar-ajuda"><summary>Como funcionam as mesas sem pessoas</summary>
+            <details class="criar-ajuda criar-ajuda-mesas"><summary>Como funcionam as mesas sem pessoas</summary>
               <p class="dica">Cada mesa desmarcada é jogada por um agente de IA: ele lê a carta e as fontes, decide e salva os artefatos com dados sintéticos em cada etapa, para nenhum processo quebrar. Com a opção desligada, essas mesas recebem os dados sintéticos automáticos da AfroConnect. Mesa marcada sem aparelho conectado também recebe dados sintéticos. Sem nenhuma mesa marcada, os quatro agentes jogam e você assiste como CEO.</p>
+            </details>
+            <details class="criar-ajuda criar-dir"><summary id="dir-criar-resumo">Direção: CEO · substituta Pós-Vendas</summary>
+            <div class="criar-direcao">
+            <div class="campo"><label for="dir-criar-nome">Papel de direção</label><input id="dir-criar-nome" list="dir-criar-nomes" maxlength="40" value="CEO"><datalist id="dir-criar-nomes">${['CEO', 'Diretoria', 'Gestor de produto', 'CRO', 'COO', 'Gerente de operações', 'Head comercial'].map(n => `<option value="${n}">`).join('')}</datalist></div>
+            <div class="campo"><label for="dir-criar-sub">Mesa que substitui a direção</label><select id="dir-criar-sub"><option value="">Nenhuma</option>${AREAS.map((k, i) => `<option value="${k}" ${k === 'cs' ? 'selected' : ''}>${['Comercial', 'Operações', 'Financeiro', 'Pós-Vendas'][i]}</option>`).join('')}</select></div>
+          </div>
             </details>
           </div>
           <button class="btn primario criar-enviar" type="submit">Criar sala e gerar códigos</button>
@@ -724,12 +734,17 @@
         : n === 0 ? (ag ? 'Os quatro agentes de IA jogam e você assiste como CEO.' : 'Nenhuma mesa com pessoas: as quatro recebem dados sintéticos.')
         : `${n} ${n === 1 ? 'mesa' : 'mesas'} com pessoas e ${resto} com ${outro}.`;
     };
-    app.querySelector('#form-criar').addEventListener('change', resumoCriar);
+    const resumoDir = () => {
+      const n = (app.querySelector('#dir-criar-nome').value || 'CEO').trim() || 'CEO'; const sel = app.querySelector('#dir-criar-sub');
+      app.querySelector('#dir-criar-resumo').textContent = `Direção: ${n} · ${sel.value ? 'substituta ' + sel.options[sel.selectedIndex].text : 'sem mesa substituta'}`;
+    };
+    app.querySelector('#form-criar').addEventListener('change', () => { resumoCriar(); resumoDir(); });
+    app.querySelector('#dir-criar-nome').addEventListener('input', resumoDir);
     resumoCriar();
     app.querySelector('#form-criar').addEventListener('submit', async e => {
       e.preventDefault();
       const name = app.querySelector('#nome').value; const areas = [...app.querySelectorAll('input[name=area]:checked')].map(x => x.value);
-      const r = await (await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, areas, agentes: app.querySelector('#agentes').checked, planB: true }) })).json();
+      const r = await (await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, areas, agentes: app.querySelector('#agentes').checked, planB: true, direcao: { nome: app.querySelector('#dir-criar-nome').value, substituta: app.querySelector('#dir-criar-sub').value || null } }) })).json();
       owner.set({ id: r.id, key: r.ownerKey, name });
       if (r.persist) {
         await persistRoomNow(r.persist, r.ownerKey, { silent: true });
@@ -903,10 +918,71 @@
     return `<ul class="checks">${list.map(c => `<li class="${c.ok ? 'ok' : ''}"><span>${esc(c.nome)}</span><span class="selo ${c.ok ? 'ok' : ''}">${c.ok ? 'encontrado' : 'aguardando'}</span></li>`).join('')}</ul>`;
   }
 
+  // ---------- Condução automática e direção ----------
+  function alertaConducao(r) {
+    const al = r.path === 'sala' && S && S.role === 'owner' && S.ownerView && S.ownerView.conducao && S.ownerView.conducao.alerta;
+    let el = document.getElementById('cond-modal');
+    if (!al) { if (el) el.remove(); return; }
+    const pend = al.pendentes || [];
+    const key = `${al.stageIndex}-${al.desde}-${pend.join(',')}`;
+    if (!el) {
+      el = document.createElement('div'); el.id = 'cond-modal'; el.className = 'cond-modal';
+      el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'cond-tit');
+      document.body.appendChild(el);
+    }
+    if (el.dataset.key === key) return;
+    el.dataset.key = key;
+    const min = Math.max(1, Math.round((S.ownerView.conducao.estouroMs || 180000) / 60000));
+    el.innerHTML = `<div class="cond-caixa">
+      <p class="cond-etapa">${esc(al.stageTitulo)}</p>
+      <h2 id="cond-tit">A etapa passou ${min} min do tempo</h2>
+      <p>${pend.length ? `Sem decisão: <b>${pend.map(k => esc(areaNome(S, k))).join(', ')}</b>.` : 'Todas as mesas com pessoas já decidiram.'}</p>
+      <p class="cond-conta">A sala avança sozinha em <b data-alerta-seg>${Math.max(0, Math.ceil((al.ate - (Date.now() + (S.now - receivedAt))) / 1000))}</b> s${pend.length ? '; as mesas sem decisão ficam como pendência no seu cockpit' : ''}.</p>
+      <div class="cond-acoes"><button type="button" class="btn grande" data-act="cond-aguardar">Aguardar mais ${min} min</button><button type="button" class="btn primario grande" data-act="cond-continuar">Continuar agora</button></div>
+    </div>`;
+    const b = el.querySelector('[data-act=cond-continuar]'); if (b) b.focus();
+  }
+  const ORIGEM_NOME = { colado: 'colado da IA', link: 'link da IA', conector: 'conector da IA', agente: 'agente de IA', app: 'no app' };
+  function origemDecisao(d) {
+    if (!d) return '';
+    const partes = [];
+    if (d.via && d.via !== 'app' && d.via !== 'agente') partes.push(`via ${esc(d.ia || 'IA')} (${esc(ORIGEM_NOME[d.via] || d.via)})`);
+    if (d.foraDoPrazo) partes.push('<span class="selo atencao">fora do prazo</span>');
+    return partes.length ? ` <span class="small muted">${partes.join(' · ')}</span>` : '';
+  }
+  function cockpitPessoas(k) {
+    const ov = S.ownerView || {}; const pes = (ov.pessoas || {})[k]; const prop = (ov.propostas || {})[k];
+    if (!pes || !pes.pessoas.length) return '<p class="small muted cp-vazio">Ninguém fez check-in nesta mesa.</p>';
+    const nomeP = x => ({ lider: 'Líder', piloto: 'Piloto', guardiao: 'Guardião', auditor: 'Auditor', portavoz: 'Porta-voz' }[x] || x);
+    return `<ul class="cp-lista">${pes.pessoas.map(p => `<li class="${p.online ? '' : 'off'}"><span class="cp-ponto" aria-hidden="true"></span><b>${esc(p.primeiroNome)}</b> <span class="muted">${esc(p.papeis.map(nomeP).join(', '))}${pes.lider && pes.lider.id === p.id && pes.lider.substituta ? ' (liderança substituta)' : ''}</span>${p.ia ? ` <span class="cp-ia ${p.ia.confirmada ? 'ok' : ''}">${esc(p.ia.nome)} ${p.ia.confirmada ? 'confirmada' : 'aguardando'}</span>` : ''}${p.online ? '' : ' <span class="small muted">offline</span>'}</li>`).join('')}</ul>
+      ${prop ? `<p class="small cp-prop">Proposta de ${esc(prop.autor || 'participante')}${prop.ia ? ` via ${esc(prop.ia)}` : ''} aguardando a liderança: ${esc(prop.opcao || prop.texto)}</p>` : ''}`;
+  }
+  function painelConducao() {
+    const ov = S.ownerView || {}; const c = ov.conducao || {}; const d = ov.direcao || { nome: 'CEO', nomes: [] };
+    const opcMesa = (sel, vazio) => `<option value="">${vazio}</option>${AREAS.map(k => `<option value="${k}" ${sel === k ? 'selected' : ''}>${esc(areaNome(S, k))}</option>`).join('')}`;
+    const pend = (c.pendencias || []).filter(p => !p.resolvidaEm);
+    const selos = (ov.selos || []).slice(-10).reverse();
+    const exercida = d.exercidaPor ? `Mesa ${esc(areaNome(S, d.exercidaPor))}, por substituição` : 'você (mediador)';
+    return `<div class="painel painel-conducao"><h2>Condução da sala</h2>
+      <p class="small">Direção: <b>${esc(d.nome)}</b>, exercida por ${exercida}.</p>
+      <div class="cond-form">
+        <div class="campo"><label for="dir-nome">Nome do papel de direção</label><input id="dir-nome" list="dir-nomes" maxlength="40" value="${esc(d.nome)}"><datalist id="dir-nomes">${(d.nomes || []).map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
+        <div class="campo"><label for="dir-sub">Mesa substituta</label><select id="dir-sub">${opcMesa(d.substituta, 'Nenhuma')}</select></div>
+        <div class="campo"><label for="dir-seg">Segunda opção</label><select id="dir-seg">${opcMesa(d.segunda, 'Nenhuma')}</select></div>
+      </div>
+      <div class="linha-acoes"><button type="button" class="btn mini" data-act="dir-salvar">Salvar direção</button>
+        ${d.exercidaPor ? '<button type="button" class="btn mini" data-act="dir-retomar">Retomar a direção</button>' : (d.substituta ? `<button type="button" class="btn mini" data-act="dir-passar" ${(ov.podeDirigir || {})[d.substituta] ? '' : 'disabled title="A mesa substituta precisa estar ativa e com pessoas"'}>Passar a direção para ${esc(areaNome(S, d.substituta))}</button>` : '')}
+        <label class="cond-auto"><input type="checkbox" data-act="cond-auto" ${c.autoConducao ? 'checked' : ''}> Condução automática</label></div>
+      <p class="dica">Com a condução automática, 3 min depois do tempo você recebe um alerta de 30 s; sem resposta, a sala avança e as mesas sem decisão ficam pendentes aqui. Se a direção não decidir no Checkpoint, a liderança da mesa substituta decide com o selo "decisão por substituição". Agente de IA nunca decide.</p>
+      ${pend.length ? `<h3>Pendências</h3><ul class="cp-pend">${pend.map(p => `<li><b>${esc(areaNome(S, p.area))}</b> sem decisão em ${esc(p.stageTitulo)} <span class="small muted">${p.origem === 'automatico' ? 'avanço automático' : 'mediador avançou'} às ${hora(p.desde)}</span></li>`).join('')}</ul>` : ''}
+      ${selos.length ? `<details class="cp-selos"><summary>Selos e mudanças de liderança (${(ov.selos || []).length})</summary><ul>${selos.map(x => `<li><span class="small muted">${hora(x.at)}</span> ${x.mesa ? `<b>${esc(areaNome(S, x.mesa))}:</b> ` : ''}${esc(x.texto)}</li>`).join('')}</ul></details>` : ''}
+    </div>`;
+  }
+
   function salaControle() {
     const st = S.stage; const ov = S.ownerView || {};
     const agora = st ? `<div class="painel"><div class="etapa-cabeca" style="--area:var(--ouro)"><div class="rotulo">${esc(st.rodada)}, ${esc(st.fase)}</div><h2>${esc(st.titulo)}</h2></div>
-        <h3>Você, como CEO</h3><ol class="passos" style="--area:var(--ceo)">${(st.ceo || []).map(p => `<li>${esc(p)}</li>`).join('')}</ol>
+        <h3>Você, como ${esc((S.direcao && S.direcao.nome) || 'CEO')}</h3><ol class="passos" style="--area:var(--ceo)">${(st.ceo || []).map(p => `<li>${esc(p)}</li>`).join('')}</ol>
         ${(ov.cartas || []).filter(c => (st.cartas || []).includes(c.id)).map(c => `<details class="prompt"><summary>Carta ${c.id}: ${esc(c.titulo)} <span class="selo ok">entregue a ${c.para.map(k => areaNome(S, k)).join(', ')}</span></summary><pre>${c.fala ? esc('Fala do CEO: ' + c.fala) + '\n\n' : ''}${esc(c.texto)}</pre></details>`).join('')}
       </div>
       <div class="conceito" style="margin-top:1rem"><h3>${esc(st.conceito.nome)}</h3><p>${esc(st.conceito.texto)}</p><p class="pergunta">${esc(st.conceito.pergunta)}</p></div>`
@@ -922,7 +998,8 @@
       return `<div class="ms" style="--c:${COR[k]}"><div class="ms-head"><h3>${esc(S.areas[k].nome)}</h3>${ia ? agenteSelo() : isSynth ? `<span class="selo synth-selo">${synthTag}</span>` : ''}</div><div class="small muted">${ia ? 'operada por agente de IA' : `${m.online} aparelho(s)`} · ${S.brain.porArea[k] || 0} arquivo(s)</div>
         ${ia ? agenteFeed(k, 3, false) : ''}
         ${ck.length ? `<div style="margin:.4rem 0"><span class="selo ${ok === ck.length ? 'ok' : ''}">${ok} de ${ck.length} entregas</span></div>${checksHtml(ck)}` : '<p class="small muted" style="margin-top:.4rem">Sem entregas nesta etapa.</p>'}
-        ${st ? `<p class="small" style="margin-top:.5rem"><strong>Decisão ${ia ? 'do agente' : 'do time'}:</strong> ${dTxt ? esc(dTxt) : '<span class="muted">ainda não registrada</span>'}</p>` : ''}
+        ${st ? `<p class="small" style="margin-top:.5rem"><strong>Decisão ${ia ? 'do agente' : 'do time'}:</strong> ${dTxt ? esc(dTxt) + origemDecisao(dAgora) : '<span class="muted">ainda não registrada</span>'}</p>` : ''}
+        ${ia ? '' : cockpitPessoas(k)}
         ${st && st.id === 'pitch' ? `<button class="btn mini ${S.game.spotlight === k ? 'primario' : ''}" style="margin-top:.5rem" data-spot="${k}">${S.game.spotlight === k ? 'No telão agora' : 'Chamar para o pitch'}</button>` : ''}
       </div>`; }).join('')}</div>`;
     const orders = S.orders || [];
@@ -937,13 +1014,13 @@
     const hasSynth = AREAS.some(k => S.mesas[k] && (S.mesas[k].synthetic || !S.mesas[k].active || S.mesas[k].online <= 0));
     return `<div class="grade-2 grade-controle">
         <div>${agora}</div>
-        <div><div class="painel"><h2>Mesas nesta etapa</h2>${mesas}</div>
+        <div>${painelConducao()}<div class="painel"><h2>Mesas nesta etapa</h2>${mesas}</div>
           <div class="painel"><h2>Company Brain</h2><p class="small muted">${b.lastScan ? `Última leitura às ${hora(b.lastScan)}` : 'Ainda não lido'} · ${b.total} arquivo(s)${b.error ? ` · <span style="color:var(--alerta)">${esc(b.error)}</span>` : ''}</p>
             <div class="linha-acoes"><button class="btn mini" data-act="scan">Ler agora</button>${hasSynth && st ? '<button class="btn mini" data-act="synthetic">Gerar sintéticos da etapa</button>' : ''}<label class="small" style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" data-act-check="planB" ${S.game.planB ? 'checked' : ''}> Plano B com IA do app (colar e salvar no Second Brain)</label></div>
             ${(S.parseErrors || []).length ? `<div class="aviso small"><strong>Registros com problema:</strong><br>${S.parseErrors.slice(0, 6).map(e => `${esc(e.file)}: ${esc(e.erro)}`).join('<br>')}</div>` : ''}
           </div></div>
       </div>
-      <div class="painel" style="margin-top:1rem"><h2>Decisões do CEO</h2>${dec}</div>
+      <div class="painel" style="margin-top:1rem"><h2>Decisões de ${esc((S.direcao && S.direcao.nome) || 'CEO')}</h2>${(S.ownerView && S.ownerView.direcao && S.ownerView.direcao.exercidaPor) ? `<div class="aviso small">A direção está com a Mesa ${esc(areaNome(S, S.ownerView.direcao.exercidaPor))} por substituição. Retome a direção em Condução da sala para registrar daqui.</div>` : ''}${dec}</div>
       ${extrasPanel()}
       <div class="painel"><h2>Linha do tempo</h2>${timelineHtml()}</div>`;
   }
@@ -1138,6 +1215,22 @@
     </div>`;
   }
 
+  const dirDraft = {};
+  function mesaDirecaoPainel(a) {
+    const d = S.mesa.direcao; if (!d || !d.exercendo) return '';
+    const orders = S.orders || [];
+    const linhas = orders.length ? orders.map(o => {
+      const cur = (d.decisoes || {})[o.pedido] || {}; const dv = dirDraft[o.pedido] !== undefined ? dirDraft[o.pedido] : (cur.decisao || '');
+      return `<tr><td><b>${esc(o.pedido)}</b></td><td>${esc(o.cliente || '')}</td><td class="n" style="color:${o.margem !== null && o.margem < 0.3 ? 'var(--alerta)' : 'inherit'}">${o.margem === null || o.margem === undefined ? '' : Math.round(o.margem * 100) + '%'}</td>
+        <td><select data-dirdec="${esc(o.pedido)}" ${d.podeRegistrar ? '' : 'disabled'}><option value="">(sem decisão)</option>${['Aprovado', 'Revisar', 'Rejeitado'].map(x => `<option ${dv === x ? 'selected' : ''}>${x}</option>`).join('')}</select></td></tr>`;
+    }).join('') : '';
+    return `<div class="painel mesa-direcao"><h2>Vocês exercem a direção (${esc(d.nome)})</h2>
+      <p class="small">A direção não decidiu no tempo. ${d.podeRegistrar ? 'A liderança da mesa registra as decisões dos pedidos; o registro leva o selo "decisão por substituição".' : 'Só a liderança da mesa registra; proponha pelo time.'}</p>
+      ${orders.length ? `<div class="tabela-rolagem"><table class="tabela"><thead><tr><th>Pedido</th><th>Cliente</th><th class="n">Margem</th><th>Decisão</th></tr></thead><tbody>${linhas}</tbody></table></div>
+      ${d.podeRegistrar ? '<div class="linha-acoes" style="margin-top:.6rem"><button type="button" class="btn primario" data-act="dir-registrar">Registrar decisões da direção</button></div>' : ''}` : '<p class="muted small">Os pedidos aparecem aqui quando as mesas publicarem os registros.</p>'}
+    </div>`;
+  }
+
   function viewMesa() {
     const q = route().q; const qc = (q.get('c') || '').toUpperCase();
     if (qc) { codeStore.set(qc); history.replaceState(null, '', '#/mesa'); }
@@ -1162,7 +1255,7 @@
     patch('m-ia', `IA sugerida: ${esc(a.ia)} · pasta ${esc(a.pasta)} · ${S.mesas[a.key].online} aparelho(s) conectado(s)`);
     patch('m-etapa', S.stage ? esc(S.stage.titulo) : S.game.status === 'ended' ? 'Jogo encerrado' : 'Aguardando o play');
     patch('m-trilha', S.game.stageIndex >= 0 ? trilha(false) : '');
-    patch('m-main', mesaPessoasBarra(a) + mesaMain(a));
+    patch('m-main', mesaPessoasBarra(a) + mesaDirecaoPainel(a) + mesaMain(a));
     patch('m-lado', mesaLado(a));
   }
 
@@ -2178,6 +2271,7 @@
   // ======================= RENDER =======================
   function render() {
     const r = route();
+    alertaConducao(r);
     // Modo apresentação: lâminas em tela cheia, abertas pelo botão "Apresentação" nas telas do mediador.
     if (r.path === 'apresentacao') {
       applyPageMeta({ title: 'Apresentação · Company Brain', description: 'Como a IA usa os dados da empresa: do modelo pré-treinado ao Company Brain.' });
@@ -2428,6 +2522,42 @@
       }
     }
     switch (act) {
+      case 'cond-aguardar':
+      case 'cond-continuar': {
+        const m = document.getElementById('cond-modal'); if (m) m.querySelectorAll('button').forEach(b => { b.disabled = true; });
+        r = await emit('admin:conducao', { acao: act === 'cond-aguardar' ? 'aguardar' : 'continuar' });
+        if (!r.ok) { toast(r.erro || 'Não foi possível'); if (m) m.querySelectorAll('button').forEach(b => { b.disabled = false; }); }
+        else toast(act === 'cond-aguardar' ? 'Mais tempo para a etapa' : 'Etapa avançada');
+        return;
+      }
+      case 'cond-auto': {
+        r = await emit('admin:direcao', { autoConducao: !!t.checked });
+        toast(r.ok ? (t.checked ? 'Condução automática ligada' : 'Condução automática desligada') : (r.erro || 'Não foi possível'));
+        return;
+      }
+      case 'dir-salvar': {
+        const nome = (document.getElementById('dir-nome') || {}).value || 'CEO';
+        const substituta = (document.getElementById('dir-sub') || {}).value || null;
+        const segunda = (document.getElementById('dir-seg') || {}).value || null;
+        r = await emit('admin:direcao', { nome, substituta, segunda });
+        toast(r.ok ? 'Direção salva' : (r.erro || 'Não foi possível salvar'));
+        return;
+      }
+      case 'dir-passar':
+      case 'dir-retomar': {
+        const d = (S.ownerView && S.ownerView.direcao) || {};
+        r = await emit('admin:direcao', { exercidaPor: act === 'dir-retomar' ? 'mediador' : d.substituta });
+        toast(r.ok ? (act === 'dir-retomar' ? 'Você retomou a direção' : 'Direção passada para a mesa substituta') : (r.erro || 'Não foi possível'));
+        return;
+      }
+      case 'dir-registrar': {
+        const rows = Object.entries(dirDraft).filter(([, v]) => v).map(([pedido, decisao]) => ({ pedido, decisao, margem: '' }));
+        if (!rows.length) { toast('Escolha a decisão de pelo menos um pedido'); return; }
+        t.disabled = true; r = await emit('mesa:decisoes-direcao', { rows }); t.disabled = false;
+        if (r.ok) { Object.keys(dirDraft).forEach(k => delete dirDraft[k]); toast('Decisões da direção registradas com o selo de substituição'); }
+        else toast(r.erro || 'Não foi possível registrar');
+        return;
+      }
       case 'assumir-lideranca': {
         r = await emit('mesa:assumir-lideranca');
         toast(r.ok ? 'Você assumiu a liderança da mesa' : (r.erro || 'Não foi possível assumir'));
@@ -2749,6 +2879,7 @@
     }
     if (t.dataset.setupStep && S && S.mesa) { toggleSetupDone(S.mesa, t.dataset.setupStep); render(); return; }
     if (t.dataset.dec) { decisions[t.dataset.dec] = { ...(decisions[t.dataset.dec] || {}), decisao: t.value }; }
+    if (t.dataset.dirdec) dirDraft[t.dataset.dirdec] = t.value;
     if (t.dataset.areaToggle) { const r = await emit('admin:areas', { [t.dataset.areaToggle]: t.checked }); if (!r.ok) toast(r.erro); }
     if (t.dataset.actCheck === 'planB') { const r = await emit('admin:planB', { on: t.checked }); if (!r.ok) toast(r.erro); }
     if (t.dataset.ex === 'registro') extraForm.registro = t.checked;
