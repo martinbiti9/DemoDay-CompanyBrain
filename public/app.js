@@ -343,12 +343,17 @@
     return false;
   }
 
+  let lastPersistComDados = false;
   function scheduleAutoPersist(stateObj) {
     if (!stateObj || stateObj.role !== 'owner' || !stateObj.persist) return;
     const o = owner.get();
     if (!o || o.id !== stateObj.room.id || !o.key) return;
     const sig = persistSig(stateObj.persist);
     if (sig === lastSavedSig) return;
+    // Defesa: se o servidor perdeu os dados (reinício sem disco), não sobrescreve a foto boa da nuvem.
+    const pd = stateObj.persist; const temDados = !!((pd.orders || []).length || (pd.kpis && Object.values(pd.kpis).some(v => typeof v === 'number' && v)));
+    if (temDados) lastPersistComDados = true;
+    else if (lastPersistComDados) return;
     clearTimeout(saveTimer);
     const immediate = stateObj.game && stateObj.game.status === 'ended';
     saveTimer = setTimeout(() => {
@@ -2048,7 +2053,9 @@
     const sugest = (S.perguntas || []).map(p => `<button class="btn mini fantasma" data-ragq="${esc(p)}">${esc(p)}</button>`).join('');
     const r = rag.res;
     const aiRunning = ai.status === 'running';
-    return `<div class="cockpit">
+    // Aviso operacional: só no cockpit do mediador (telão e mesas mostram apenas os números).
+    const avisoBrain = opts.owner && S.brain && (S.brain.vazia || S.brain.restaurada) ? `<div class="aviso" role="status" style="margin-bottom:1rem">${S.brain.vazia ? 'A pasta do Company Brain voltou vazia neste servidor (reinício ou outra instância). Os números abaixo são os últimos lidos e continuam valendo.' : 'Partida restaurada: os números abaixo vêm da última foto salva.'}${true ? ((S.storage && S.storage.provider) === 'local' ? ' A pasta local não sobrevive ao reinício deste servidor; para eventos, use Google Drive, OneDrive ou GitHub, que guardam os arquivos fora do servidor.' : ' Para voltar a ler os arquivos, reconecte a pasta na aba Preparação.') : ''}</div>` : '';
+    return `<div class="cockpit">${avisoBrain}
       <div class="cockpit-cabeca"><div><h2 style="font-size:clamp(1.6rem,3vw,2.3rem)">Cockpit executivo</h2><p class="muted" style="${opts.telao ? 'color:#CFC8EA' : ''}">${allSnaps.length} foto(s) do painel · ${S.brain.total} arquivo(s) no Company Brain${aiRunning ? ' · inferindo indicadores com Gemini…' : ai.updatedAt ? ` · IA atualizada às ${hora(ai.updatedAt)}` : ''}</p></div>
         ${opts.owner && o ? `<div class="linha-acoes"><button type="button" class="btn mini primario" data-act="infer" ${aiRunning ? 'disabled' : ''}>${aiRunning ? 'Inferindo com IA…' : 'Inferir com IA'}</button><a class="btn mini" href="/api/rooms/${S.room.id}/relatorio.csv?k=${o.key}">Baixar pedidos (CSV)</a><a class="btn mini" href="/api/rooms/${S.room.id}/relatorio.json?k=${o.key}">Baixar relatório (JSON)</a></div>` : ''}</div>
       <div class="kpis">${destaque}

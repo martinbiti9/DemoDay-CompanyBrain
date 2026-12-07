@@ -142,6 +142,16 @@ async function scan(room, force, opts = {}) {
   try {
     const p = makeProvider(room);
     const files = await p.list();
+    // Uma partida nunca apaga todos os arquivos. Se a pasta volta vazia depois de ter tido arquivos, é o
+    // armazenamento que sumiu (servidor reiniciado sem disco, outra instância, pasta trocada): o painel
+    // mantém o que já tinha em vez de zerar os indicadores.
+    if (!files.length && room.brain.files.length) {
+      const msg = 'A pasta do Company Brain voltou vazia neste servidor (reinício ou outra instância). O cockpit mantém os últimos dados lidos; reconecte a pasta para voltar a ler arquivos novos.';
+      if (room.brain.error !== msg) log(room, 'erro', msg);
+      room.brain.error = msg; room.brain.vazia = true;
+      return;
+    }
+    room.brain.vazia = false;
     const seen = room.brain.seen || (room.brain.seen = {});
     room._texts = room._texts || {};
     const list = [];
@@ -217,6 +227,11 @@ async function inferMetrics(room, { force = false, silentError = false, onUpdate
 }
 
 function derive(room) {
+  // Sala restaurada da nuvem: a foto traz os indicadores, mas os textos dos arquivos ainda não foram lidos.
+  // Recalcular agora zeraria o cockpit; espera a primeira leitura com texto.
+  const temTexto = room.brain.files.some(f => room._texts && room._texts[f.path] && room._texts[f.path].text);
+  if (!temTexto && room._restaurada && room.derived && (room.derived.kpis || (room.derived.orders || []).length)) return;
+  if (temTexto) room._restaurada = false;
   const registros = []; const supplementary = []; const learnings = []; const parseErrors = [];
   for (const f of room.brain.files) {
     const t = room._texts[f.path] && room._texts[f.path].text;
@@ -1028,7 +1043,7 @@ function publicState(room, role, area, pid) {
     game: { status: room.game.status, stageIndex: room.game.stageIndex, remainingMs: remaining(room), stageMin: st ? st.min : null, spotlight: room.game.spotlight, spotlightAt: room.game.spotlightAt, planB: room.game.planB, telaoGrafo: !!room.game.telaoGrafo, delivered: Object.keys(room.game.delivered), stageBusy: stageLocks.has(room.id) },
     stages: list.map(s => ({ id: s.id, titulo: s.titulo, rodada: s.rodada, fase: s.fase, min: s.min, conceito: s.conceito, extra: s.extra || null })),
     stage: st ? { id: st.id, titulo: st.titulo, rodada: st.rodada, fase: st.fase, min: st.min, conceito: st.conceito, ceo: st.ceo, cartas: st.cartas || [], extra: st.extra || null } : null,
-    brain: { lastScan: room.brain.lastScan, error: room.brain.error, scanning: room.brain.scanning, total: room.brain.files.length, porArea: Object.fromEntries([...C.AREA_KEYS, 'ceo'].map(k => [k, room.brain.files.filter(f => f.area === k && !['kit', 'carta', 'decisao'].includes(f.kind)).length])) },
+    brain: { lastScan: room.brain.lastScan, error: room.brain.error, vazia: !!room.brain.vazia, restaurada: !!room._restaurada, scanning: room.brain.scanning, total: room.brain.files.length, porArea: Object.fromEntries([...C.AREA_KEYS, 'ceo'].map(k => [k, room.brain.files.filter(f => f.area === k && !['kit', 'carta', 'decisao'].includes(f.kind)).length])) },
     files: filesFor(room, role, area),
     checks: st ? room.derived.checks[st.id] : null,
     allChecks: room.derived.checks,

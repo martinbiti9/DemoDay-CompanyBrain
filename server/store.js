@@ -169,6 +169,8 @@ function restoreRoom(snap) {
     decisions: snap.decisions && typeof snap.decisions === 'object' ? { ...snap.decisions } : {},
     teamDecisions: Array.isArray(snap.teamDecisions) ? snap.teamDecisions.slice(0, 120) : [],
     _texts: {},
+    // Até a primeira leitura com texto, o cockpit mostra os indicadores da foto (ver derive em game.js).
+    _restaurada: true,
   };
   rooms.set(id, room); save();
   return { room, alreadyLoaded: false };
