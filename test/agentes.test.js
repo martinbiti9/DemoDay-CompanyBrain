@@ -86,7 +86,7 @@ test('partida mista: os agentes trabalham com o que a mesa humana salvou e com f
   const { owner, r, root, state } = await sala('mista', { areas: ['com'] });
   assert.deepEqual(C.AREA_KEYS.map(k => r.mesas[k].agente), [false, true, true, true]);
   assert.ok((await emit(owner, 'admin:start')).ok);
-  for (let i = 0; i < 3; i++) { await until(agentesProntos(r, ['ops', 'fin', 'cs'])); await emit(owner, 'admin:next'); }
+  for (let i = 0; i < 2; i++) { await until(agentesProntos(r, ['ops', 'fin', 'cs'])); await emit(owner, 'admin:next'); }
   // R1: o Comercial humano registra só 2 propostas, com outros números
   await until(agentesProntos(r, ['ops', 'fin', 'cs']));
   fs.writeFileSync(path.join(root, '01_Comercial', 'R1 - Registro Comercial.md'), '```registro\npedido;cliente;qtd;preco;desconto;prazo;status\nPED-001;Instituto Horizonte;200;150;5;10;Proposta\nPED-002;Feira Livre;80;150;0;10;Proposta\n```');
@@ -108,7 +108,7 @@ test('fonte ausente: o agente segue com a regra do Manual e registra a lacuna', 
   // O Comercial tem gente e aparelho conectado, mas não salva nada: a fonte do Comercial fica ausente.
   const com = client(url); assert.equal((await emit(com, 'hello', { code: r.mesas.com.code })).area, 'com');
   assert.ok((await emit(owner, 'admin:start')).ok);
-  for (let i = 0; i < 4; i++) { await until(agentesProntos(r, ['ops', 'fin', 'cs'])); await emit(owner, 'admin:next'); }
+  for (let i = 0; i < 3; i++) { await until(agentesProntos(r, ['ops', 'fin', 'cs'])); await emit(owner, 'admin:next'); }
   await until(agentesProntos(r, ['ops', 'fin', 'cs']));
   const atividade = r.agentes.ops.atividade.map(a => a.text).join(' ');
   assert.match(atividade, /Fonte ausente: R1 - Registro Comercial\.md; segue com a regra do Manual/);
@@ -142,7 +142,7 @@ test('o mediador troca pessoas e agente no meio da etapa; a pausa segura os agen
   await emit(owner, 'admin:next'); await wait(5);
   assert.ok((await emit(owner, 'admin:operador', { area: 'cs', agente: false })).ok);
   await wait(300);
-  assert.ok(!fs.existsSync(path.join(root, '04_PosVendas', '00 - Check-in Mesa 4.md')), 'a mesa voltou para as pessoas');
+  assert.ok(!fs.readdirSync(path.join(root, '04_PosVendas')).some(n => /^R1\b/.test(n)), 'a mesa voltou para as pessoas');
   assert.equal(r.agentes.cs.estado, 'parado');
   aparelhos.forEach(c => c.close());
   owner.close();
@@ -165,7 +165,7 @@ test('com IA configurada, o agente pede o texto dos documentos à IA; os registr
   try {
     const { owner, r, root } = await sala('com-ia', { areas: [] });
     assert.ok((await emit(owner, 'admin:start')).ok);
-    for (let i = 0; i < 4; i++) { await until(agentesProntos(r, C.AREA_KEYS)); if (i < 3) await emit(owner, 'admin:next'); }
+    for (let i = 0; i < 3; i++) { await until(agentesProntos(r, C.AREA_KEYS)); if (i < 2) await emit(owner, 'admin:next'); }
     const mapa = fs.readFileSync(path.join(root, '01_Comercial', '00 - Mapa da área.md'), 'utf8');
     assert.match(mapa, /autor: agente IA da Mesa 1 Comercial \(IA openai · mock · dados sintéticos\)/);
     assert.match(mapa, /Texto escrito pela IA do agente/);

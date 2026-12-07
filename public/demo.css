@@ -59,7 +59,7 @@
 .demo-controls { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .demo-controls .btn { white-space: nowrap; }
 
-.demo-steps-rail { display: grid; grid-template-columns: repeat(10, minmax(92px, 1fr)); gap: .35rem; overflow-x: auto; padding-bottom: .15rem; }
+.demo-steps-rail { display: grid; grid-template-columns: repeat(9, minmax(92px, 1fr)); gap: .35rem; overflow-x: auto; padding-bottom: .15rem; }
 .demo-step-btn { appearance: none; border: 1px solid var(--linha); background: var(--papel); color: var(--tinta-2); border-radius: var(--r-m); padding: .42rem .55rem; text-align: left; cursor: pointer; display: grid; gap: .1rem; transition: border-color .15s ease, background .15s ease, color .15s ease; }
 .demo-step-btn:hover { border-color: var(--tinta); color: var(--tinta); }
 .demo-step-btn .num { font-size: .72rem; font-weight: 700; opacity: .78; }

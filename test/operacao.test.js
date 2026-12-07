@@ -147,7 +147,7 @@ test('operação completa: rodadas sem dependência interna, decisões dos times
     await wait(250);
   }
 
-  assert.deepEqual(visited, ['abertura', 'prova1', 'conexao', 'r1', 'r2', 'ex1', 'ceo', 'r3', 'ex2', 'r4', 'pitch', 'cockpit']);
+  assert.deepEqual(visited, ['abertura', 'prova1', 'r1', 'r2', 'ex1', 'ceo', 'r3', 'ex2', 'r4', 'pitch', 'cockpit']);
   for (const [sid, porArea] of Object.entries(st.allChecks)) for (const k of AREAS) assert.ok(porArea[k].every(c => c.ok), `${sid}/${k} completo no fim`);
 
   const k = st.kpis;

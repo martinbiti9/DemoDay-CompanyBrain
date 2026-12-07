@@ -11,7 +11,7 @@ test('toda etapa tem passos, prompt, arquivo e pergunta para o time nas quatro m
     assert.ok(ins.decisao && ins.decisao.pergunta, `${st.id}/${k}: pergunta para o time`);
     for (const sv of ins.salvar) assert.ok(new RegExp(sv.match, 'i').test(sv.nome), `${st.id}/${k}: ${sv.nome} combina com a própria regra`);
   }
-  assert.equal(C.STAGES.reduce((s, x) => s + x.min, 0), 70);
+  assert.equal(C.STAGES.reduce((s, x) => s + x.min, 0), 68);
 });
 
 test('cada rodada: uma carta por mesa, fontes só de rodadas anteriores e nenhum arquivo de outra mesa da mesma rodada', () => {

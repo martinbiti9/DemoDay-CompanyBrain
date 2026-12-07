@@ -48,7 +48,7 @@
   const COPY = new Map(); const COPY_IDS = new Map(); let copyN = 0;
   const copyId = text => { let id = COPY_IDS.get(text); if (!id) { id = 'c' + (++copyN); COPY_IDS.set(text, id); COPY.set(id, text); } return id; };
 
-  const SETUP_STEPS = ['roles', 'manual', 'install'];
+  const SETUP_STEPS = ['manual', 'install'];
   function setupStorageKey(a) { return `cb_setup_${S && S.room ? S.room.id : 'x'}_${a.key}`; }
   function getSetupDone(a) {
     try { const j = JSON.parse(localStorage.getItem(setupStorageKey(a)) || '{}'); return j && typeof j === 'object' ? j : {}; } catch { return {}; }
@@ -1121,18 +1121,9 @@
       </div>` : ''}
 
       <ol class="setup-steps">
-        <li class="setup-step ${done.roles ? 'done' : ''}">
-          <div class="setup-step-top">
-            <div class="setup-step-title"><span class="setup-num num">01</span><h4>Definir os papéis da mesa (humanos dialogam, IA grava no Second Brain)</h4></div>
-            ${checkBtn('roles', 'Marcar etapa')}
-          </div>
-          <p class="setup-step-desc">As pessoas da mesa focam em dialogar, debater e decidir; ao enviar as falas para a IA, é o modelo de IA quem manipula e insere os dados no repositório de Second Brain definido na preparação:</p>
-          <dl class="setup-roles">${roles.map(r => `<div><dt>${esc(r.nome)}</dt><dd>${esc(r.funcao)}</dd></div>`).join('')}</dl>
-        </li>
-
         <li class="setup-step ${done.manual ? 'done' : ''}">
           <div class="setup-step-top">
-            <div class="setup-step-title"><span class="setup-num num">02</span><h4>Conectar o repositório de Second Brain (ou anexar o Manual) na conversa oficial</h4></div>
+            <div class="setup-step-title"><span class="setup-num num">01</span><h4>Conectar o repositório de Second Brain (ou anexar o Manual) na conversa oficial</h4></div>
             ${checkBtn('manual', 'Marcar etapa')}
           </div>
           <p class="setup-step-desc">${esc(connText)}</p>
@@ -1144,7 +1135,7 @@
 
         <li class="setup-step ${done.install ? 'done' : ''}">
           <div class="setup-step-top">
-            <div class="setup-step-title"><span class="setup-num num">03</span><h4>Colar o Setup da área e conferir o feedback para o Piloto</h4></div>
+            <div class="setup-step-title"><span class="setup-num num">02</span><h4>Colar o Setup da área e conferir o feedback para o Piloto</h4></div>
             ${checkBtn('install', 'Marcar etapa')}
           </div>
           <p class="setup-step-desc">Envie o prompt abaixo na <strong>conversa oficial da mesa (Conversa B)</strong>. Ele configura o modelo de IA para entender que a mesa dialoga e decide enquanto a própria IA manipula e grava os dados no repositório (<code>&lt;RAIZ&gt;/${esc(a.pasta)}</code>), sempre encerrando com um bloco de <strong>Feedback para o Piloto</strong>. A IA está pronta quando responder:</p>
@@ -1526,12 +1517,11 @@
     const cartasAntigas = (a.cartas || []).filter(c => !(st.cartas || []).includes(c.id));
     const showSetupDefaultOpen = st.id === 'abertura';
     const isProva1 = st.id === 'prova1';
-    const isCheckin = st.id === 'conexao';
-
-    if (isProva1 || isCheckin) {
+    if (isProva1) {
       return `<div class="etapa-cabeca"><div class="rotulo">${esc(st.rodada)}, ${esc(st.fase)}</div><h2>${esc(st.titulo)}</h2></div>
-        ${isProva1 ? mesaProva1Lab(a) : mesaCheckinLab(a)}
-        ${isProva1 ? `<div class="painel">${mesaPlanBBox(a, ins, ck)}</div>` : ''}
+        ${mesaProva1Lab(a)}
+        ${mesaCheckinLab(a)}
+        <div class="painel">${mesaPlanBBox(a, ins, ck)}</div>
         ${mesaSetupGuide(a, { defaultOpen: false })}
         <div class="conceito" style="margin-top:1rem"><h3>Aprendizado da etapa: ${esc(st.conceito.nome)}</h3><p>${esc(st.conceito.texto)}</p><p class="pergunta">Para apresentar: ${esc(st.conceito.pergunta)}</p></div>`;
     }
@@ -1595,7 +1585,7 @@
     return `<div class="painel"><h3>Entregas no Second Brain</h3>
         <p class="small">Pasta da mesa: <strong>${esc(a.pasta)}</strong>. Peça à IA para salvar lá ou cole a resposta no <strong>Plano B</strong> no final da etapa.</p>
         ${st && st.id !== 'cockpit' ? checksHtml(ck) : '<p class="small muted">Nada pendente.</p>'}
-        ${S.game.planB && st && st.id !== 'conexao' ? `<div style="margin-top:.65rem"><button type="button" class="btn mini primario" data-act="scroll-planb">Abrir Plano B (IA do app)</button></div>` : ''}
+        ${S.game.planB && st ? `<div style="margin-top:.65rem"><button type="button" class="btn mini primario" data-act="scroll-planb">Abrir Plano B (IA do app)</button></div>` : ''}
         ${(S.parseErrors || []).length ? `<div class="aviso small">${S.parseErrors.slice(0, 4).map(e => `${esc(e.file.split('/').pop())}: ${esc(e.erro)}`).join('<br>')}</div>` : ''}
       </div>
       <div class="painel"><h3>Recuperar do Company Brain</h3>
@@ -1677,7 +1667,7 @@
     });
   }
   function stageOfLearning(l) {
-    const n = l.name || ''; if (/check[\s_-]?in/i.test(n)) return 'conexao'; if (/pitch/i.test(n)) return 'pitch';
+    const n = l.name || ''; if (/check[\s_-]?in/i.test(n)) return 'prova1'; if (/pitch/i.test(n)) return 'pitch';
     return ({ 1: 'r1', 2: 'r2a', 3: 'r2b', 4: 'r3' })[Math.floor(l.rank)] || 'r1';
   }
 
@@ -2446,7 +2436,7 @@
         t.disabled = false; t.textContent = orig;
         if (r.ok) {
           if (r.error) toast('Erro ao ler Company Brain: ' + r.error);
-          else if (S && S.stage && S.stage.id === 'conexao') toast(r.checkinOk ? 'Check-in encontrado no Company Brain!' : 'Leitura concluída · arquivo de check-in ainda não encontrado.');
+          else if (S && S.stage && S.stage.id === 'prova1') toast(r.checkinOk ? 'Check-in encontrado no Company Brain!' : 'Leitura concluída · arquivo de check-in ainda não encontrado.');
           else toast('Leitura do Company Brain atualizada');
         } else toast(r.erro || 'Não foi possível ler o Company Brain');
         return;

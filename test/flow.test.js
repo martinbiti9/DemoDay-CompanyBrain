@@ -45,10 +45,9 @@ test('fluxo completo com pasta local: códigos, play, cartas, decisão do time, 
   assert.match(ghPrompt, /repositório acme\/brain, branch main, pasta raiz esperada: turma-1/);
 
   assert.ok((await emit(owner, 'admin:start')).ok);
-  await emit(owner, 'admin:next'); // prova1
-  await emit(owner, 'admin:next'); // conexao (Check-in)
+  await emit(owner, 'admin:next'); // prova1 (Prova 1 e conexão da IA, com o check-in)
   await wait(250);
-  assert.equal(st.stage.id, 'conexao');
+  assert.equal(st.stage.id, 'prova1');
   assert.ok(so.mesa.checkinPrompt && so.mesa.checkinFile === '00 - Check-in Mesa 2.md', 'mesa recebe prompt e nome do arquivo de check-in');
   assert.equal((await emit(ops, 'mesa:checkin', { text: 'curto' })).ok, false, 'rejeita check-in vazio/curto');
   assert.equal((await emit(ops, 'mesa:checkin', { text: so.mesa.checkinPrompt })).ok, false, 'rejeita quando mesa cola o prompt em vez da resposta da IA');
@@ -62,8 +61,8 @@ test('fluxo completo com pasta local: códigos, play, cartas, decisão do time, 
   assert.equal(scanRes.checkinOk, true);
   await emit(owner, 'admin:scan');
   await wait(250);
-  assert.equal(st.checks.ops[0].ok, true, 'check-in de Operações encontrado');
-  assert.equal(st.checks.com[0].ok, true, 'check-in com espaço no nome também é encontrado');
+  assert.equal(st.checks.ops.find(c => /check-in/i.test(c.nome)).ok, true, 'check-in de Operações encontrado');
+  assert.equal(st.checks.com.find(c => /check-in/i.test(c.nome)).ok, true, 'check-in com espaço no nome também é encontrado');
 
   await emit(owner, 'admin:next'); // r1
   await wait(300);
@@ -80,7 +79,7 @@ test('fluxo completo com pasta local: códigos, play, cartas, decisão do time, 
   assert.ok((await emit(ops, 'mesa:decisao', { opcao: op, porque: 'cobre a previsão' })).ok);
   await wait(300);
   assert.equal(so.mesa.decisao.opcao, op);
-  const decFile = path.join(root, '02_Operacoes', 'Decisões do time', '04 - Rodada 1 vender e preparar.md');
+  const decFile = path.join(root, '02_Operacoes', 'Decisões do time', '03 - Rodada 1 vender e preparar.md');
   assert.match(fs.readFileSync(decFile, 'utf8'), /Por quê: cobre a previsão/);
   assert.equal(st.decididas.ops, true); assert.equal(st.decididas.com, false);
   assert.equal(st.checks.ops.length, 2, 'o arquivo de decisão não conta como entrega');

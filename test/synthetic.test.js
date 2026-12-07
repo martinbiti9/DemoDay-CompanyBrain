@@ -129,7 +129,6 @@ test('integração Socket.IO: mesa conectada permanece humana enquanto desmarcad
 
   // Avança até R1: Comercial humana publica apenas PED-001; ops/fin/cs recebem R1 sintético
   await emit(owner, 'admin:next'); // prova1
-  await emit(owner, 'admin:next'); // conexao
   await emit(owner, 'admin:next'); // r1
   await wait(300);
 

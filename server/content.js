@@ -670,7 +670,7 @@ function rodadaMesa(spec) {
 // ---------------- ETAPAS ----------------
 const STAGES = [
   {
-    id: 'abertura', rodada: 'Abertura', titulo: 'O que é um Company Brain', fase: 'Nivelar', min: 5,
+    id: 'abertura', rodada: 'Abertura', titulo: 'Abertura e check-in', fase: 'Nivelar', min: 5,
     conceito: {
       nome: 'Dado, informação e conhecimento',
       texto: 'Dado é um registro bruto ("200 kits"). Informação é o dado com contexto ("o Instituto Horizonte pediu 200 kits para o dia 10"). Conhecimento é saber o que fazer com isso ("a margem mínima é 30%"). Um Company Brain é o lugar único onde a empresa guarda conhecimento de um jeito que pessoas e IAs conseguem encontrar, entender e usar.',
@@ -680,7 +680,7 @@ const STAGES = [
     mesas: {
       _all: {
         passos: [
-          'Escolham os papéis da mesa: Líder, Piloto da IA, Guardião dos dados, Porta-voz e Auditor.',
+          'Façam o check-in pelo QR da mesa: cada pessoa informa nome, contato e papel (Líder, Piloto da IA, Guardião dos dados, Auditor ou Porta-voz) e, se for pilotar uma IA, qual IA e qual função ela exerce.',
           'O Piloto da IA copia o Skill "Mapa da área (Second Brain)" abaixo e cola na IA: as pessoas dialogam e respondem turno a turno enquanto a IA conduz a coleta.',
           'Ao final do diálogo, a própria IA estrutura e insere "00 - Mapa da área.md" no repositório de Second Brain (se o ambiente bloquear escrita, use o Plano B desta tela).',
         ],
@@ -691,37 +691,21 @@ const STAGES = [
     },
   },
   {
-    id: 'prova1', rodada: 'Prova 1', titulo: 'IA sem contexto x IA com contexto', fase: 'Conscientizar', min: 5,
+    id: 'prova1', rodada: 'Prova 1', titulo: 'IA sem contexto x IA conectada ao Company Brain', fase: 'Conscientizar', min: 6,
     conceito: {
       nome: 'Contexto e grounding',
       texto: 'Um modelo de IA aprendeu com dados públicos e não conhece a sua empresa. Dar instruções e documentos não é treinar o modelo: é ancorar a resposta em fontes (grounding). Sem fonte, a IA preenche lacunas com suposições.',
       pergunta: 'O que a IA passou a considerar quando recebeu o Manual? O que ela inventou antes?',
     },
-    ceo: ['Leia a pergunta do cliente em voz alta.', 'Peça 2 respostas sem contexto e 2 com contexto. Compare no telão.'],
+    ceo: ['Leia a pergunta do cliente em voz alta.', 'Peça 2 respostas sem contexto e 2 com contexto. Compare no telão.', 'Mostre no telão as mesas fazendo check-in: o jogo só marca a mesa quando encontra o arquivo no Company Brain.'],
     mesas: {
       _all: {
-        passos: ['Abram uma conversa NOVA e vazia na IA e colem a Pergunta da Prova 1. Anotem a resposta.', 'Na conversa da mesa: conectem o Company Brain (ou anexem 00_Conhecimento/Manual_AfroConnect.md) e colem o Prompt de instalação. A IA deve responder BAOBA-26 e 30%.', 'Ativem o Skill de comparação abaixo: a mesa dialoga sobre o que mudou e a IA grava "00 - Prova 1.md" no repositório (ou entrega para o Plano B).'],
+        passos: ['Abram uma conversa NOVA e vazia na IA e colem a Pergunta da Prova 1. Anotem a resposta.', 'Na conversa da mesa: conectem o Company Brain (ou anexem 00_Conhecimento/Manual_AfroConnect.md) e colem o Prompt de instalação. A IA deve responder BAOBA-26 e 30%.', 'Ativem o Skill de comparação abaixo: a mesa dialoga sobre o que mudou e a IA grava "00 - Prova 1.md" no repositório (ou entrega para o Plano B).', 'O Piloto da IA cola o Skill de Check-in na conversa da mesa: o grupo dialoga a frase de aprendizado e a própria IA tenta gravar o check-in no repositório.', 'Se a IA não tiver permissão técnica de escrita, cole a resposta no bloco de check-in ou no Plano B para o app gravar no repositório.', 'Registrem a decisão do time e aguardem o selo "encontrado" nesta tela.'],
         prompts: [{ label: 'Pergunta da Prova 1 (conversa vazia, depois a conversa da mesa)', texto: PROVA1 }, { label: 'Prompt de instalação', texto: (a, storage) => installPrompt(a, storage) },
-          { label: 'Skill · Comparar e inserir Prova 1 no Second Brain', texto: (a, storage) => `SKILL PROVA 1 · MESA ${a.nome.toUpperCase()} (GROUNDING NO SECOND BRAIN)\nAs pessoas da mesa vão dialogar sobre a diferença entre as duas respostas (sem contexto e com o Manual); VOCÊ (modelo de IA) é quem estrutura e insere o aprendizado no repositório de Second Brain (${storageRepoDesc(storage)}, pasta <RAIZ>/${a.pasta}).\n1. Se o Piloto da IA ainda não colou a resposta sem contexto, peça em 1 frase para ele compartilhar o que a mesa viu na Conversa A.\n2. Depois de receber, apresente o comparativo em até 5 linhas: o que mudou, qual regra do Manual apareceu e o que a primeira resposta inventou.\n3. Converta em dado estruturado (### ARQUIVO: 00 - Prova 1.md) e manipule a inserção direta no repositório.` + docInstr(a, '00 - Prova 1.md', storage) + '\n\n' + pilotFeedbackInstr(`Comparar IA sem contexto x com Manual e gravar "00 - Prova 1.md" em <RAIZ>/${a.pasta}`, 'Se Status = SUCESSO e gravado no repositório, confirme no app; se bloqueou escrita, cole a saída no Plano B desta tela; se faltou a resposta da Conversa A, envie-a agora.') }],
-        salvar: () => [{ nome: '00 - Prova 1.md', match: '^00\\b.*prova' }],
+          { label: 'Skill · Comparar e inserir Prova 1 no Second Brain', texto: (a, storage) => `SKILL PROVA 1 · MESA ${a.nome.toUpperCase()} (GROUNDING NO SECOND BRAIN)\nAs pessoas da mesa vão dialogar sobre a diferença entre as duas respostas (sem contexto e com o Manual); VOCÊ (modelo de IA) é quem estrutura e insere o aprendizado no repositório de Second Brain (${storageRepoDesc(storage)}, pasta <RAIZ>/${a.pasta}).\n1. Se o Piloto da IA ainda não colou a resposta sem contexto, peça em 1 frase para ele compartilhar o que a mesa viu na Conversa A.\n2. Depois de receber, apresente o comparativo em até 5 linhas: o que mudou, qual regra do Manual apareceu e o que a primeira resposta inventou.\n3. Converta em dado estruturado (### ARQUIVO: 00 - Prova 1.md) e manipule a inserção direta no repositório.` + docInstr(a, '00 - Prova 1.md', storage) + '\n\n' + pilotFeedbackInstr(`Comparar IA sem contexto x com Manual e gravar "00 - Prova 1.md" em <RAIZ>/${a.pasta}`, 'Se Status = SUCESSO e gravado no repositório, confirme no app; se bloqueou escrita, cole a saída no Plano B desta tela; se faltou a resposta da Conversa A, envie-a agora.') },
+          { label: 'Skill · Check-in da mesa no Second Brain', texto: (a, storage) => `SKILL CHECK-IN · MESA ${a.n} (${a.nome})\nAs pessoas da mesa dialogam os papéis e o aprendizado; VOCÊ (modelo de IA) é quem manipula e insere o arquivo de check-in no repositório de Second Brain definido na preparação (${storageRepoDesc(storage)}, pasta <RAIZ>/${a.pasta}).\nSe faltar o nome da IA ou a frase de aprendizado da mesa, pergunte primeiro em 1 frase curta ao Piloto da IA e aguarde a resposta do grupo.\nDepois crie/atualize diretamente em <RAIZ>/${a.pasta}/00 - Check-in Mesa ${a.n}.md este conteúdo:\n\n### ARQUIVO: 00 - Check-in Mesa ${a.n}.md\n# Check-in Mesa ${a.n} · ${a.nome}\nIA usada: (nome da IA)\nCódigo do Manual: (o código de verificação)\nO que a IA consegue fazer no Company Brain: (ler e escrever direto no repositório / só ler / só ler o que colamos)\naprendizado: (uma frase sobre o que muda quando a IA lê e grava na fonte da empresa)\nfonte: 00_Conhecimento/Manual_AfroConnect.md\n\nSe o seu ambiente tiver escrita ativa, grave direto no repositório e confirme o caminho. Somente se bloquear escrita, entregue o texto pronto para o Piloto salvar pelo app.\n\n` + pilotFeedbackInstr(`Criar e gravar "00 - Check-in Mesa ${a.n}.md" em <RAIZ>/${a.pasta}`, 'Se Status = SUCESSO e gravado no repositório, clique em "Verificar check-in agora"; se bloqueou escrita, cole o texto no Passo 03 do app; se faltou dado da mesa, responda à pergunta da IA.') }],
+        salvar: (a) => [{ nome: '00 - Prova 1.md', match: '^00\\b.*prova' }, { nome: `00 - Check-in Mesa ${a.n}.md`, match: '^00\\b.*check[\\s_-]?in' }],
         decisao: { pergunta: 'Com o Manual, o que a IA respondeu ao cliente?', opcoes: ['A) Aceitar o pedido', 'B) Recusar o pedido', 'C) Aceitar só com aprovação do CEO'] },
-      },
-    },
-  },
-  {
-    id: 'conexao', rodada: 'Check-in', titulo: 'A IA escreve no Company Brain', fase: 'Conscientizar', min: 3,
-    conceito: {
-      nome: 'Fonte única, acesso e portabilidade',
-      texto: 'O Company Brain é uma fonte única que qualquer IA autorizada consegue ler e, se tiver permissão, escrever. O conhecimento não fica preso numa ferramenta: se a IA mudar, a pasta continua. Este jogo só enxerga o que foi salvo na fonte.',
-      pergunta: 'A sua IA conseguiu escrever direto na pasta ou foi preciso um humano salvar? O que isso muda?',
-    },
-    ceo: ['Mostre no telão as mesas fazendo check-in: o jogo só marca a mesa quando encontra o arquivo no Company Brain.'],
-    mesas: {
-      _all: {
-        passos: ['O Piloto da IA cola o Skill de Check-in na conversa da mesa: o grupo dialoga a frase de aprendizado e a própria IA tenta gravar o check-in no repositório.', 'Se a IA não tiver permissão técnica de escrita, cole a resposta no bloco de check-in ou no Plano B para o app gravar no repositório.', 'Registrem a decisão do time e aguardem o selo "encontrado" nesta tela.'],
-        prompts: [{ label: 'Skill · Check-in da mesa no Second Brain', texto: (a, storage) => `SKILL CHECK-IN · MESA ${a.n} (${a.nome})\nAs pessoas da mesa dialogam os papéis e o aprendizado; VOCÊ (modelo de IA) é quem manipula e insere o arquivo de check-in no repositório de Second Brain definido na preparação (${storageRepoDesc(storage)}, pasta <RAIZ>/${a.pasta}).\nSe faltar o nome da IA ou a frase de aprendizado da mesa, pergunte primeiro em 1 frase curta ao Piloto da IA e aguarde a resposta do grupo.\nDepois crie/atualize diretamente em <RAIZ>/${a.pasta}/00 - Check-in Mesa ${a.n}.md este conteúdo:\n\n### ARQUIVO: 00 - Check-in Mesa ${a.n}.md\n# Check-in Mesa ${a.n} · ${a.nome}\nIA usada: (nome da IA)\nCódigo do Manual: (o código de verificação)\nO que a IA consegue fazer no Company Brain: (ler e escrever direto no repositório / só ler / só ler o que colamos)\naprendizado: (uma frase sobre o que muda quando a IA lê e grava na fonte da empresa)\nfonte: 00_Conhecimento/Manual_AfroConnect.md\n\nSe o seu ambiente tiver escrita ativa, grave direto no repositório e confirme o caminho. Somente se bloquear escrita, entregue o texto pronto para o Piloto salvar pelo app.\n\n` + pilotFeedbackInstr(`Criar e gravar "00 - Check-in Mesa ${a.n}.md" em <RAIZ>/${a.pasta}`, 'Se Status = SUCESSO e gravado no repositório, clique em "Verificar check-in agora"; se bloqueou escrita, cole o texto no Passo 03 do app; se faltou dado da mesa, responda à pergunta da IA.') }],
-        salvar: (a) => [{ nome: `00 - Check-in Mesa ${a.n}.md`, match: '^00\\b.*check[\\s_-]?in' }],
-        decisao: { pergunta: 'Como a IA da mesa acessa o Company Brain?', opcoes: ['A) Lê e escreve na pasta', 'B) Só lê a pasta', 'C) Só lê o que a mesa cola'] },
       },
     },
   },

@@ -14,9 +14,11 @@
   - Users can read their own role document (`request.auth.token.email.lower() == emailLower`) and self-register only as `'usuario'` (or `'admin'` if `martin@biti9.com.br`).
   - Only `isAdmin()` can promote/demote users between `'usuario'` and `'admin'`.
   - `martin@biti9.com.br` is protected against deletion or demotion in rules.
-- **`/games/{roomCode}`**:
+- **`/games/{roomId}`**:
   - Owner (`resource.data.ownerUid == request.auth.uid`) or `isAdmin()` can read, update, and delete.
-  - Immutable fields on update: `ownerUid`, `ownerEmail`, `code`, `createdAt`.
+  - The document has the exact shape saved by `public/auth.js` (`saveGame`); scenario, participant and news fields are optional.
+  - Immutable fields on update: `id`, `ownerUid`, `ownerEmail`, `ownerKey`, `createdAt`.
+  - Participant contacts are never stored here: only first name, roles, AI and function.
 - **`/accessLogs/{logId}`**:
   - Authenticated users can create logs where `request.resource.data.uid == request.auth.uid`.
   - Logs are append-only (`allow update: if false`). Only `isAdmin()` can read or delete logs.

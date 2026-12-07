@@ -800,8 +800,7 @@ function generateFilesForStageArea(room, stage, areaKey) {
   if (stage.extra) return buildExtra(room, areaKey, stage);
   switch (stage.id) {
     case 'abertura': return buildAbertura(room, areaKey, stage);
-    case 'prova1': return buildProva1(room, areaKey, stage);
-    case 'conexao': return buildCheckin(room, areaKey, stage);
+    case 'prova1': return [...buildProva1(room, areaKey, stage), ...buildCheckin(room, areaKey, stage)];
     case 'r1': return buildR1(room, areaKey, stage);
     case 'r2': return buildR2(room, areaKey, stage);
     case 'ceo': return buildCeoBriefing(room, areaKey, stage);

@@ -122,7 +122,7 @@ function stageIdFromFile(room, f) {
   if (ex) return `ex${ex[1]}`;
   if (/^00\b.*mapa/i.test(name)) return 'abertura';
   if (/^00\b.*prova/i.test(name)) return 'prova1';
-  if (/^00\b.*check[\s_-]?in/i.test(name)) return 'conexao';
+  if (/^00\b.*check[\s_-]?in/i.test(name)) return 'prova1';
   if (/^r2\b.*briefing/i.test(name)) return 'ceo';
   const rn = name.match(/^r([1-4])\b/i);
   if (rn) return `r${rn[1]}`;
@@ -640,8 +640,8 @@ async function saveCheckin(room, area, text) {
   await p.writeText(relPath, clean.slice(0, 60000));
   log(room, 'arquivo', `${areaName(area)} salvou o check-in "${fname}" no Company Brain`, area);
   await scan(room, true);
-  const ck = room.derived && room.derived.checks && room.derived.checks.conexao && room.derived.checks.conexao[area];
-  return { path: relPath, file: fname, found: !!(ck && ck.some(c => c.ok)) };
+  const ck = room.derived && room.derived.checks && room.derived.checks.prova1 && room.derived.checks.prova1[area];
+  return { path: relPath, file: fname, found: !!(ck && ck.some(c => c.ok && /check[\s_-]?in/i.test(c.nome || c.name || ''))) };
 }
 
 async function planB(room, area, payloadOrName, legacyText) {

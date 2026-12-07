@@ -42,7 +42,7 @@ function docFile(path, text, summary) {
 
 const MANUAL_FILE = seedFiles('Demo AfroConnect').find(f => f.path === '00_Conhecimento/Manual_AfroConnect.md');
 
-// Roteiro determinístico de ações dos 4 bots + Diretoria para cada etapa oficial (0..9)
+// Roteiro determinístico de ações dos 4 bots + Diretoria para cada etapa oficial (0..8)
 const DEMO_SCRIPT = [
   {
     id: 'abertura',
@@ -81,7 +81,7 @@ const DEMO_SCRIPT = [
   {
     id: 'prova1',
     focusArea: 'com',
-    guide: 'A Prova 1 demonstra Grounding: a mesma pergunta feita sem contexto leva a IA a chutar. Quando conectada ao Manual (BAOBA-26), ela faz a conta real e respeita a alçada do CEO.',
+    guide: 'A Prova 1 demonstra Grounding e já conecta as IAs: a mesma pergunta feita sem contexto leva a IA a chutar; conectada ao Company Brain, cada IA faz o check-in na pasta da área e passa a responder com a fonte.',
     prova1Comparison: {
       pergunta: C.PROVA1,
       semContexto: {
@@ -120,14 +120,6 @@ const DEMO_SCRIPT = [
         status: 'Grounding validado · Código BAOBA-26',
         message: 'Manual lido. Regra de ouro: nunca prometer prazo ou condição antes de aprovação formal no Company Brain.',
       },
-    ],
-    files: [],
-  },
-  {
-    id: 'conexao',
-    focusArea: 'com',
-    guide: 'Cada uma das 4 IAs publica seu arquivo de Check-in na pasta da própria área. A partir daqui, o Company Brain passa a ser a fonte única lida por todas as mesas e pelo Cockpit.',
-    botActions: [
       {
         area: 'com',
         bot: 'ChatGPT · Mesa Comercial',
@@ -153,8 +145,7 @@ const DEMO_SCRIPT = [
         message: 'Arquivo gravado em 04_Clientes. Sucesso do Cliente conectado à fonte única.',
       },
     ],
-    files: [
-      docFile('01_Comercial/00 - Check-in Mesa 1.md', '# Check-in Mesa 1 · Comercial\nIA usada: ChatGPT\nCódigo do Manual: BAOBA-26\naprendizado: Quando a IA lê e escreve na fonte única, o conhecimento deixa de ficar preso numa conversa isolada.'),
+    files: [      docFile('01_Comercial/00 - Check-in Mesa 1.md', '# Check-in Mesa 1 · Comercial\nIA usada: ChatGPT\nCódigo do Manual: BAOBA-26\naprendizado: Quando a IA lê e escreve na fonte única, o conhecimento deixa de ficar preso numa conversa isolada.'),
       docFile('02_Operacoes/00 - Check-in Mesa 2.md', '# Check-in Mesa 2 · Operações\nIA usada: Gemini\nCódigo do Manual: BAOBA-26\naprendizado: Qualquer IA consegue continuar o trabalho da equipe quando a pasta segue um padrão claro.'),
       docFile('03_Financeiro/00 - Check-in Mesa 3.md', '# Check-in Mesa 3 · Financeiro\nIA usada: Claude\nCódigo do Manual: BAOBA-26\naprendizado: A fonte única permite conferir contas em segundos sem pedir planilhas por mensagem.'),
       docFile('04_Clientes/00 - Check-in Mesa 4.md', '# Check-in Mesa 4 · Clientes\nIA usada: Microsoft Copilot\nCódigo do Manual: BAOBA-26\naprendizado: Alinhar comunicação com o Company Brain evita promessas desalinhadas ao cliente.'),

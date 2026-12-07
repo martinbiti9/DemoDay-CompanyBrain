@@ -833,8 +833,8 @@ io.on('connection', socket => {
       scanned = true;
     }
     const area = socket.data.area;
-    const ck = area && room.derived && room.derived.checks && room.derived.checks.conexao && room.derived.checks.conexao[area];
-    done({ ok: true, scanned, total: room.brain.files.length, lastScan: room.brain.lastScan, checkinOk: !!(ck && ck.some(c => c.ok)), error: room.brain.error || null });
+    const ck = area && room.derived && room.derived.checks && room.derived.checks.prova1 && room.derived.checks.prova1[area];
+    done({ ok: true, scanned, total: room.brain.files.length, lastScan: room.brain.lastScan, checkinOk: !!(ck && ck.some(c => c.ok && /check[\s_-]?in/i.test(c.nome || c.name || ''))), error: room.brain.error || null });
   });
   socket.on('mesa:checkin', async (p, ack) => {
     const room = ctx(); const done = typeof ack === 'function' ? ack : () => {};

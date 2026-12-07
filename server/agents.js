@@ -115,11 +115,7 @@ function planejar(room, st, k, ins) {
       out.analise = 'Sem o Manual, a resposta seria um "sim" genérico; com o Manual, desconto de 10% pede o CEO e a margem fica em 31,11%.';
       out.decisao.porque = 'desconto acima de 5% só com aprovação do CEO (regra 2 do Manual)';
       add(sv[0].nome, docTxt(k, 'Prova 1 · comparação', ['Sem contexto: a IA sugeriu aceitar e negociar, sem regra de margem nem de alçada.', 'Com o Manual (código BAOBA-26): receita R$27.000, custo R$18.600, margem 31,11%; desconto de 10% exige o CEO.', 'O que a primeira resposta inventou: prazo e custo que não existem na empresa.'], 'a resposta só é confiável quando a IA lê a fonte da empresa', fonte));
-      return out;
-    case 'conexao':
-      out.analise = 'Escreve direto na pasta da mesa pelo conector do jogo.';
-      out.decisao.porque = 'o agente grava os arquivos no Company Brain';
-      add(sv[0].nome, docTxt(k, `Check-in Mesa ${a.n} · ${a.nome}`, ['IA usada: agente IA do jogo', 'Código do Manual: BAOBA-26', 'O que a IA consegue fazer no Company Brain: ler e escrever'], 'o jogo só enxerga o que foi salvo na fonte', fonte));
+      add(sv[1].nome, docTxt(k, `Check-in Mesa ${a.n} · ${a.nome}`, ['IA usada: agente IA do jogo', 'Código do Manual: BAOBA-26', 'O que a IA consegue fazer no Company Brain: ler e escrever'], 'o jogo só enxerga o que foi salvo na fonte', fonte));
       return out;
     case 'pitch':
       out.analise = 'Montou as 3 telas do pitch com os arquivos da mesa.';

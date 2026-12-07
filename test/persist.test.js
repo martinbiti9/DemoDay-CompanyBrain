@@ -33,7 +33,6 @@ test('exportação e restauração de partida preservam códigos, etapa, decisõ
   assert.ok((await emit(owner, 'admin:seed')).ok);
   assert.ok((await emit(owner, 'admin:start')).ok);
   await emit(owner, 'admin:next'); // prova1
-  await emit(owner, 'admin:next'); // conexao
   await emit(owner, 'admin:next'); // r1
   await wait(300);
 

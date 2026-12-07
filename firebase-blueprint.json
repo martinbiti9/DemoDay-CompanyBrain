@@ -5,24 +5,82 @@
       "description": "Corporate lead registration and onboarding profile for an authenticated Google user.",
       "type": "object",
       "properties": {
-        "uid": { "type": "string", "description": "Firebase Auth UID (matches document ID)." },
-        "email": { "type": "string", "format": "email", "description": "Authenticated user email." },
-        "emailVerified": { "type": "boolean", "description": "Whether Google verified the email." },
-        "displayName": { "type": "string", "description": "Google account display name." },
-        "photoURL": { "type": "string", "description": "Google avatar URL." },
-        "fullName": { "type": "string", "description": "Full name provided in the lead form." },
-        "companyName": { "type": "string", "description": "Company or organization name." },
-        "jobTitle": { "type": "string", "description": "Role or job title." },
-        "phone": { "type": "string", "description": "Contact phone or WhatsApp." },
-        "companySize": { "type": "string", "description": "Employee headcount range." },
-        "challenge": { "type": "string", "description": "Primary knowledge/AI challenge in the company." },
-        "domain": { "type": "string", "description": "Email domain extracted from the user email." },
-        "isCorporateDomain": { "type": "boolean", "description": "True when the email domain is not a consumer email provider." },
-        "consentAccepted": { "type": "boolean", "description": "LGPD contact and terms consent." },
-        "onboardingCompleted": { "type": "boolean", "description": "True once the corporate onboarding form is submitted." },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Lead creation timestamp." },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Last profile update timestamp." },
-        "lastLoginAt": { "type": "string", "format": "date-time", "description": "Last authenticated session timestamp." }
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID (matches document ID)."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Authenticated user email."
+        },
+        "emailVerified": {
+          "type": "boolean",
+          "description": "Whether Google verified the email."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Google account display name."
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Google avatar URL."
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Full name provided in the lead form."
+        },
+        "companyName": {
+          "type": "string",
+          "description": "Company or organization name."
+        },
+        "jobTitle": {
+          "type": "string",
+          "description": "Role or job title."
+        },
+        "phone": {
+          "type": "string",
+          "description": "Contact phone or WhatsApp."
+        },
+        "companySize": {
+          "type": "string",
+          "description": "Employee headcount range."
+        },
+        "challenge": {
+          "type": "string",
+          "description": "Primary knowledge/AI challenge in the company."
+        },
+        "domain": {
+          "type": "string",
+          "description": "Email domain extracted from the user email."
+        },
+        "isCorporateDomain": {
+          "type": "boolean",
+          "description": "True when the email domain is not a consumer email provider."
+        },
+        "consentAccepted": {
+          "type": "boolean",
+          "description": "LGPD contact and terms consent."
+        },
+        "onboardingCompleted": {
+          "type": "boolean",
+          "description": "True once the corporate onboarding form is submitted."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Lead creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last profile update timestamp."
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last authenticated session timestamp."
+        }
       },
       "required": [
         "uid",
@@ -46,56 +104,197 @@
       "description": "Strict 2-role RBAC assignment ('usuario' or 'admin') keyed by lowercase user email.",
       "type": "object",
       "properties": {
-        "email": { "type": "string", "format": "email" },
-        "role": { "type": "string", "enum": ["usuario", "admin"] },
-        "name": { "type": "string" },
-        "uid": { "type": "string" },
-        "domain": { "type": "string" },
-        "updatedAt": { "type": "string", "format": "date-time" },
-        "updatedBy": { "type": "string" }
+        "email": {
+          "type": "string",
+          "format": "email"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "usuario",
+            "admin"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "uid": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string"
+        }
       },
-      "required": ["email", "role", "updatedAt", "updatedBy"]
+      "required": [
+        "email",
+        "role",
+        "updatedAt",
+        "updatedBy"
+      ]
     },
     "GameRoom": {
       "title": "GameRoom",
-      "description": "Persisted Company Brain game room state owned by an authenticated mediator.",
+      "description": "Persisted Company Brain game room, in the exact shape saved by public/auth.js saveGame.",
       "type": "object",
       "properties": {
-        "code": { "type": "string", "description": "5-character room code (matches document ID)." },
-        "companyType": { "type": "string", "description": "Id of the company archetype." },
-        "companyName": { "type": "string", "description": "Display name of the simulated company." },
-        "scenarioId": { "type": "string", "description": "Crisis scenario id." },
-        "stage": { "type": "string", "description": "Current game stage." },
-        "status": { "type": "string", "enum": ["active", "paused", "ended"] },
-        "round": { "type": "integer" },
-        "totalExpectedCount": { "type": "integer" },
-        "filesCount": { "type": "integer" },
-        "connectionsCount": { "type": "integer" },
-        "participantCount": { "type": "integer" },
-        "ownerUid": { "type": "string" },
-        "ownerEmail": { "type": "string", "format": "email" },
-        "ownerName": { "type": "string" },
-        "ownerCompany": { "type": "string" },
-        "payloadJson": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "id": {
+          "type": "string",
+          "description": "Room id (matches document ID, immutable)."
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Creator Firebase UID (immutable)."
+        },
+        "ownerEmail": {
+          "type": "string",
+          "description": "Creator email (immutable)."
+        },
+        "ownerName": {
+          "type": "string",
+          "description": "Creator display name."
+        },
+        "ownerKey": {
+          "type": "string",
+          "description": "Mediator key for the room (immutable)."
+        },
+        "name": {
+          "type": "string",
+          "description": "Session name."
+        },
+        "createdAtMs": {
+          "type": "integer",
+          "description": "Creation time in ms."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "setup",
+            "running",
+            "paused",
+            "ended"
+          ]
+        },
+        "stageIndex": {
+          "type": "integer",
+          "description": "Current stage index (-1 before start)."
+        },
+        "stageId": {
+          "type": "string",
+          "description": "Current stage id."
+        },
+        "stageTitle": {
+          "type": "string",
+          "description": "Current stage title."
+        },
+        "stageRodada": {
+          "type": "string",
+          "description": "Current round label."
+        },
+        "telaoCode": {
+          "type": "string",
+          "description": "Big screen code."
+        },
+        "mesas": {
+          "type": "object",
+          "description": "Tables: code, active, agente."
+        },
+        "storage": {
+          "type": "object",
+          "description": "Connector state without secrets."
+        },
+        "game": {
+          "type": "object",
+          "description": "Clock, extras and stage state."
+        },
+        "decisions": {
+          "type": "object",
+          "description": "Direction decisions by order key."
+        },
+        "teamDecisions": {
+          "type": "array",
+          "description": "Table decisions per stage."
+        },
+        "kpis": {
+          "type": "object",
+          "description": "Cockpit indicators."
+        },
+        "orders": {
+          "type": "array",
+          "description": "Orders derived from the Company Brain."
+        },
+        "snapshots": {
+          "type": "array",
+          "description": "Cockpit snapshots."
+        },
+        "learnings": {
+          "type": "array",
+          "description": "Learnings per stage."
+        },
+        "timeline": {
+          "type": "array",
+          "description": "Game timeline."
+        },
+        "filesSummary": {
+          "type": "array",
+          "description": "Summary of Company Brain files."
+        },
+        "brainTotal": {
+          "type": "integer",
+          "description": "Number of files."
+        },
+        "lastScan": {
+          "type": "integer",
+          "description": "Last scan in ms."
+        },
+        "scenarioId": {
+          "type": "string",
+          "description": "Scenario id."
+        },
+        "companyName": {
+          "type": "string",
+          "description": "Scenario company name."
+        },
+        "companyType": {
+          "type": "string",
+          "description": "Scenario type."
+        },
+        "participantCount": {
+          "type": "integer",
+          "description": "Checked-in participants."
+        },
+        "participants": {
+          "type": "array",
+          "description": "Participants without contact data."
+        },
+        "news": {
+          "type": "array",
+          "description": "Simulated market news of the match."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
       "required": [
-        "code",
-        "companyType",
-        "companyName",
-        "scenarioId",
-        "stage",
-        "status",
-        "round",
-        "totalExpectedCount",
-        "filesCount",
-        "connectionsCount",
-        "participantCount",
+        "id",
         "ownerUid",
         "ownerEmail",
         "ownerName",
-        "payloadJson",
+        "ownerKey",
+        "name",
+        "status",
+        "stageIndex",
         "createdAt",
         "updatedAt"
       ]
@@ -105,52 +304,105 @@
       "description": "Audit trail entry for user logins, page visits, and room actions.",
       "type": "object",
       "properties": {
-        "type": { "type": "string" },
-        "uid": { "type": "string" },
-        "email": { "type": "string", "format": "email" },
-        "name": { "type": "string" },
-        "company": { "type": "string" },
-        "domain": { "type": "string" },
-        "role": { "type": "string" },
-        "route": { "type": "string" },
-        "roomCode": { "type": "string" },
-        "detail": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "type": {
+          "type": "string"
+        },
+        "uid": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string",
+          "format": "email"
+        },
+        "name": {
+          "type": "string"
+        },
+        "company": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        },
+        "roomCode": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["type", "uid", "email", "createdAt"]
+      "required": [
+        "type",
+        "uid",
+        "email",
+        "createdAt"
+      ]
     },
     "AppConfig": {
       "title": "AppConfig",
       "description": "Cloud-mirrored administration settings for AI models, prompts, and analytics.",
       "type": "object",
       "properties": {
-        "section": { "type": "string" },
-        "payloadJson": { "type": "string" },
-        "updatedAt": { "type": "string", "format": "date-time" },
-        "updatedBy": { "type": "string" }
+        "section": {
+          "type": "string"
+        },
+        "payloadJson": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string"
+        }
       },
-      "required": ["section", "payloadJson", "updatedAt", "updatedBy"]
+      "required": [
+        "section",
+        "payloadJson",
+        "updatedAt",
+        "updatedBy"
+      ]
     }
   },
   "firestore": {
     "/leads/{uid}": {
-      "schema": { "$ref": "#/entities/LeadProfile" },
+      "schema": {
+        "$ref": "#/entities/LeadProfile"
+      },
       "description": "One lead profile document per authenticated Google user, keyed by Firebase Auth UID."
     },
     "/userRoles/{emailLower}": {
-      "schema": { "$ref": "#/entities/UserRole" },
+      "schema": {
+        "$ref": "#/entities/UserRole"
+      },
       "description": "Strict 2-role RBAC assignment ('usuario' | 'admin') keyed by lowercase email."
     },
     "/games/{code}": {
-      "schema": { "$ref": "#/entities/GameRoom" },
+      "schema": {
+        "$ref": "#/entities/GameRoom"
+      },
       "description": "One persisted game room document per 5-character room code."
     },
     "/accessLogs/{logId}": {
-      "schema": { "$ref": "#/entities/AccessLog" },
+      "schema": {
+        "$ref": "#/entities/AccessLog"
+      },
       "description": "Audit log entries created by authenticated users and readable by admins."
     },
     "/appConfig/{docId}": {
-      "schema": { "$ref": "#/entities/AppConfig" },
+      "schema": {
+        "$ref": "#/entities/AppConfig"
+      },
       "description": "Administration settings documents writable only by admins."
     }
   }

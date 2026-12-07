@@ -40,27 +40,15 @@ service cloud.firestore {
     //   - updatedAt: timestamp (required)
     //   - updatedBy: string (required, <= 120 chars)
     //
-    // Collection: /games/{code}
-    // Document ID: 5-char uppercase room code (e.g. "AB23K")
-    // Fields:
-    //   - code: string (required, immutable, 4..10 chars) — must match document ID
-    //   - companyType: string (required, <= 60 chars)
-    //   - companyName: string (required, <= 140 chars)
-    //   - scenarioId: string (required, <= 60 chars)
-    //   - stage: string (required, <= 30 chars)
-    //   - status: string (required, enum: 'active' | 'paused' | 'ended')
-    //   - round: int (required, 0..10)
-    //   - totalExpectedCount: int (required, 0..500)
-    //   - filesCount: int (required, 0..500)
-    //   - connectionsCount: int (required, 0..1000)
-    //   - participantCount: int (required, 0..500)
-    //   - ownerUid: string (required, immutable) — creator's request.auth.uid
-    //   - ownerEmail: string (required, immutable, <= 160 chars)
-    //   - ownerName: string (required, <= 120 chars)
-    //   - ownerCompany: string (optional, <= 140 chars)
-    //   - payloadJson: string (required, <= 900000 chars) — JSON snapshot of room state
-    //   - createdAt: timestamp (required, immutable)
-    //   - updatedAt: timestamp (required)
+    // Collection: /games/{roomId}
+    // Document ID: id da sala (o mesmo campo "id" do documento)
+    // Fields (formato gravado por public/auth.js saveGame):
+    //   - id, ownerUid, ownerEmail, ownerKey: imutáveis
+    //   - ownerName, name, status (setup | running | paused | ended), stageIndex (-1..60)
+    //   - stageId, stageTitle, stageRodada, telaoCode, createdAtMs: opcionais
+    //   - mesas, storage, game, decisions: mapas; teamDecisions, orders, snapshots, learnings, timeline, filesSummary: listas limitadas
+    //   - scenarioId, companyName, companyType, participantCount, participants, news: opcionais (cenários, check-in e notícias)
+    //   - createdAt (imutável), updatedAt: timestamps
     //
     // Collection: /accessLogs/{logId}
     // Document ID: auto-generated or timestamped log ID
@@ -204,42 +192,53 @@ service cloud.firestore {
         && data.updatedBy is string && data.updatedBy.size() >= 2 && data.updatedBy.size() <= 160;
     }
 
+    // Documento de partida: o mesmo formato que o app grava em public/auth.js (saveGame).
+    // Campos de cenário e participantes são opcionais para manter partidas antigas válidas.
     function isValidGameKeys(data) {
       return data.keys().hasAll([
-        'code',
-        'companyType',
-        'companyName',
-        'scenarioId',
-        'stage',
-        'status',
-        'round',
-        'totalExpectedCount',
-        'filesCount',
-        'connectionsCount',
-        'participantCount',
+        'id',
         'ownerUid',
         'ownerEmail',
         'ownerName',
-        'payloadJson',
+        'ownerKey',
+        'name',
+        'status',
+        'stageIndex',
         'createdAt',
         'updatedAt'
       ]) && data.keys().hasOnly([
-        'code',
-        'companyType',
-        'companyName',
-        'scenarioId',
-        'stage',
-        'status',
-        'round',
-        'totalExpectedCount',
-        'filesCount',
-        'connectionsCount',
-        'participantCount',
+        'id',
         'ownerUid',
         'ownerEmail',
         'ownerName',
-        'ownerCompany',
-        'payloadJson',
+        'ownerKey',
+        'name',
+        'createdAtMs',
+        'status',
+        'stageIndex',
+        'stageId',
+        'stageTitle',
+        'stageRodada',
+        'telaoCode',
+        'mesas',
+        'storage',
+        'game',
+        'decisions',
+        'teamDecisions',
+        'kpis',
+        'orders',
+        'snapshots',
+        'learnings',
+        'timeline',
+        'filesSummary',
+        'brainTotal',
+        'lastScan',
+        'scenarioId',
+        'companyName',
+        'companyType',
+        'participantCount',
+        'participants',
+        'news',
         'createdAt',
         'updatedAt'
       ]);
@@ -247,22 +246,34 @@ service cloud.firestore {
 
     function isValidGamePayload(data, roomCode) {
       return isValidGameKeys(data)
-        && data.code is string && data.code == roomCode && data.code.size() >= 4 && data.code.size() <= 10
-        && data.companyType is string && data.companyType.size() >= 1 && data.companyType.size() <= 60
-        && data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 140
-        && data.scenarioId is string && data.scenarioId.size() <= 60
-        && data.stage is string && data.stage.size() >= 1 && data.stage.size() <= 30
-        && data.status is string && (data.status == 'active' || data.status == 'paused' || data.status == 'ended')
-        && data.round is int && data.round >= 0 && data.round <= 10
-        && data.totalExpectedCount is int && data.totalExpectedCount >= 0 && data.totalExpectedCount <= 500
-        && data.filesCount is int && data.filesCount >= 0 && data.filesCount <= 500
-        && data.connectionsCount is int && data.connectionsCount >= 0 && data.connectionsCount <= 1000
-        && data.participantCount is int && data.participantCount >= 0 && data.participantCount <= 500
+        && data.id is string && data.id == roomCode && data.id.size() >= 4 && data.id.size() <= 128
         && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
         && isValidEmail(data.ownerEmail)
-        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120
-        && isValidOptionalString(data, 'ownerCompany', 140)
-        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 900000
+        && data.ownerName is string && data.ownerName.size() <= 120
+        && data.ownerKey is string && data.ownerKey.size() >= 12 && data.ownerKey.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.status is string && (data.status == 'setup' || data.status == 'running' || data.status == 'paused' || data.status == 'ended')
+        && data.stageIndex is int && data.stageIndex >= -1 && data.stageIndex <= 60
+        && isValidOptionalString(data, 'stageId', 40)
+        && isValidOptionalString(data, 'stageTitle', 120)
+        && isValidOptionalString(data, 'stageRodada', 40)
+        && isValidOptionalString(data, 'telaoCode', 16)
+        && isValidOptionalString(data, 'scenarioId', 60)
+        && isValidOptionalString(data, 'companyName', 140)
+        && isValidOptionalString(data, 'companyType', 60)
+        && (!('participantCount' in data) || (data.participantCount is int && data.participantCount >= 0 && data.participantCount <= 500))
+        && (!('mesas' in data) || data.mesas is map)
+        && (!('storage' in data) || data.storage is map)
+        && (!('game' in data) || data.game is map)
+        && (!('decisions' in data) || data.decisions is map)
+        && (!('teamDecisions' in data) || (data.teamDecisions is list && data.teamDecisions.size() <= 200))
+        && (!('orders' in data) || (data.orders is list && data.orders.size() <= 120))
+        && (!('snapshots' in data) || (data.snapshots is list && data.snapshots.size() <= 60))
+        && (!('learnings' in data) || (data.learnings is list && data.learnings.size() <= 150))
+        && (!('timeline' in data) || (data.timeline is list && data.timeline.size() <= 200))
+        && (!('filesSummary' in data) || (data.filesSummary is list && data.filesSummary.size() <= 300))
+        && (!('participants' in data) || (data.participants is list && data.participants.size() <= 500))
+        && (!('news' in data) || (data.news is list && data.news.size() <= 60))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -343,7 +354,8 @@ service cloud.firestore {
         && (resource.data.ownerUid == request.auth.uid || isAdmin())
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.ownerEmail == resource.data.ownerEmail
-        && request.resource.data.code == resource.data.code
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.ownerKey == resource.data.ownerKey
         && request.resource.data.createdAt == resource.data.createdAt
         && isValidGamePayload(request.resource.data, roomCode);
       allow delete: if isAuthenticated()
