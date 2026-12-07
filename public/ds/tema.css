@@ -406,5 +406,60 @@ h3 { font-family: var(--font-sans); font-size: 18px; line-height: 24px; font-wei
 .admin-json-pre { margin: 0; max-height: 420px; overflow: auto; padding: 14px; border-radius: 12px; background: var(--game-noite); color: #E4DFF5; font: 400 12.5px/18px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
 .btn.perigo { background: var(--red-lighter); border-color: var(--red-light); color: var(--red-darker); }
 .btn.perigo:hover { background: var(--red-base); border-color: var(--red-base); color: #fff; }
+
+/* ---------- Check-in na mesa e confirmação da IA ---------- */
+.ck { max-width: 460px; margin: 0 auto; padding: 16px 14px 32px; display: grid; gap: 12px; }
+.ck h1 { font: 800 1.6rem/1.15 var(--font-display, 'Archivo'); font-stretch: 125%; margin: 0; color: var(--text-main-900); }
+.ck-lead { margin: 0; font-size: 14px; line-height: 20px; color: var(--text-sub-500); }
+.ck-mesa { display: flex; }
+.ck-chip { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font: 500 12px/18px var(--font-sans); background: var(--bg-weak-100); color: var(--text-sub-500); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ck-chip.livre { background: #e0f5e9; color: #146c3c; }
+.ck-prog { display: flex; gap: 6px; }
+.ck-prog i { flex: 1; height: 4px; border-radius: 2px; background: var(--bg-soft-200); }
+.ck-prog i.on { background: var(--stroke-strong-900); }
+.ck .campo { margin: 0; }
+.ck .campo input, .ck .campo textarea { font-size: 16px; width: 100%; box-sizing: border-box; }
+.ck-consent, .ck-op { all: unset; box-sizing: border-box; cursor: pointer; display: grid; gap: 10px; align-items: center; width: 100%; padding: 12px; border-radius: 14px; background: var(--bg-white-0); box-shadow: 0 0 0 1px rgba(10,13,20,.1); }
+.ck-consent { grid-template-columns: 36px minmax(0, 1fr); align-items: start; }
+.ck-consent strong, .ck-op strong { display: block; font: 600 14.5px/20px var(--font-sans); color: var(--text-main-900); }
+.ck-consent span span, .ck-op small { display: block; font-size: 12.5px; line-height: 17px; color: var(--text-sub-500); }
+.ck-sw { width: 36px; height: 20px; border-radius: 999px; background: var(--bg-soft-200); position: relative; margin-top: 1px; }
+.ck-sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: left .15s; }
+.ck-consent.on .ck-sw { background: var(--stroke-strong-900); }
+.ck-consent.on .ck-sw::after { left: 18px; }
+.ck-ops { display: grid; gap: 8px; }
+.ck-op { grid-template-columns: minmax(0, 1fr) auto; }
+.ck-op.sel, .ck-sim-nao .sel, .ck-ias .sel { box-shadow: 0 0 0 2px var(--stroke-strong-900); }
+.ck-op:disabled { opacity: .5; cursor: not-allowed; }
+.ck-op:focus-visible, .ck-consent:focus-visible, .ck-ias button:focus-visible, .ck-sim-nao button:focus-visible { outline: 2px solid var(--stroke-strong-900); outline-offset: 2px; }
+.ck-rot { margin: 4px 0 0; font: 600 12px/16px var(--font-sans); color: var(--text-sub-500); }
+.ck-ias { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ck-ias button, .ck-sim-nao button { all: unset; box-sizing: border-box; cursor: pointer; display: grid; place-items: center; min-height: 44px; border-radius: 12px; background: var(--bg-white-0); box-shadow: 0 0 0 1px rgba(10,13,20,.12); font: 600 13.5px/18px var(--font-sans); color: var(--text-main-900); text-align: center; padding: 4px; }
+.ck-sim-nao { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ck-acoes { display: flex; gap: 8px; margin-top: 4px; }
+.ck-acoes .btn { flex: 1; justify-content: center; }
+.ck-acoes .btn.fantasma { flex: 0 1 auto; }
+.ck-erro { padding: 10px 12px; border-radius: 12px; background: #fde4e4; color: #8a1f1f; font-size: 13.5px; line-height: 19px; }
+.ck-aviso { padding: 10px 12px; border-radius: 12px; background: #fff3d6; color: #6b4600; font-size: 13.5px; line-height: 19px; }
+.ck-aviso.verde { background: #e0f5e9; color: #0f5530; }
+.ck-pedido { margin: 0; }
+.ck-pedido pre { margin: 8px 0; padding: 10px; border-radius: 10px; background: var(--bg-weak-100); font: 12px/17px ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
+.ck-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 14px; line-height: 20px; }
+.ck-checks li { padding-left: 26px; position: relative; }
+.ck-checks li::before { content: '✓'; position: absolute; left: 0; top: 0; width: 18px; height: 18px; border-radius: 50%; background: var(--state-success); color: #fff; font-size: 11px; display: grid; place-items: center; }
+.ck-checks li.falhou::before { content: '!'; background: #c2410c; }
+.ck-conexoes { display: grid; gap: 8px; }
+.ck-link { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--bg-weak-100); font: 500 12.5px/18px ui-monospace, monospace; color: var(--text-sub-500); min-width: 0; }
+.ck-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+
+/* Barra de pessoas e avisos de liderança na mesa */
+.mesa-pessoas { display: grid; gap: 8px; margin: 0 0 12px; }
+.mesa-pessoas-lista { display: flex; flex-wrap: wrap; gap: 6px; }
+.mesa-pessoas .mp { display: inline-flex; gap: 4px; align-items: center; padding: 3px 8px; border-radius: 999px; background: var(--bg-white-0); box-shadow: 0 0 0 1px rgba(10,13,20,.08); font-size: 12.5px; line-height: 18px; max-width: 100%; overflow-wrap: anywhere; }
+.mesa-pessoas .mp::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--state-success); flex: 0 0 auto; }
+.mesa-pessoas .mp.off { opacity: .6; }
+.mesa-pessoas .mp.off::before { background: var(--text-soft-400); }
+.mesa-aviso { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 10px 12px; border-radius: 12px; background: #fff3d6; color: #6b4600; font-size: 13.5px; line-height: 19px; }
+.mesa-aviso.info { background: var(--bg-weak-100); color: var(--text-sub-500); }
 }
 

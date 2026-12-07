@@ -478,7 +478,10 @@
       if (hello && hello.code) codeStore.clear();
       hello = null;
       render();
+      return;
     }
+    // O aparelho mandou um check-in salvo que a sala não reconhece (sala nova ou dados apagados): recomeça o check-in.
+    if (hello && hello.code && hello.pid && !r.pid) { partStore.clear(hello.code); hello = { code: hello.code }; }
   }
   function connectAs(h) { hello = h; S = null; if (socket.connected) socket.emit('hello', h, onHello); }
   const emit = (ev, payload) => new Promise(res => socket.emit(ev, payload || {}, r => res(r || { ok: false, erro: 'Sem resposta' })));
@@ -1044,21 +1047,122 @@
   }
 
   // ======================= MESA =======================
+  // ---------- Check-in na mesa ----------
+  const partStore = {
+    get: c => { try { return JSON.parse(localStorage.getItem('cb_part_' + c) || 'null'); } catch { return null; } },
+    set: (c, v) => { try { localStorage.setItem('cb_part_' + c, JSON.stringify(v)); } catch { /* sem storage */ } },
+    clear: c => { try { localStorage.removeItem('cb_part_' + c); } catch { /* sem storage */ } },
+  };
+  const ck = { passo: 1, nome: '', contato: '', consent: false, papeis: [], querIA: null, ia: null, funcao: null, erro: '', enviando: false, colado: '', resultado: null, pular: {}, mostrarOk: false };
+  const ckEsc = v => esc(v || '');
+  function ckOcupante(a, papel) {
+    const ps = (S.mesa.pessoas && S.mesa.pessoas.pessoas) || [];
+    return ps.filter(p => p.papeis.includes(papel)).map(p => p.primeiroNome);
+  }
+  function ckFuncaoOcupada(funcao) {
+    const ias = (S.mesa.pessoas && S.mesa.pessoas.ias) || [];
+    return ias.find(i => i.funcao === funcao) || null;
+  }
+  function ckTopo(a, n) {
+    return `<div class="ck-mesa"><span class="ck-chip">Mesa ${a.n} · ${esc(a.nome)}</span></div>
+      <div class="ck-prog" aria-label="Passo ${n} de 4">${[1, 2, 3, 4].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</div>`;
+  }
+  function checkinCorpo(a) {
+    const cfg = S.mesa.checkinConfig || { papeis: [], funcoes: [], ias: [] };
+    const erro = ck.erro ? `<div class="ck-erro" role="alert">${esc(ck.erro)}</div>` : '';
+    if (ck.passo === 1) {
+      return `${ckTopo(a, 1)}<h1>Check-in na mesa</h1>
+        <p class="ck-lead">Você entrou pelo código da mesa e não precisa de login. Informe como quer ser chamado e um contato para voltar se o aparelho cair.</p>
+        <div class="campo"><label for="ck-nome">Seu nome</label><input id="ck-nome" autocomplete="name" maxlength="60" value="${ckEsc(ck.nome)}"></div>
+        <div class="campo"><label for="ck-contato">E-mail ou celular</label><input id="ck-contato" autocomplete="email" maxlength="120" value="${ckEsc(ck.contato)}"></div>
+        <button type="button" class="ck-consent ${ck.consent ? 'on' : ''}" data-act="ck-consent" aria-pressed="${ck.consent}"><span class="ck-sw"></span><span><strong>Autorizo o uso do meu nome e contato nesta partida</strong><span>Os dados são excluídos depois do evento. O contato não vai para as IAs nem para o telão; o selo dos registros usa só o primeiro nome.</span></span></button>
+        ${erro}<div class="ck-acoes"><button type="button" class="btn primario grande" data-act="ck-avancar">Continuar</button></div>`;
+    }
+    if (ck.passo === 2) {
+      return `${ckTopo(a, 2)}<h1>Qual é o seu papel?</h1>
+        <p class="ck-lead">Escolha um ou mais. O Líder é único; os outros papéis podem ter mais de uma pessoa.</p>
+        <div class="ck-ops">${cfg.papeis.map(r => {
+          const quem = ckOcupante(a, r.id); const bloq = r.id === 'lider' && quem.length > 0;
+          const sel = ck.papeis.includes(r.id);
+          return `<button type="button" class="ck-op ${sel ? 'sel' : ''}" data-act="ck-papel" data-v="${r.id}" ${bloq ? 'disabled' : ''} aria-pressed="${sel}"><span><strong>${esc(r.nome)}</strong><small>${esc(r.resumo)}</small></span><span class="ck-chip ${quem.length ? '' : 'livre'}">${quem.length ? esc(quem.join(', ')) : 'livre'}</span></button>`;
+        }).join('')}</div>
+        <p class="dica">Quem declarar uma IA no próximo passo vira Piloto daquela IA automaticamente.</p>
+        ${erro}<div class="ck-acoes"><button type="button" class="btn fantasma grande" data-act="ck-voltar">Voltar</button><button type="button" class="btn primario grande" data-act="ck-avancar">Continuar</button></div>`;
+    }
+    const funcoes = ck.querIA ? `<p class="ck-rot">Qual IA</p><div class="ck-ias">${cfg.ias.map(n => `<button type="button" class="${ck.ia === n ? 'sel' : ''}" data-act="ck-ia" data-v="${esc(n)}" aria-pressed="${ck.ia === n}">${esc(n)}</button>`).join('')}</div>
+      <p class="ck-rot">Função da IA na mesa</p><div class="ck-ops">${cfg.funcoes.map(f => {
+        const oc = ckFuncaoOcupada(f.id); const sel = ck.funcao === f.id;
+        return `<button type="button" class="ck-op ${sel ? 'sel' : ''}" data-act="ck-funcao" data-v="${f.id}" ${oc ? 'disabled' : ''} aria-pressed="${sel}"><span><strong>${esc(f.nome)}</strong><small>${oc ? `${esc(oc.nome)} · pilotada por ${esc(oc.piloto)}` : esc(f.resumo)}</small></span><span class="ck-chip ${oc ? '' : 'livre'}">${oc ? 'ocupada' : 'livre'}</span></button>`;
+      }).join('')}</div>
+      ${ck.funcao === 'redatora' ? '<div class="ck-aviso">Quem escreve não confere: os rascunhos da sua Redatora serão validados por outra pessoa da mesa.</div>' : ''}` : '';
+    return `${ckTopo(a, 3)}<h1>Vai pilotar uma IA?</h1>
+      <p class="ck-lead">Declare a IA que você vai usar. Cada IA ocupa uma função na mesa.</p>
+      <div class="ck-sim-nao"><button type="button" class="${ck.querIA === true ? 'sel' : ''}" data-act="ck-quer" data-v="1">Sim</button><button type="button" class="${ck.querIA === false ? 'sel' : ''}" data-act="ck-quer" data-v="0">Não, só papel</button></div>
+      ${funcoes}${erro}
+      <div class="ck-acoes"><button type="button" class="btn fantasma grande" data-act="ck-voltar">Voltar</button><button type="button" class="btn primario grande" data-act="ck-concluir" ${ck.enviando ? 'disabled' : ''}>${ck.querIA ? 'Continuar para a confirmação da IA' : 'Concluir check-in'}</button></div>`;
+  }
+  function confirmarIACorpo(a) {
+    const eu = S.mesa.eu; const ia = eu.ia;
+    const conexoes = S.mesa.conexoes || null;
+    if (ia.confirmada) {
+      const r = ck.resultado;
+      return `${ckTopo(a, 4)}<h1>${esc(ia.nome)} confirmada</h1><p class="ck-lead">O check-in da IA chegou ao Company Brain e passou nas três conferências.</p>
+        ${r && r.checks ? `<ul class="ck-checks">${r.checks.map(c => `<li class="ok"><strong>${esc(c.nome)}:</strong> ${esc(c.msg)}</li>`).join('')}</ul>` : ''}
+        <div class="ck-aviso verde">A partir de agora a ${esc(ia.nome)} pode enviar rascunhos à Inbox da mesa.</div>
+        <div class="ck-acoes"><button type="button" class="btn primario grande" data-act="ck-ir-mesa">Ir para a mesa</button></div>`;
+    }
+    const r = ck.resultado;
+    return `${ckTopo(a, 4)}<div class="ck-aviso verde">Você está na mesa: <b>${esc(eu.primeiroNome)} · ${esc(eu.papeis.map(x => (S.mesa.checkinConfig.papeis.find(p => p.id === x) || {}).nome || x).join(' e '))}</b>.</div>
+      <h1>Confirmar a ${esc(ia.nome)}</h1>
+      <p class="ck-lead">A primeira tarefa da IA é o próprio check-in: ler o Manual e devolver um registro no formato da mesa. Assim sabemos que ela lê a fonte e que o que ela escreve chega ao Company Brain.</p>
+      ${conexoes ? conexoes : ''}
+      <div class="painel ck-pedido"><h3>Pedido de check-in para a IA</h3><p class="dica">Copie e cole numa conversa da ${esc(ia.nome)}${conexoes ? ', ou use o link acima' : ''}.</p>
+        <pre>${esc(eu.checkinIA || '')}</pre><button type="button" class="btn" data-act="ck-copiar-pedido">Copiar pedido</button></div>
+      <div class="campo"><label for="ck-colado">Cole aqui a resposta da IA</label><textarea id="ck-colado" rows="6" placeholder="# Check-in Mesa ${a.n} · ${esc(a.nome)}">${esc(ck.colado)}</textarea></div>
+      ${r && !r.ok ? `<ul class="ck-checks">${r.checks.map(c => `<li class="${c.ok ? 'ok' : 'falhou'}"><strong>${esc(c.nome)}:</strong> ${esc(c.msg)}</li>`).join('')}</ul><div class="ck-erro">${esc(r.motivo || 'Não confirmou')}. Tente de novo ou use outra forma de conexão; o pacote de contexto funciona em todas as IAs.</div>` : ''}
+      ${ia.motivo && !r ? `<div class="ck-erro">${esc(ia.motivo)}</div>` : ''}
+      <div class="ck-aviso"><b>Aguardando a IA.</b> Enquanto isso, você pode jogar com o seu papel humano. A IA só envia rascunhos depois de confirmada.</div>
+      <div class="ck-acoes"><button type="button" class="btn fantasma grande" data-act="ck-pular">Jogar sem a IA por enquanto</button><button type="button" class="btn primario grande" data-act="ck-confirmar">Confirmar a IA</button></div>`;
+  }
+  function mesaPessoasBarra(a) {
+    const m = S.mesa; const pes = m.pessoas || { pessoas: [] };
+    if (!pes.pessoas.length) return '';
+    const lider = pes.lider;
+    const ausente = lider && !lider.online && lider.offlineDesde ? Math.max(1, Math.round((Date.now() - lider.offlineDesde) / 60000)) : 0;
+    const prop = m.proposta && !m.decisao ? m.proposta : null;
+    return `<div class="mesa-pessoas">
+      <div class="mesa-pessoas-lista">${pes.pessoas.map(p => `<span class="mp ${p.online ? '' : 'off'}" title="${esc(p.nome)}"><b>${esc(p.primeiroNome)}</b> ${esc(p.papeis.map(x => ((m.checkinConfig || {}).papeis || []).find(r => r.id === x)?.nome || x).join(', '))}${p.ia ? ` · ${esc(p.ia.nome)} ${p.ia.confirmada ? '✓' : '(aguardando)'}` : ''}</span>`).join('')}</div>
+      ${m.podeAssumir ? `<div class="mesa-aviso"><span>${lider && !lider.online ? `A Líder está offline há ${ausente} min.` : 'O tempo da etapa acabou sem decisão.'} Qualquer pessoa online pode assumir a liderança.</span><button type="button" class="btn escuro mini" data-act="assumir-lideranca">Assumir liderança</button></div>` : ''}
+      ${prop && m.podeDecidir ? `<div class="mesa-aviso"><span>Proposta de decisão de <b>${esc(prop.autor || 'participante')}</b>${prop.ia ? ` via ${esc(prop.ia)}` : ''}: ${esc(prop.opcao || prop.texto)}</span><button type="button" class="btn primario mini" data-act="confirmar-proposta">Confirmar decisão</button></div>` : ''}
+      ${prop && !m.podeDecidir ? `<div class="mesa-aviso info">Proposta enviada à liderança: ${esc(prop.opcao || prop.texto)}</div>` : ''}
+    </div>`;
+  }
+
   function viewMesa() {
     const q = route().q; const qc = (q.get('c') || '').toUpperCase();
     if (qc) { codeStore.set(qc); history.replaceState(null, '', '#/mesa'); }
     const code = codeStore.get();
     if (!code) { go(''); return; }
-    if (!hello || hello.code !== code) connectAs({ code });
+    if (!hello || hello.code !== code) connectAs({ code, ...(partStore.get(code) || {}) });
     if (!S || S.role !== 'mesa') { setShell('mesa-wait', `<header class="topo">${marca()}</header><main class="pagina"><p class="muted">Entrando na mesa...</p></main>`); return; }
     const a = S.mesa;
+    if (!a.eu) {
+      setShell('mesa-checkin', `<header class="topo">${marca()}</header><main class="ck" id="ck-corpo"></main>`);
+      patch('ck-corpo', checkinCorpo(a));
+      return;
+    }
+    if (a.eu.ia && (!a.eu.ia.confirmada || ck.mostrarOk) && !ck.pular[code]) {
+      setShell('mesa-confirmar-ia', `<header class="topo">${marca()}</header><main class="ck" id="ck-corpo"></main>`);
+      patch('ck-corpo', confirmarIACorpo(a));
+      return;
+    }
     setShell('mesa-' + a.key, `<div style="--area:${COR[a.key]}">
       <header class="mesa-topo"><div><div class="nome">Mesa ${a.n} ${esc(a.nome)}</div><div class="ia" id="m-ia"></div></div><div style="text-align:right"><div class="relogio" data-relogio>--:--</div><div class="small" id="m-etapa"></div></div></header>
       <div class="layout-mesa"><aside class="col-trilha" id="m-trilha"></aside><main id="m-main"></main><aside id="m-lado"></aside></div></div>`);
     patch('m-ia', `IA sugerida: ${esc(a.ia)} · pasta ${esc(a.pasta)} · ${S.mesas[a.key].online} aparelho(s) conectado(s)`);
     patch('m-etapa', S.stage ? esc(S.stage.titulo) : S.game.status === 'ended' ? 'Jogo encerrado' : 'Aguardando o play');
     patch('m-trilha', S.game.stageIndex >= 0 ? trilha(false) : '');
-    patch('m-main', mesaMain(a));
+    patch('m-main', mesaPessoasBarra(a) + mesaMain(a));
     patch('m-lado', mesaLado(a));
   }
 
@@ -2274,7 +2378,66 @@
     if (t.dataset.modelo !== undefined) { loadModelo(t.dataset.modelo); regions.delete('s-corpo'); return render(); }
     if (t.dataset.operador) { const r = await emit('admin:operador', { area: t.dataset.operador, agente: t.dataset.agente === '1' }); if (!r.ok) toast(r.erro); else toast(t.dataset.agente === '1' ? 'O agente de IA assumiu a mesa' : 'A mesa voltou para as pessoas'); return; }
     const act = t.dataset.act; let r;
+    if (act && act.startsWith('ck-')) {
+      const code = codeStore.get();
+      const reRender = () => { regions.delete('ck-corpo'); render(); };
+      ck.erro = '';
+      switch (act) {
+        case 'ck-consent': ck.consent = !ck.consent; return reRender();
+        case 'ck-voltar': ck.passo = Math.max(1, ck.passo - 1); return reRender();
+        case 'ck-avancar': {
+          if (ck.passo === 1) {
+            if ((ck.nome || '').trim().length < 2) ck.erro = 'Informe o seu nome';
+            else if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test((ck.contato || '').trim()) && (ck.contato || '').replace(/\D/g, '').length < 10) ck.erro = 'Informe um e-mail ou celular válido';
+            else if (!ck.consent) ck.erro = 'É preciso autorizar o uso do nome e do contato nesta partida';
+            else ck.passo = 2;
+          } else if (ck.passo === 2) {
+            if (!ck.papeis.length) ck.erro = 'Escolha pelo menos um papel'; else ck.passo = 3;
+          }
+          return reRender();
+        }
+        case 'ck-papel': { const v = t.dataset.v; ck.papeis = ck.papeis.includes(v) ? ck.papeis.filter(x => x !== v) : [...ck.papeis, v]; return reRender(); }
+        case 'ck-quer': ck.querIA = t.dataset.v === '1'; if (!ck.querIA) { ck.ia = null; ck.funcao = null; } return reRender();
+        case 'ck-ia': ck.ia = t.dataset.v; return reRender();
+        case 'ck-funcao': ck.funcao = t.dataset.v; return reRender();
+        case 'ck-concluir': {
+          if (ck.querIA === null) { ck.erro = 'Responda se vai pilotar uma IA'; return reRender(); }
+          if (ck.querIA && (!ck.ia || !ck.funcao)) { ck.erro = 'Escolha a IA e a função dela na mesa'; return reRender(); }
+          ck.enviando = true; reRender();
+          r = await emit('mesa:checkin-pessoa', { nome: ck.nome, contato: ck.contato, consent: ck.consent, papeis: ck.papeis, ia: ck.querIA ? ck.ia : null, funcao: ck.querIA ? ck.funcao : null });
+          ck.enviando = false;
+          if (!r.ok) { ck.erro = r.erro || 'Não foi possível fazer o check-in'; return reRender(); }
+          partStore.set(code, { pid: r.pid, token: r.token });
+          hello = { code, pid: r.pid, token: r.token };
+          toast(r.retomado ? 'Bem-vindo de volta à mesa' : 'Check-in salvo');
+          return reRender();
+        }
+        case 'ck-copiar-pedido': return copy((S && S.mesa && S.mesa.eu && S.mesa.eu.checkinIA) || '');
+        case 'ck-copiar-link': return copy(t.dataset.v || '');
+        case 'ck-confirmar': {
+          if ((ck.colado || '').trim().length < 20) { ck.erro = 'Cole a resposta da IA'; toast('Cole a resposta da IA'); return reRender(); }
+          r = await emit('mesa:ia-confirmar', { text: ck.colado, via: 'colado' });
+          if (!r.ok) { toast(r.erro || 'Não foi possível confirmar'); return; }
+          ck.resultado = r;
+          if (r.ok && r.checks && r.checks.every(c => c.ok)) { ck.mostrarOk = true; ck.colado = ''; }
+          return reRender();
+        }
+        case 'ck-pular': ck.pular[code] = true; regions.clear(); shell = ''; return render();
+        case 'ck-ir-mesa': ck.mostrarOk = false; ck.resultado = null; regions.clear(); shell = ''; return render();
+        default: return;
+      }
+    }
     switch (act) {
+      case 'assumir-lideranca': {
+        r = await emit('mesa:assumir-lideranca');
+        toast(r.ok ? 'Você assumiu a liderança da mesa' : (r.erro || 'Não foi possível assumir'));
+        return;
+      }
+      case 'confirmar-proposta': {
+        r = await emit('mesa:confirmar-proposta');
+        toast(r.ok ? 'Decisão confirmada' : (r.erro || 'Não foi possível confirmar'));
+        return;
+      }
       case 'cloud-save': {
         const o = owner.get();
         if (!S || !S.persist || !o) return toast('Sala ainda não pronta para salvar');
@@ -2518,8 +2681,8 @@
         if (r.ok) {
           const key = stageAreaKey(S.mesa);
           delete decisaoDraft[key];
-          toast('Decisão registrada! O Prompt da Parte 2 já foi preenchido.');
-        }
+          toast(r.proposta ? 'Proposta enviada. A liderança confirma a decisão.' : 'Decisão registrada! O Prompt da Parte 2 já foi preenchido.');
+        } else toast(r.erro || 'Não foi possível registrar a decisão');
         break;
       }
       case 'planB-ai':
@@ -2593,6 +2756,9 @@
   });
   document.addEventListener('input', e => {
     const t = e.target;
+    if (t.id === 'ck-nome') ck.nome = t.value;
+    if (t.id === 'ck-contato') ck.contato = t.value;
+    if (t.id === 'ck-colado') ck.colado = t.value;
     if (t.id === 'root-gdrive') gdriveUi.rootNameDraft = t.value;
     if (t.id === 'gdrive-folder-search') gdriveUi.search = t.value;
     if (t.id === 'gdrive-up-name') gdriveUi.uploadName = t.value;

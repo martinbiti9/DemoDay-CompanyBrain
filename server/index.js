@@ -15,6 +15,7 @@ const { Server } = require('socket.io');
 const QRCode = require('qrcode');
 const store = require('./store');
 const game = require('./game');
+const P = require('./participants');
 const agents = require('./agents');
 const oauth = require('./oauth');
 const llm = require('./llm');
@@ -45,7 +46,7 @@ function broadcast(room) {
   pending.set(room.id, setTimeout(async () => {
     pending.delete(room.id);
     const sockets = await syncPresence(room);
-    for (const s of sockets) s.emit('state', game.publicState(room, s.data.role, s.data.area));
+    for (const s of sockets) s.emit('state', game.publicState(room, s.data.role, s.data.area, s.data.pid));
   }, 150));
 }
 
@@ -773,6 +774,11 @@ io.on('connection', socket => {
     else if (msg && msg.code) { const f = store.findByCode(msg.code); if (f) ({ room, role, area } = f); }
     if (!room) return done({ ok: false, erro: 'Código não encontrado. Confira com o mediador.' });
     socket.data = { roomId: room.id, role, area };
+    // Volta da pessoa à mesa: o aparelho guarda o id e o token do check-in.
+    if (role === 'mesa' && msg.pid && msg.token) {
+      const pessoa = P.porToken(room, String(msg.pid), String(msg.token));
+      if (pessoa && pessoa.mesa === area) { socket.data.pid = pessoa.id; P.marcarPresenca(room, pessoa.id, true); }
+    }
     socket.join(`room:${room.id}`);
     adminConfig.logAccess({
       type: role === 'owner' ? 'room_owner_join' : role === 'telao' ? 'room_telao_join' : 'room_mesa_join',
@@ -780,9 +786,40 @@ io.on('connection', socket => {
       route: role === 'owner' ? '#/sala' : role === 'telao' ? '#/telao' : '#/mesa',
       detail: `Conexão na sala "${room.name}" como ${role}${area ? ` (${area})` : ''}`,
     });
-    done({ ok: true, role, area, roomId: room.id });
+    done({ ok: true, role, area, roomId: room.id, pid: socket.data.pid || null });
     broadcast(room);
   });
+
+  const mesaOnly = (fn) => async (payload, ack) => {
+    const room = ctx(); const done = typeof ack === 'function' ? ack : () => {};
+    if (!room || socket.data.role !== 'mesa') return done({ ok: false, erro: 'Ação da mesa' });
+    try { const r = await fn(room, payload || {}); done({ ok: true, ...(r || {}) }); } catch (e) { done({ ok: false, erro: e.message }); }
+    broadcast(room);
+  };
+  socket.on('mesa:checkin-pessoa', mesaOnly(async (room, p) => {
+    const r = P.checkin(room, socket.data.area, p);
+    socket.data.pid = r.participante.id;
+    P.marcarPresenca(room, r.participante.id, true);
+    store.save();
+    return { pid: r.participante.id, token: r.participante.token, retomado: r.retomado, participante: P.publico(r.participante) };
+  }));
+  socket.on('mesa:assumir-lideranca', mesaOnly(async room => {
+    const st = game.stage(room);
+    const rest = game.remaining(room);
+    const decidida = !!(st && (room.teamDecisions || []).some(d => d.stage === st.id && d.area === socket.data.area));
+    const r = P.assumirLideranca(room, socket.data.area, socket.data.pid, { tempoEstourado: typeof rest === 'number' && rest < 0, decidida });
+    store.save();
+    return { motivo: r.motivo || null };
+  }));
+  socket.on('mesa:ia-confirmar', mesaOnly(async (room, p) => game.confirmarCheckinIA(room, socket.data.area, socket.data.pid, p.text, p.via || 'colado')));
+  socket.on('mesa:confirmar-proposta', mesaOnly(async room => {
+    const st = game.stage(room);
+    const prop = st && P.propostaDe(room, socket.data.area, st.id);
+    if (!prop) throw new Error('Não há proposta para confirmar');
+    if (!P.podeDecidir(room, socket.data.area, socket.data.pid)) throw new Error('Só a liderança confirma a decisão');
+    const d = await game.mesaDecisao(room, socket.data.area, prop, { pid: socket.data.pid, via: prop.via, ia: prop.ia });
+    return { decisao: d };
+  }));
 
   socket.on('admin:storage', ownerOnly(async (room, p) => {
     if (!['local', 'github'].includes(p.provider)) throw new Error('Use o botão de login para Google Drive e OneDrive');
@@ -857,7 +894,7 @@ io.on('connection', socket => {
   socket.on('mesa:decisao', async (p, ack) => {
     const room = ctx(); const done = typeof ack === 'function' ? ack : () => {};
     if (!room || socket.data.role !== 'mesa') return done({ ok: false, erro: 'Só mesas registram a decisão do time' });
-    try { const d = await game.mesaDecisao(room, socket.data.area, p || {}); done({ ok: true, decisao: d }); broadcast(room); } catch (e) { done({ ok: false, erro: e.message }); }
+    try { const d = await game.mesaDecisao(room, socket.data.area, p || {}, { pid: socket.data.pid }); done({ ok: true, decisao: d, proposta: !!(d && d.proposta) }); broadcast(room); } catch (e) { done({ ok: false, erro: e.message }); }
   });
   socket.on('ctx', (_, ack) => { const room = ctx(); if (room && typeof ack === 'function') ack({ ok: true, text: game.contextFor(room, socket.data.area) }); });
   socket.on('rag', async (p, ack) => {
@@ -867,7 +904,7 @@ io.on('connection', socket => {
     if (!q.trim()) return done({ ok: false, erro: 'Escreva uma pergunta' });
     try { done({ ok: true, ...(await game.ragQuery(room, q, !!(p && p.llm), p && p.historico)) }); } catch (e) { done({ ok: false, erro: e.message }); }
   });
-  socket.on('disconnect', () => { const room = ctx(); if (room) broadcast(room); });
+  socket.on('disconnect', () => { const room = ctx(); if (room) { if (socket.data.pid) P.marcarPresenca(room, socket.data.pid, false); broadcast(room); } });
 });
 
 // Leitura automática do Company Brain durante o jogo

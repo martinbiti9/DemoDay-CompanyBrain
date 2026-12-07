@@ -38,6 +38,8 @@ function areaFromFolder(seg) {
   return null;
 }
 
+const P = require('./participants');
+
 function stagesOf(room) {
   const list = [...C.STAGES];
   const extras = (room && room.game && Array.isArray(room.game.extras)) ? room.game.extras : [];
@@ -542,6 +544,7 @@ async function mesaDecisao(room, area, p = {}, opts = {}) {
   const st = stage(room);
   const a = C.AREAS[area];
   if (!st || !a) throw new Error('Etapa ou mesa inválida');
+  const viaIA = opts.via && opts.via !== 'app';
   const ins = C.stageMesa(st, area);
   const dec = ins && ins.decisao;
   const opcoes = (dec && Array.isArray(dec.opcoes)) ? dec.opcoes : [];
@@ -556,6 +559,15 @@ async function mesaDecisao(room, area, p = {}, opts = {}) {
     if (!texto) throw new Error('Escreva a decisão do time antes de registrar');
     opcao = texto;
   }
+  // Só a liderança ativa envia a decisão; quem não lidera deixa uma proposta para a Líder confirmar.
+  if (!opts.agente && !P.podeDecidir(room, area, opts.pid)) {
+    const prop = P.proporDecisao(room, area, st.id, opts.pid, { opcao, texto, porque, pergunta: (dec && dec.pergunta) || '', ia: opts.ia || null }, opts.via || 'app');
+    log(room, 'decisao', `${a.nome}: proposta de decisão de ${prop.autor || 'participante'}${viaIA ? ` via ${opts.ia || 'IA'}` : ''} aguardando a liderança`, area);
+    store.save();
+    return { proposta: true, ...prop };
+  }
+  P.limparProposta(room, area, st.id);
+  const rest = remaining(room);
   room.teamDecisions = Array.isArray(room.teamDecisions) ? room.teamDecisions : [];
   const entry = {
     stage: st.id,
@@ -568,6 +580,10 @@ async function mesaDecisao(room, area, p = {}, opts = {}) {
     porque,
     at: now(),
     agente: !!opts.agente,
+    via: opts.agente ? 'agente' : (opts.via || 'app'),
+    ia: opts.ia || null,
+    pid: opts.pid || null,
+    foraDoPrazo: !opts.agente && typeof rest === 'number' && rest < 0,
   };
   const idx = room.teamDecisions.findIndex(d => d.stage === st.id && d.area === area);
   if (idx >= 0) room.teamDecisions[idx] = entry;
@@ -642,6 +658,23 @@ async function saveCheckin(room, area, text) {
   await scan(room, true);
   const ck = room.derived && room.derived.checks && room.derived.checks.prova1 && room.derived.checks.prova1[area];
   return { path: relPath, file: fname, found: !!(ck && ck.some(c => c.ok && /check[\s_-]?in/i.test(c.nome || c.name || ''))) };
+}
+
+async function confirmarCheckinIA(room, area, pid, texto, via = 'colado') {
+  const r = P.confirmarIA(room, area, pid, texto, via);
+  if (r.ok && room.storage.connected) {
+    const pessoa = room.participants[pid];
+    const fname = P.nomeArquivoCheckinIA(area, pessoa);
+    const relPath = `${C.AREAS[area].pasta}/${fname}`;
+    try {
+      await makeProvider(room).writeText(relPath, String(texto).replace(/\r/g, '').slice(0, 20000).trim() + `\n\norigem: check-in da IA ${pessoa.ia.nome} (${P.nomeFuncao(pessoa.ia.funcao)}), piloto ${P.primeiroNome(pessoa.nome)}, via ${via}\n`);
+      log(room, 'arquivo', `${areaName(area)}: ${pessoa.ia.nome} gravou o check-in da IA "${fname}"`, area);
+      await scan(room, true, { skipAi: true });
+      r.arquivo = relPath;
+    } catch (e) { log(room, 'erro', `Check-in da IA não gravado: ${e.message}`, area); }
+  }
+  store.save();
+  return r;
 }
 
 async function planB(room, area, payloadOrName, legacyText) {
@@ -900,6 +933,8 @@ function exportSnapshot(room) {
     },
     decisions: room.decisions || {},
     teamDecisions: (Array.isArray(room.teamDecisions) ? room.teamDecisions : []).slice(0, 120),
+    participantCount: Object.keys(room.participants || {}).length,
+    participants: P.paraPersistir(room).slice(0, 200),
     kpis: room.derived && room.derived.kpis ? room.derived.kpis : null,
     orders: ((room.derived && room.derived.orders) || []).slice(0, 80),
     snapshots: (room.snapshots || []).slice(-40),
@@ -933,7 +968,7 @@ function filesFor(room, role, area) {
   return all.filter(f => f.area === 'conhecimento' || f.area === 'raiz');
 }
 
-function publicState(room, role, area) {
+function publicState(room, role, area, pid) {
   const list = stagesOf(room);
   const st = list[room.game.stageIndex] || null;
   const isOwner = role === 'owner';
@@ -1004,6 +1039,12 @@ function publicState(room, role, area) {
       instr: st ? C.stageMesa(st, area, room.storage) : null,
       fontes: st ? fontesFor(room, st, area) : [],
       decisao: st ? findTeamDecision(room, st.id, area) : null,
+      proposta: st ? P.propostaDe(room, area, st.id) : null,
+      pessoas: P.resumoMesa(room, area),
+      eu: pid && room.participants && room.participants[pid] ? { ...P.publico(room.participants[pid]), checkinIA: room.participants[pid].ia ? P.textoCheckinIA(room, area, room.participants[pid]) : null } : null,
+      podeDecidir: P.podeDecidir(room, area, pid),
+      podeAssumir: !!(pid && room.participants && room.participants[pid]) && !P.podeDecidir(room, area, pid) && !!P.motivoParaAssumir(room, area, { tempoEstourado: typeof remaining(room) === 'number' && remaining(room) < 0, decidida: !!(st && findTeamDecision(room, st.id, area)) }),
+      checkinConfig: { papeis: P.PAPEIS, funcoes: P.FUNCOES_IA, ias: P.IAS, limites: P.LIMITES, toleranciaMs: P.toleranciaLider() },
       cartas: Object.keys(room.game.delivered)
         .filter(id => C.CARTAS[id] && C.CARTAS[id].para.includes(area))
         .map(id => ({ id, rodada: C.CARTAS[id].rodada, titulo: C.CARTAS[id].titulo, texto: C.CARTAS[id].texto, fala: C.CARTAS[id].fala || null })),
@@ -1014,6 +1055,9 @@ function publicState(room, role, area) {
       instr: st ? Object.fromEntries(C.AREA_KEYS.map(k => [k, C.stageMesa(st, k, room.storage)])) : null,
       cartas: Object.keys(C.CARTAS).map(id => ({ id, rodada: C.CARTAS[id].rodada, titulo: C.CARTAS[id].titulo, para: C.CARTAS[id].para, delivered: !!room.game.delivered[id], texto: C.CARTAS[id].texto, fala: C.CARTAS[id].fala || null })),
       extraModelos: C.EXTRA_MODELOS,
+      pessoas: Object.fromEntries(C.AREA_KEYS.map(k => [k, P.resumoMesa(room, k)])),
+      propostas: Object.fromEntries(C.AREA_KEYS.map(k => [k, st ? P.propostaDe(room, k, st.id) : null])),
+      selos: (room.selos || []).slice(-60),
     };
     base.persist = exportSnapshot(room);
   }
@@ -1026,4 +1070,4 @@ function publicState(room, role, area) {
 let agentesPublico = () => ({});
 function setAgentesPublico(fn) { agentesPublico = fn; }
 
-module.exports = { connectStorage, seed, scan, inferMetrics, classify, derive, start, next, prev, pause, resume, addExtra, mesaDecisao, recordDecisions, saveCheckin, planB, generateSyntheticForStage, contextFor, ragQuery, visaoAnalista, exportSnapshot, publicState, log, stage, stagesOf, onStageStart, writeBrain, instrFor, fontesStatus, fontesFor, setAgentesPublico };
+module.exports = { confirmarCheckinIA, remaining, connectStorage, seed, scan, inferMetrics, classify, derive, start, next, prev, pause, resume, addExtra, mesaDecisao, recordDecisions, saveCheckin, planB, generateSyntheticForStage, contextFor, ragQuery, visaoAnalista, exportSnapshot, publicState, log, stage, stagesOf, onStageStart, writeBrain, instrFor, fontesStatus, fontesFor, setAgentesPublico };

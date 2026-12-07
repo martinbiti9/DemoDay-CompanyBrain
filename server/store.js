@@ -59,6 +59,7 @@ function createRoom({ name, areas, agentes, planB }) {
     brain: { files: [], lastScan: null, scanning: false, error: null, seen: {} },
     derived: { orders: [], kpis: null, learnings: [], checks: {}, registros: [], parseErrors: [] },
     snapshots: [], timeline: [], decisions: {}, teamDecisions: [],
+    participants: {}, lideranca: {}, propostas: {}, selos: [],
     _texts: {},
   };
   rooms.set(id, room); save();
