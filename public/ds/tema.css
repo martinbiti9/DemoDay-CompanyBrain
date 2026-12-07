@@ -507,5 +507,29 @@ h3 { font-family: var(--font-sans); font-size: 18px; line-height: 24px; font-wei
 @media (max-width: 720px) {
   .painel-conducao .cond-form { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---------- Conexão direta e Inbox ---------- */
+.ck-conexoes { margin: 0; display: grid; gap: 8px; }
+.ck-conexoes h3 { margin: 0; }
+.cx-op { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 12px; border-radius: 12px; background: var(--bg-weak-100); }
+.cx-op > div { min-width: 0; }
+.cx-op strong { display: block; font-size: 14px; line-height: 20px; }
+.cx-op small { display: block; font-size: 12.5px; line-height: 17px; color: var(--text-sub-500); }
+.cx-op .btn { flex: 0 0 auto; }
+.mesa-inbox h2 { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ib-lista { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.ib-item { padding: 10px 12px; border-radius: 12px; background: var(--bg-white-0); box-shadow: 0 0 0 1px rgba(10,13,20,.08); display: grid; gap: 4px; min-width: 0; }
+.ib-item.st-rascunho { box-shadow: 0 0 0 1.5px #f5a524; }
+.ib-item.st-publicado { opacity: .75; }
+.ib-topo { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; }
+.ib-topo strong { overflow-wrap: anywhere; }
+.ib-st { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--bg-weak-100); color: var(--text-sub-500); }
+.st-aprovado .ib-st { background: #e0f5e9; color: #0f5530; }
+.st-devolvido .ib-st { background: #fde4e4; color: #8a1f1f; }
+.ib-pre { margin: 6px 0 0; padding: 8px; border-radius: 8px; background: var(--bg-weak-100); font: 12px/17px ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
+.inbox-envio { margin-top: 10px; }
+.inbox-envio summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.inbox-envio .campo textarea, .inbox-envio .campo input { width: 100%; box-sizing: border-box; }
+@media (max-width: 520px) { .cx-op { flex-wrap: wrap; } .cx-op .btn { width: 100%; justify-content: center; } }
 }
 

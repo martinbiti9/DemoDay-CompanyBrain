@@ -40,6 +40,7 @@ function areaFromFolder(seg) {
 
 const P = require('./participants');
 const Cond = require('./conducao');
+const Cx = require('./conexao');
 
 function stagesOf(room) {
   const list = [...C.STAGES];
@@ -561,7 +562,8 @@ async function mesaDecisao(room, area, p = {}, opts = {}) {
     opcao = texto;
   }
   // Só a liderança ativa envia a decisão; quem não lidera deixa uma proposta para a Líder confirmar.
-  if (!opts.agente && !P.podeDecidir(room, area, opts.pid)) {
+  // Decisão que chega pela IA (conector) é sempre proposta: a liderança confirma com um toque.
+  if (!opts.agente && (opts.forcarProposta || !P.podeDecidir(room, area, opts.pid))) {
     const prop = P.proporDecisao(room, area, st.id, opts.pid, { opcao, texto, porque, pergunta: (dec && dec.pergunta) || '', ia: opts.ia || null }, opts.via || 'app');
     log(room, 'proposta', `${a.nome}: proposta de decisão de ${prop.autor || 'participante'}${viaIA ? ` via ${opts.ia || 'IA'}` : ''} aguardando a liderança`, area);
     store.save();
@@ -1057,6 +1059,8 @@ function publicState(room, role, area, pid) {
       pessoas: P.resumoMesa(room, area),
       eu: pid && room.participants && room.participants[pid] ? { ...P.publico(room.participants[pid]), checkinIA: room.participants[pid].ia ? P.textoCheckinIA(room, area, room.participants[pid]) : null } : null,
       podeDecidir: P.podeDecidir(room, area, pid),
+      conexao: Cx.linksDe(room, area, pid),
+      inbox: Cx.inboxPublico(room, area),
       podeAssumir: !!(pid && room.participants && room.participants[pid]) && !P.podeDecidir(room, area, pid) && !!P.motivoParaAssumir(room, area, { tempoEstourado: typeof remaining(room) === 'number' && remaining(room) < 0, decidida: !!(st && findTeamDecision(room, st.id, area)) }),
       checkinConfig: { papeis: P.PAPEIS, funcoes: P.FUNCOES_IA, ias: P.IAS, limites: P.LIMITES, toleranciaMs: P.toleranciaLider() },
       direcao: (() => {
@@ -1077,6 +1081,7 @@ function publicState(room, role, area, pid) {
       propostas: Object.fromEntries(C.AREA_KEYS.map(k => [k, st ? P.propostaDe(room, k, st.id) : null])),
       selos: (room.selos || []).slice(-60),
       conducao: Cond.publicoMediador(room),
+      inbox: Object.fromEntries(C.AREA_KEYS.map(k => { const l = Cx.inboxDe(room, k); return [k, { rascunho: l.filter(d => d.status === 'rascunho').length, aprovado: l.filter(d => d.status === 'aprovado').length, publicado: l.filter(d => d.status === 'publicado').length }]; })),
       direcao: Cond.publicoDirecao(room),
       podeDirigir: Object.fromEntries(C.AREA_KEYS.map(k => [k, !!Cond.mesaQuePodeDirigir(room, [k])])),
     };

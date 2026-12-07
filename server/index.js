@@ -17,6 +17,7 @@ const store = require('./store');
 const game = require('./game');
 const P = require('./participants');
 const Cond = require('./conducao');
+const Cx = require('./conexao');
 const agents = require('./agents');
 const oauth = require('./oauth');
 const llm = require('./llm');
@@ -139,6 +140,48 @@ app.get('/api/config', (req, res) => res.json({
   firebaseAuth: !!firebaseClientConfig,
   analytics: adminConfig.getAnalyticsConfig(),
 }));
+
+// ---------------- Conexão direta (Brain Link, pacote de contexto, conector MCP, decisão pelo link) ----------------
+const baseDe = req => {
+  const host = req.get('x-forwarded-host') || req.get('host');
+  const proto = (req.get('x-forwarded-proto') || req.protocol || 'http').split(',')[0];
+  return host ? `${proto}://${host}` : oauth.baseUrl();
+};
+app.get('/b/:token', (req, res) => {
+  try {
+    const { room, mesa, pessoa } = Cx.abrir(req.params.token, 'b');
+    Cx.marcarConexao(room, pessoa, req.query.download ? 'pacote' : 'brain-link');
+    const texto = Cx.pacote(room, mesa, pessoa, game, baseDe(req));
+    res.set('Cache-Control', 'no-store'); res.set('X-Robots-Tag', 'noindex, nofollow'); res.set('Referrer-Policy', 'no-referrer');
+    if (req.query.formato === 'json') return res.json({ mesa, arquivos: Cx.arquivosDaMesa(room, mesa), pacote: texto });
+    if (req.query.download) res.set('Content-Disposition', `attachment; filename="Pacote de contexto Mesa ${C.AREAS[mesa].n}.md"`);
+    res.type('text/markdown; charset=utf-8').send(texto);
+    broadcast(room);
+  } catch (e) { res.status(e.status || 400).type('text/plain; charset=utf-8').send(e.message); }
+});
+app.all('/mcp/:token', (req, res, nextFn) => {
+  // Conectores remotos chamam do servidor; a liberação de origem atende inspetores no navegador. O acesso vem do token assinado, sem cookies.
+  res.set('Access-Control-Allow-Origin', '*'); res.set('Access-Control-Allow-Headers', 'content-type, accept, mcp-protocol-version, mcp-session-id'); res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  nextFn();
+}, (req, res) => Cx.mcp(req, res, { game, broadcast, base: baseDe }).catch(e => res.status(500).json({ jsonrpc: '2.0', id: null, error: { code: -32603, message: e.message } })));
+app.get('/api/decisao-link/:token', (req, res) => {
+  try { res.set('Cache-Control', 'no-store'); res.json({ ok: true, ...Cx.infoDecisao(req.params.token, game).publico }); } catch (e) { res.status(e.status || 400).json({ ok: false, erro: e.message }); }
+});
+app.post('/api/decisao-link/:token', async (req, res) => {
+  try {
+    const { room, mesa, pessoa, dec } = Cx.infoDecisao(req.params.token, game);
+    const opcoes = (dec && dec.opcoes) || [];
+    const opcao = opcoes.length ? opcoes[Number(req.body.o)] : String(req.body.texto || '').slice(0, 600);
+    if (!opcao) throw Object.assign(new Error('Opção inválida para a etapa atual'), { status: 400 });
+    // Quem confirma é a pessoa do aparelho (pid e token do check-in). Sem liderança, vira proposta.
+    const quem = req.body.pid && req.body.ptoken ? P.porToken(room, String(req.body.pid), String(req.body.ptoken)) : null;
+    const pidConfirma = quem && quem.mesa === mesa ? quem.id : null;
+    const r = await game.mesaDecisao(room, mesa, { opcao, texto: opcao, porque: req.body.porque }, { pid: pidConfirma, via: 'link', ia: pessoa && pessoa.ia ? pessoa.ia.nome : null, forcarProposta: !pidConfirma });
+    broadcast(room);
+    res.json({ ok: true, proposta: !!r.proposta, opcao });
+  } catch (e) { res.status(e.status || 400).json({ ok: false, erro: e.message }); }
+});
 
 app.post('/api/rooms', (req, res) => {
   const room = store.createRoom({ name: req.body.name, areas: req.body.areas, agentes: req.body.agentes, planB: req.body.planB });
@@ -809,6 +852,10 @@ io.on('connection', socket => {
     await game.recordDecisions(room, p.rows, { mesa: area, autor: pessoa ? P.primeiroNome(pessoa.nome) : null });
     return {};
   }));
+  const pessoaAtual = room => socket.data.pid && room.participants && room.participants[socket.data.pid];
+  socket.on('mesa:rascunho', mesaOnly(async (room, p) => ({ rascunho: Cx.criarRascunho(room, socket.data.area, pessoaAtual(room), { nome: p.nome, conteudo: p.conteudo }, 'colado') })));
+  socket.on('mesa:inbox-revisar', mesaOnly(async (room, p) => ({ rascunho: Cx.revisar(room, socket.data.area, socket.data.pid, p.id, !!p.aprovar, p.motivo) })));
+  socket.on('mesa:inbox-publicar', mesaOnly(async (room, p) => ({ rascunho: await Cx.publicar(room, socket.data.area, socket.data.pid, p.id, game) })));
   socket.on('mesa:checkin-pessoa', mesaOnly(async (room, p) => {
     const r = P.checkin(room, socket.data.area, p);
     socket.data.pid = r.participante.id;

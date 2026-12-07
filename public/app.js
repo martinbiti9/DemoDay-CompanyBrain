@@ -954,7 +954,8 @@
     const ov = S.ownerView || {}; const pes = (ov.pessoas || {})[k]; const prop = (ov.propostas || {})[k];
     if (!pes || !pes.pessoas.length) return '<p class="small muted cp-vazio">Ninguém fez check-in nesta mesa.</p>';
     const nomeP = x => ({ lider: 'Líder', piloto: 'Piloto', guardiao: 'Guardião', auditor: 'Auditor', portavoz: 'Porta-voz' }[x] || x);
-    return `<ul class="cp-lista">${pes.pessoas.map(p => `<li class="${p.online ? '' : 'off'}"><span class="cp-ponto" aria-hidden="true"></span><b>${esc(p.primeiroNome)}</b> <span class="muted">${esc(p.papeis.map(nomeP).join(', '))}${pes.lider && pes.lider.id === p.id && pes.lider.substituta ? ' (liderança substituta)' : ''}</span>${p.ia ? ` <span class="cp-ia ${p.ia.confirmada ? 'ok' : ''}">${esc(p.ia.nome)} ${p.ia.confirmada ? 'confirmada' : 'aguardando'}</span>` : ''}${p.online ? '' : ' <span class="small muted">offline</span>'}</li>`).join('')}</ul>
+    return `<ul class="cp-lista">${pes.pessoas.map(p => `<li class="${p.online ? '' : 'off'}"><span class="cp-ponto" aria-hidden="true"></span><b>${esc(p.primeiroNome)}</b> <span class="muted">${esc(p.papeis.map(nomeP).join(', '))}${pes.lider && pes.lider.id === p.id && pes.lider.substituta ? ' (liderança substituta)' : ''}</span>${p.ia ? ` <span class="cp-ia ${p.ia.confirmada ? 'ok' : ''}">${esc(p.ia.nome)} ${p.ia.confirmada ? 'confirmada' : 'aguardando'}${p.ia.conexao ? ` · ${esc(({ conector: 'conector MCP', 'brain-link': 'Brain Link', pacote: 'pacote', colado: 'colado' })[p.ia.conexao] || p.ia.conexao)}` : ''}</span>` : ''}${p.online ? '' : ' <span class="small muted">offline</span>'}</li>`).join('')}</ul>
+      ${(() => { const ib = (ov.inbox || {})[k]; return ib && (ib.rascunho || ib.aprovado || ib.publicado) ? `<p class="small muted">Inbox: ${ib.rascunho} para o Auditor, ${ib.aprovado} para o Guardião, ${ib.publicado} publicado(s)</p>` : ''; })()}
       ${prop ? `<p class="small cp-prop">Proposta de ${esc(prop.autor || 'participante')}${prop.ia ? ` via ${esc(prop.ia)}` : ''} aguardando a liderança: ${esc(prop.opcao || prop.texto)}</p>` : ''}`;
   }
   function painelConducao() {
@@ -1180,7 +1181,7 @@
   }
   function confirmarIACorpo(a) {
     const eu = S.mesa.eu; const ia = eu.ia;
-    const conexoes = S.mesa.conexoes || null;
+    const conexoes = conexoesHtml(S.mesa.conexao, ia.nome, true);
     if (ia.confirmada) {
       const r = ck.resultado;
       return `${ckTopo(a, 4)}<h1>${esc(ia.nome)} confirmada</h1><p class="ck-lead">O check-in da IA chegou ao Company Brain e passou nas três conferências.</p>
@@ -1201,6 +1202,80 @@
       <div class="ck-aviso"><b>Aguardando a IA.</b> Enquanto isso, você pode jogar com o seu papel humano. A IA só envia rascunhos depois de confirmada.</div>
       <div class="ck-acoes"><button type="button" class="btn fantasma grande" data-act="ck-pular">Jogar sem a IA por enquanto</button><button type="button" class="btn primario grande" data-act="ck-confirmar">Confirmar a IA</button></div>`;
   }
+  const absUrl = p => (p ? location.origin + p : '');
+  function conexoesHtml(cx, iaNome, completo) {
+    if (!cx) return '';
+    return `<div class="painel ck-conexoes"><h3>Conectar a ${esc(iaNome)} direto ao Company Brain</h3>
+      <p class="dica">Escolha um jeito. Todos identificam a sua IA, só leem o que a mesa pode ler e expiram no fim do jogo. GitHub, Drive, OneDrive e pasta local continuam valendo.</p>
+      <div class="cx-op"><div><strong>Brain Link</strong><small>Cole na conversa de uma IA que lê páginas (ChatGPT, Gemini, Claude, Grok, Copilot e outras).</small></div><button type="button" class="btn mini" data-act="ck-copiar-link" data-v="${esc(absUrl(cx.brainLink))}">Copiar link</button></div>
+      <div class="cx-op"><div><strong>Pacote de contexto</strong><small>Para IA sem acesso à internet: baixe o arquivo e anexe na conversa.</small></div><a class="btn mini" href="${esc(cx.pacote)}" download>Baixar pacote</a></div>
+      <div class="cx-op"><div><strong>Conector MCP</strong><small>Para IA que aceita conector remoto (Claude, ChatGPT no modo desenvolvedor, Copilot Studio e outras). A IA lê, envia rascunhos e propõe decisões; pessoas aprovam.</small></div><button type="button" class="btn mini" data-act="ck-copiar-link" data-v="${esc(absUrl(cx.mcp))}">Copiar endereço</button></div>
+      ${completo ? '<p class="dica">Pelo conector, a IA faz o próprio check-in com a ferramenta confirmar_checkin e esta tela atualiza sozinha.</p>' : ''}
+    </div>`;
+  }
+  const inboxDraft = { nome: '', conteudo: '' };
+  const STATUS_INBOX = { rascunho: 'Aguardando o Auditor', aprovado: 'Aprovado, aguardando o Guardião', devolvido: 'Devolvido', publicado: 'Publicado no Company Brain' };
+  function mesaInboxPainel(a) {
+    const m = S.mesa; const eu = m.eu; if (!eu) return '';
+    const lista = (m.inbox || []).slice().reverse();
+    const pes = (m.pessoas && m.pessoas.pessoas) || [];
+    const temAud = pes.some(p => p.papeis.includes('auditor')); const temGua = pes.some(p => p.papeis.includes('guardiao'));
+    const souAud = eu.papeis.includes('auditor') || !temAud;
+    const souGua = eu.papeis.includes('guardiao') || (!temGua && m.pessoas && m.pessoas.lider && m.pessoas.lider.id === eu.id);
+    const pend = lista.filter(d => d.status === 'rascunho' || d.status === 'aprovado').length;
+    const envio = eu.ia && eu.ia.confirmada ? `<details class="inbox-envio"><summary>Enviar rascunho colado da ${esc(eu.ia.nome)}</summary>
+        <div class="campo"><label for="ib-nome">Nome do arquivo</label><input id="ib-nome" maxlength="100" placeholder="R1 - Registro ${esc(a.nome)}.md" value="${esc(inboxDraft.nome)}"></div>
+        <div class="campo"><label for="ib-conteudo">Conteúdo</label><textarea id="ib-conteudo" rows="5">${esc(inboxDraft.conteudo)}</textarea></div>
+        <button type="button" class="btn mini primario" data-act="ib-enviar">Enviar para a Inbox</button></details>` : '';
+    const sua = eu.ia ? `<details class="inbox-envio"><summary>Conexão da sua IA (${esc(eu.ia.nome)} ${eu.ia.confirmada ? 'confirmada' : 'aguardando check-in'})</summary>${conexoesHtml(m.conexao, eu.ia.nome, false)}${eu.ia.confirmada ? '' : '<button type="button" class="btn mini" data-act="ck-reabrir">Confirmar a IA agora</button>'}</details>` : '';
+    if (!lista.length && !envio && !sua) return '';
+    return `<div class="painel mesa-inbox"><h2>Inbox da mesa${pend ? ` <span class="selo atencao">${pend} para revisar</span>` : ''}</h2>
+      <p class="small muted">Rascunhos das IAs. Quem escreve não confere: o Auditor aprova e o Guardião publica no Company Brain.</p>
+      ${lista.length ? `<ul class="ib-lista">${lista.map(d => {
+        const podeRev = d.status === 'rascunho' && souAud && d.pid !== eu.id;
+        const podePub = d.status === 'aprovado' && souGua;
+        return `<li class="ib-item st-${d.status}"><div class="ib-topo"><strong>${esc(d.nome)}</strong><span class="ib-st">${esc(STATUS_INBOX[d.status] || d.status)}</span></div>
+          <div class="small muted">${esc(d.ia)} · ${esc(({ analista: 'Analista', redatora: 'Redatora', auditora: 'Auditora', apresentadora: 'Apresentadora' })[d.funcao] || d.funcao)} · piloto ${esc(d.autor)} · ${d.via === 'conector' ? 'pelo conector' : 'colado no app'}${d.revisadoPor ? ` · revisado por ${esc(d.revisadoPor)}` : ''}${d.publicadoPor ? ` · publicado por ${esc(d.publicadoPor)}` : ''}</div>
+          ${d.motivo ? `<div class="small">Motivo da devolução: ${esc(d.motivo)}</div>` : ''}
+          <details><summary class="small">Ver conteúdo</summary><pre class="ib-pre">${esc(d.texto)}</pre></details>
+          ${podeRev ? `<div class="linha-acoes"><button type="button" class="btn mini primario" data-act="ib-aprovar" data-v="${d.id}">Aprovar</button><button type="button" class="btn mini" data-act="ib-devolver" data-v="${d.id}">Devolver</button></div>` : ''}
+          ${d.status === 'rascunho' && d.pid === eu.id ? '<p class="small muted">Você pilotou esta IA: outra pessoa revisa.</p>' : ''}
+          ${podePub ? `<div class="linha-acoes"><button type="button" class="btn mini primario" data-act="ib-publicar" data-v="${d.id}">Publicar no Company Brain</button></div>` : ''}
+        </li>`;
+      }).join('')}</ul>` : '<p class="small muted">Nenhum rascunho ainda.</p>'}
+      ${envio}${sua}
+    </div>`;
+  }
+
+  // Página aberta pelo link de decisão que a IA devolve: a liderança confirma com um toque.
+  const decLink = { token: null, info: null, erro: null, o: null, enviando: false, feito: null };
+  function viewDecisaoLink(token) {
+    const q = route().q;
+    if (decLink.token !== token) { Object.assign(decLink, { token, info: null, erro: null, o: q.get('o') !== null ? Number(q.get('o')) : null, enviando: false, feito: null });
+      fetch('/api/decisao-link/' + encodeURIComponent(token)).then(r => r.json()).then(j => { if (j.ok) decLink.info = j; else decLink.erro = j.erro || 'Link inválido'; render(); }).catch(() => { decLink.erro = 'Sem conexão com o servidor'; render(); });
+    }
+    setShell('decisao-link', `<header class="topo">${marca()}</header><main class="ck" id="dl-corpo"></main>`);
+    const i = decLink.info;
+    let html;
+    if (decLink.erro) html = `<h1>Link de decisão</h1><div class="ck-erro">${esc(decLink.erro)}</div>`;
+    else if (!i) html = '<p class="muted">Abrindo a decisão...</p>';
+    else if (decLink.feito) html = `<h1>${decLink.feito.proposta ? 'Proposta enviada' : 'Decisão registrada'}</h1>
+      <div class="ck-aviso verde">${esc(decLink.feito.opcao)}</div>
+      <p class="ck-lead">${decLink.feito.proposta ? 'Este aparelho não é da liderança da mesa. A liderança confirma com um toque na tela da mesa.' : 'A decisão foi gravada no Company Brain com a origem do link da IA.'}</p>
+      <div class="ck-acoes"><a class="btn primario grande" href="#/mesa?c=${esc(i.code)}">Ir para a mesa</a></div>`;
+    else {
+      const part = partStore.get(i.code);
+      html = `<div class="ck-mesa"><span class="ck-chip">${esc(i.mesa)}</span></div>
+        <h1>Confirmar a decisão</h1>
+        <p class="ck-lead">${i.ia ? `Proposta pela ${esc(i.ia)}${i.piloto ? `, pilotada por ${esc(i.piloto)}` : ''}. ` : ''}${i.etapa ? `Etapa: ${esc(i.etapa)}.` : ''} O link sozinho não registra nada.</p>
+        ${i.pergunta ? `<p><strong>${esc(i.pergunta)}</strong></p>` : ''}
+        <div class="ck-ops">${(i.opcoes || []).map((op, k) => `<button type="button" class="ck-op ${decLink.o === k ? 'sel' : ''}" data-act="dl-op" data-v="${k}" aria-pressed="${decLink.o === k}"><span><strong>${esc(op)}</strong></span></button>`).join('')}</div>
+        ${part ? '' : '<div class="ck-aviso">Este aparelho não fez check-in nesta mesa: a confirmação vira proposta para a liderança.</div>'}
+        <div class="ck-acoes"><a class="btn fantasma grande" href="#/mesa?c=${esc(i.code)}">Cancelar</a><button type="button" class="btn primario grande" data-act="dl-confirmar" ${decLink.o === null || decLink.enviando ? 'disabled' : ''}>${part ? 'Confirmar decisão' : 'Enviar proposta'}</button></div>`;
+    }
+    patch('dl-corpo', html);
+  }
+
   function mesaPessoasBarra(a) {
     const m = S.mesa; const pes = m.pessoas || { pessoas: [] };
     if (!pes.pessoas.length) return '';
@@ -1255,7 +1330,7 @@
     patch('m-ia', `IA sugerida: ${esc(a.ia)} · pasta ${esc(a.pasta)} · ${S.mesas[a.key].online} aparelho(s) conectado(s)`);
     patch('m-etapa', S.stage ? esc(S.stage.titulo) : S.game.status === 'ended' ? 'Jogo encerrado' : 'Aguardando o play');
     patch('m-trilha', S.game.stageIndex >= 0 ? trilha(false) : '');
-    patch('m-main', mesaPessoasBarra(a) + mesaDirecaoPainel(a) + mesaMain(a));
+    patch('m-main', mesaPessoasBarra(a) + mesaDirecaoPainel(a) + mesaMain(a) + mesaInboxPainel(a));
     patch('m-lado', mesaLado(a));
   }
 
@@ -2335,6 +2410,7 @@
       else if (r.path === 'jogos') viewJogos();
       else if (r.path === 'jogo') viewJogoSalvo();
       else if (r.path === 'admin') viewAdmin();
+      else if (r.path.startsWith('d/')) viewDecisaoLink(r.path.slice(2));
       else viewEntrada();
     } catch (e) { console.error(e); }
     const metaNow = resolvePageMeta(route(), authState);
@@ -2516,6 +2592,7 @@
           if (r.ok && r.checks && r.checks.every(c => c.ok)) { ck.mostrarOk = true; ck.colado = ''; }
           return reRender();
         }
+        case 'ck-reabrir': delete ck.pular[code]; regions.clear(); shell = ''; return render();
         case 'ck-pular': ck.pular[code] = true; regions.clear(); shell = ''; return render();
         case 'ck-ir-mesa': ck.mostrarOk = false; ck.resultado = null; regions.clear(); shell = ''; return render();
         default: return;
@@ -2556,6 +2633,38 @@
         t.disabled = true; r = await emit('mesa:decisoes-direcao', { rows }); t.disabled = false;
         if (r.ok) { Object.keys(dirDraft).forEach(k => delete dirDraft[k]); toast('Decisões da direção registradas com o selo de substituição'); }
         else toast(r.erro || 'Não foi possível registrar');
+        return;
+      }
+      case 'ib-enviar': {
+        if ((inboxDraft.conteudo || '').trim().length < 10) { toast('Cole o conteúdo do rascunho'); return; }
+        r = await emit('mesa:rascunho', { nome: inboxDraft.nome, conteudo: inboxDraft.conteudo });
+        if (r.ok) { inboxDraft.nome = ''; inboxDraft.conteudo = ''; regions.delete('m-main'); toast('Rascunho na Inbox. O Auditor revisa.'); }
+        else toast(r.erro || 'Não foi possível enviar');
+        return;
+      }
+      case 'ib-aprovar':
+      case 'ib-devolver': {
+        let motivo = '';
+        if (act === 'ib-devolver') { motivo = (window.prompt('Por que devolver? (opcional)') || '').slice(0, 300); }
+        r = await emit('mesa:inbox-revisar', { id: t.dataset.v, aprovar: act === 'ib-aprovar', motivo });
+        toast(r.ok ? (act === 'ib-aprovar' ? 'Rascunho aprovado. O Guardião publica.' : 'Rascunho devolvido') : (r.erro || 'Não foi possível'));
+        return;
+      }
+      case 'ib-publicar': {
+        t.disabled = true; r = await emit('mesa:inbox-publicar', { id: t.dataset.v }); t.disabled = false;
+        toast(r.ok ? 'Publicado no Company Brain' : (r.erro || 'Não foi possível publicar'));
+        return;
+      }
+      case 'dl-op': decLink.o = Number(t.dataset.v); regions.delete('dl-corpo'); render(); return;
+      case 'dl-confirmar': {
+        const i = decLink.info; if (!i || decLink.o === null) return;
+        const part = partStore.get(i.code) || {};
+        decLink.enviando = true; regions.delete('dl-corpo'); render();
+        try {
+          const j = await (await fetch('/api/decisao-link/' + encodeURIComponent(decLink.token), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ o: decLink.o, pid: part.pid, ptoken: part.token }) })).json();
+          if (j.ok) decLink.feito = j; else toast(j.erro || 'Não foi possível confirmar');
+        } catch { toast('Sem conexão com o servidor'); }
+        decLink.enviando = false; regions.delete('dl-corpo'); render();
         return;
       }
       case 'assumir-lideranca': {
@@ -2890,6 +2999,8 @@
     if (t.id === 'ck-nome') ck.nome = t.value;
     if (t.id === 'ck-contato') ck.contato = t.value;
     if (t.id === 'ck-colado') ck.colado = t.value;
+    if (t.id === 'ib-nome') inboxDraft.nome = t.value;
+    if (t.id === 'ib-conteudo') inboxDraft.conteudo = t.value;
     if (t.id === 'root-gdrive') gdriveUi.rootNameDraft = t.value;
     if (t.id === 'gdrive-folder-search') gdriveUi.search = t.value;
     if (t.id === 'gdrive-up-name') gdriveUi.uploadName = t.value;
