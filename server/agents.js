@@ -319,7 +319,7 @@ async function textoPorIA(room, k, st, ins, decisaoTxt, arq) {
   const prompts = ins.prompts.map(p => p.texto.split(C.DEC_TAG).join(decisaoTxt)).join('\n\n');
   const pedido = `${prompts}\n\nCONTEXTO DO COMPANY BRAIN:\n${game.contextFor(room, k).slice(0, 9000)}\n\nVocê é o agente de IA que opera a mesa ${A(k).nome}, sem pessoas. Escreva somente o conteúdo do arquivo "${arq.nome}" em markdown, em português, até 20 linhas, com dados sintéticos coerentes com as fontes. Sem travessão longo. Termine com as linhas "aprendizado:" e "fonte:".`;
   try {
-    let sysPrompt = adminConfig.getPrompt('agente') || SISTEMA_AGENTE;
+    let sysPrompt = adminConfig.getPrompt('agente', require('./scenarios').varsDe(room)) || SISTEMA_AGENTE;
     sysPrompt = sysPrompt
       .replace(/\{\{areaNome\}\}/g, A(k).nome)
       .replace(/\{\{papel\}\}/g, `Mesa ${A(k).n}`)

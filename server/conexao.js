@@ -158,13 +158,16 @@ function revisar(room, mesa, pid, id, aprovar, motivo) {
   if (!d) throw erro(404, 'Rascunho não encontrado');
   if (!pessoa || pessoa.mesa !== mesa) throw erro(403, 'Faça o check-in na mesa antes');
   if (d.status !== 'rascunho') throw erro(409, 'Este rascunho já foi revisado');
-  if (d.pid === pid) throw erro(403, 'Quem escreve não confere: outra pessoa da mesa revisa este rascunho');
+  // Mesa com uma pessoa só: ela mesma valida, e o registro leva o selo "autovalidado".
+  const sozinha = P.daMesa(room, mesa).length === 1;
+  if (d.pid === pid && !sozinha) throw erro(403, 'Quem escreve não confere: outra pessoa da mesa revisa este rascunho');
   const auditores = temPapel(room, mesa, 'auditor');
-  if (auditores && !pessoa.papeis.includes('auditor')) throw erro(403, 'Só o Auditor da mesa aprova ou devolve rascunhos');
+  if (!sozinha && auditores && !pessoa.papeis.includes('auditor')) throw erro(403, 'Só o Auditor da mesa aprova ou devolve rascunhos');
+  d.autovalidado = sozinha && d.pid === pid;
   d.status = aprovar ? 'aprovado' : 'devolvido';
   d.revisadoPor = P.primeiroNome(pessoa.nome); d.revisadoEm = now();
   if (!aprovar) d.motivo = String(motivo || '').slice(0, 300);
-  P.registrarSelo(room, mesa, aprovar ? 'aprovado' : 'devolvido', `${d.revisadoPor} ${aprovar ? 'aprovou' : 'devolveu'} "${d.nome}"`, { pid });
+  P.registrarSelo(room, mesa, d.autovalidado ? 'autovalidado' : (aprovar ? 'aprovado' : 'devolvido'), `${d.revisadoPor} ${aprovar ? 'aprovou' : 'devolveu'} "${d.nome}"${d.autovalidado ? ' (autovalidado: mesa com uma pessoa só)' : ''}`, { pid });
   store.save();
   return d;
 }
@@ -176,10 +179,11 @@ async function publicar(room, mesa, pid, id, game) {
   if (d.status !== 'aprovado') throw erro(409, 'Só rascunhos aprovados pelo Auditor são publicados');
   const guardioes = temPapel(room, mesa, 'guardiao');
   const lider = P.liderDe(room, mesa);
-  if (guardioes ? !pessoa.papeis.includes('guardiao') : !(lider && lider.id === pid)) throw erro(403, guardioes ? 'Só o Guardião dos dados publica' : 'Sem Guardião na mesa: a liderança publica');
+  const naoPode = guardioes ? !pessoa.papeis.includes('guardiao') : !(lider && lider.id === pid);
+  if (P.daMesa(room, mesa).length > 1 && naoPode) throw erro(403, guardioes ? 'Só o Guardião dos dados publica' : 'Sem Guardião na mesa: a liderança publica');
   if (!room.storage.connected) throw erro(409, 'O Company Brain não está conectado');
   const a = C.AREAS[mesa];
-  const origem = `\n\n---\nOrigem: rascunho da IA ${d.ia} (${P.nomeFuncao(d.funcao)}, piloto ${d.autor}, ${d.via}), aprovado por ${d.revisadoPor}, publicado por ${P.primeiroNome(pessoa.nome)} em ${new Date().toISOString()}.\n`;
+  const origem = `\n\n---\nOrigem: rascunho da IA ${d.ia} (${P.nomeFuncao(d.funcao)}, piloto ${d.autor}, ${d.via}), aprovado por ${d.revisadoPor}${d.autovalidado ? ' (autovalidado)' : ''}, publicado por ${P.primeiroNome(pessoa.nome)} em ${new Date().toISOString()}.\n`;
   await makeProvider(room).writeText(`${a.pasta}/${d.nome}`, d.texto.replace(/\s+$/, '') + origem);
   d.status = 'publicado'; d.publicadoPor = P.primeiroNome(pessoa.nome); d.publicadoEm = now();
   P.registrarSelo(room, mesa, 'publicado', `${d.publicadoPor} publicou "${d.nome}" no Company Brain`, { pid });
@@ -189,7 +193,7 @@ async function publicar(room, mesa, pid, id, game) {
   return d;
 }
 function inboxPublico(room, mesa) {
-  return inboxDe(room, mesa).slice(-30).map(d => ({ id: d.id, nome: d.nome, texto: d.texto.slice(0, 4000), autor: d.autor, pid: d.pid, ia: d.ia, funcao: d.funcao, via: d.via, status: d.status, at: d.at, revisadoPor: d.revisadoPor || null, motivo: d.motivo || null, publicadoPor: d.publicadoPor || null }));
+  return inboxDe(room, mesa).slice(-30).map(d => ({ id: d.id, nome: d.nome, texto: d.texto.slice(0, 4000), autor: d.autor, pid: d.pid, ia: d.ia, funcao: d.funcao, via: d.via, status: d.status, at: d.at, revisadoPor: d.revisadoPor || null, autovalidado: !!d.autovalidado, motivo: d.motivo || null, publicadoPor: d.publicadoPor || null }));
 }
 
 // ---------------- Decisão pelo link ----------------

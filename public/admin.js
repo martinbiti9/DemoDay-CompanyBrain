@@ -58,6 +58,7 @@
     { id: 'overview', label: 'Visão Geral' },
     { id: 'ai', label: 'IA & Modelos' },
     { id: 'prompts', label: 'Prompts da Aplicação' },
+    { id: 'cenarios', label: 'Cenários' },
     { id: 'roles', label: 'Permissões (RBAC)' },
     { id: 'accesses', label: 'Acessos & Relatórios' },
     { id: 'games', label: 'Gerenciar Games' },
@@ -92,6 +93,11 @@
     prompts: [],
     promptDrafts: {},
     selectedPromptKey: 'analista',
+    cenarios: [],
+    cenarioSel: null,
+    cenarioDet: null,
+    cenarioImport: '',
+    cenarioDescricao: '',
     analyticsData: null,
     analyticsDraft: null,
     serverRoles: [],
@@ -230,6 +236,7 @@
         accessesRes,
         roomsRes,
         storageRes,
+        cenariosRes,
         leadsList,
         cloudRolesList,
         cloudGamesList,
@@ -243,6 +250,7 @@
         apiFetch('/api/admin/accesses?limit=800'),
         apiFetch('/api/admin/rooms'),
         apiFetch('/api/admin/storage'),
+        apiFetch('/api/admin/cenarios').catch(() => ({ cenarios: [] })),
         dbApi && dbApi.listAllLeadsAdmin ? dbApi.listAllLeadsAdmin().catch(() => []) : Promise.resolve([]),
         dbApi && dbApi.listAllRolesAdmin ? dbApi.listAllRolesAdmin().catch(() => []) : Promise.resolve([]),
         dbApi && dbApi.listAllGamesAdmin ? dbApi.listAllGamesAdmin().catch(() => []) : Promise.resolve([]),
@@ -264,6 +272,7 @@
       st.serverLogs = accessesRes.logs || [];
       st.serverRooms = roomsRes.rooms || [];
       st.storageInfo = storageRes;
+      st.cenarios = (cenariosRes && cenariosRes.cenarios) || [];
       st.leads = Array.isArray(leadsList) ? leadsList : [];
       st.cloudRoles = Array.isArray(cloudRolesList) ? cloudRolesList : [];
       st.cloudGames = Array.isArray(cloudGamesList) ? cloudGamesList : [];
@@ -768,6 +777,60 @@
         </div>
       </div>
     </div>`;
+  }
+
+  // ---------------- Cenários ----------------
+  const TIPO_REGRA = { referencia: 'Referência', limite: 'Limite', alcada: 'Alçada', bloqueio: 'Bloqueio' };
+  function fmtValor(v, u) {
+    if (typeof v !== 'number') return esc(String(v));
+    if (u === '%') return `${(v * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
+    if (u === 'R$') return `R$ ${v.toLocaleString('pt-BR')}`;
+    return `${v.toLocaleString('pt-BR')} ${esc(u || '')}`;
+  }
+  function renderCenariosSection() {
+    const lista = st.cenarios || [];
+    const det = st.cenarioDet;
+    const cartao = c => `<article class="adm-cen ${st.cenarioSel === c.id ? 'sel' : ''}">
+        <div class="adm-cen-topo"><strong>${esc(c.empresa)}</strong><span class="selo ${c.publico ? 'ok' : ''}">${c.publico ? 'Público' : 'Privado'}</span></div>
+        <div class="small muted">${esc(c.tipo)} · ${c.mesas} mesas · direção ${esc(c.direcao)} · objeto ${esc(c.objeto)}</div>
+        <div class="adm-cen-st"><span class="selo ${c.validacao.ok ? 'ok' : 'erro'}">${c.validacao.ok ? 'Validado' : `${c.validacao.erros} erro(s)`}</span>${c.validacao.avisos ? `<span class="selo">${c.validacao.avisos} aviso(s)</span>` : ''}<span class="selo ${c.ensaio ? 'ok' : 'erro'}">${c.ensaio ? 'Ensaio aprovado' : 'Ensaio com falha'}</span>${c.jogavel ? '<span class="selo ok">Jogável</span>' : '<span class="selo">Modelo (motor em breve)</span>'}</div>
+        <div class="linha-acoes"><button type="button" class="btn mini" data-cen-abrir="${esc(c.id)}">Ver cenário e ensaio</button>${c.id === 'afroconnect' ? '' : `<button type="button" class="btn mini ${c.publico ? '' : 'primario'}" data-cen-publico="${esc(c.id)}" data-v="${c.publico ? '0' : '1'}" ${!c.publico && !(c.validacao.ok && c.ensaio) ? 'disabled title="Passe na validação e no ensaio antes"' : ''}>${c.publico ? 'Tornar privado' : 'Tornar público'}</button>`}</div>
+      </article>`;
+    let detalhe = '';
+    if (det && det.cenario) {
+      const sc = det.cenario; const v = det.validacao; const en = det.ensaio;
+      detalhe = `<div class="painel adm-cen-det"><div class="adm-cen-topo"><h3>${esc(sc.nome)}</h3><button type="button" class="btn mini" data-cen-exportar="${esc(sc.id)}">Exportar JSON</button></div>
+        <p class="small muted">${esc(sc.empresa.descricao || '')} Código do Manual ${esc(sc.empresa.codigoManual)} · unidade de tempo: ${esc(sc.empresa.unidadeTempo)} · moeda ${esc(sc.empresa.moeda)}</p>
+        <p class="small"><strong>Pergunta de abertura:</strong> ${esc((sc.apresentacao || {}).pergunta || '')}</p>
+        <h4>Mesas e direção</h4><div class="tabela-rolagem"><table class="tabela"><thead><tr><th>Mesa</th><th>Missão</th><th>Colunas do registro</th></tr></thead><tbody>
+          ${sc.mesas.map(m => `<tr><td><strong>${esc(m.nome)}</strong></td><td>${esc(m.missao)}</td><td class="small">${m.colunas.map(esc).join(', ')}</td></tr>`).join('')}
+          <tr><td><strong>${esc(sc.direcao.nome)} (direção)</strong></td><td>Substituta: ${esc((sc.mesas.find(m => m.id === sc.direcao.substituta) || {}).nome || 'nenhuma')}; segunda opção: ${esc((sc.mesas.find(m => m.id === sc.direcao.segunda) || {}).nome || 'nenhuma')}</td><td class="small">${sc.direcao.colunas.map(esc).join(', ')}</td></tr></tbody></table></div>
+        <p class="small"><strong>Objeto de trabalho:</strong> ${esc(sc.objeto.nome)} (${esc(sc.objeto.prefixo)}-001)${sc.objeto.agrupador ? `, agrupado em ${esc(sc.objeto.agrupador.nome)} (${esc(sc.objeto.agrupador.prefixo)}-001)` : ''}${sc.objeto.converteEm ? `, vira ${esc(sc.objeto.converteEm.nome)} (${esc(sc.objeto.converteEm.prefixo)}-001)` : ''}.</p>
+        <h4>Regras de negócio</h4><p class="small muted">Prioridade na decisão: bloqueio, depois limite, depois alçada.</p><div class="tabela-rolagem"><table class="tabela"><thead><tr><th>Regra</th><th>Valor</th><th>Tipo</th><th>Condição</th></tr></thead><tbody>
+          ${sc.regras.map(r => `<tr><td>${esc(r.nome)}</td><td>${fmtValor(sc.parametros[r.param], r.unidade)}</td><td>${esc(TIPO_REGRA[r.tipo] || r.tipo)}</td><td class="small"><code>${esc(r.condicao || '')}</code></td></tr>`).join('')}</tbody></table></div>
+        <h4>Rodadas e virada</h4><ol class="small">${sc.rodadas.map(r => `<li><strong>${esc(r.nome)}</strong> (${r.min} min): ${esc(r.objetivo)}</li>`).join('')}</ol>
+        ${(sc.viradas || []).map(x => `<p class="small"><strong>Virada na rodada ${x.rodada}:</strong> ${esc(x.titulo)}</p>`).join('')}
+        <h4>Gabarito por estado</h4><div class="tabela-rolagem"><table class="tabela"><thead><tr><th>Indicador</th><th>Fórmula</th>${sc.gabarito.estados.map(e => `<th>${esc(e.nome)}</th>`).join('')}</tr></thead><tbody>
+          ${sc.indicadores.map(i => `<tr><td>${esc(i.nome)}</td><td class="small"><code>${esc(i.formula)}</code></td>${sc.gabarito.estados.map(e => { const x = (sc.gabarito.esperado[e.id] || {})[i.id]; return `<td>${x === undefined ? '' : fmtValor(x, i.unidade)}</td>`; }).join('')}</tr>`).join('')}
+          <tr><td><strong>Decisão esperada</strong></td><td></td>${sc.gabarito.estados.map(e => { const x = sc.gabarito.esperado[e.id] || {}; return `<td><strong>${esc(x.decisao || '')}</strong>${x.exigeDirecao ? ' com a direção' : ''}</td>`; }).join('')}</tr></tbody></table></div>
+        <h4>Validação</h4>${v.erros.length ? `<ul class="small adm-erros">${v.erros.map(e => `<li>${esc(e)}</li>`).join('')}</ul>` : '<p class="small">Sem erros.</p>'}${v.avisos.length ? `<details><summary class="small">${v.avisos.length} aviso(s)</summary><ul class="small">${v.avisos.map(e => `<li>${esc(e)}</li>`).join('')}</ul></details>` : ''}
+        <h4>Ensaio automático</h4><p class="small muted">Os agentes jogam o cenário inteiro com os registros esperados. Se alguma etapa quebra, o cenário não pode ficar público.</p>
+        <ol class="small adm-ensaio">${en.passos.map(p => `<li class="${p.ok ? 'ok' : 'falha'}"><strong>${esc(p.etapa)}${p.mesa ? ` · ${esc(p.mesa)}` : ''}:</strong> ${esc(p.msg)}</li>`).join('')}</ol>
+      </div>`;
+    }
+    return `<div class="painel"><h2>Cenários</h2>
+        <p class="muted small">Cada cenário descreve a empresa, as mesas, as rodadas, as regras e o gabarito. Todo cenário nasce privado; só o admin torna público, e só depois de passar na validação e no ensaio. Hoje o motor de rodadas roda a AfroConnect; os outros ficam como modelos completos para a próxima etapa.</p>
+        <div class="adm-cen-grade">${lista.map(cartao).join('') || '<p class="muted">Nenhum cenário carregado.</p>'}</div>
+      </div>
+      ${detalhe}
+      <div class="painel"><h3>Importar cenário (JSON)</h3><p class="small muted">Use "Exportar JSON" de um modelo como template, troque o id e os campos e importe. O cenário entra privado e passa pela validação.</p>
+        <textarea id="cen-import" rows="6" style="width:100%;font-family:ui-monospace,monospace;font-size:12px">${esc(st.cenarioImport)}</textarea>
+        <div class="linha-acoes"><button type="button" class="btn mini primario" data-cen-importar="1">Importar e validar</button></div>
+      </div>
+      <div class="painel"><h3>Gerar com a IA do servidor</h3><p class="small muted">Descreva a empresa em poucas linhas. A IA propõe o cenário completo; nada vale antes da validação, do ensaio e da sua revisão.</p>
+        <textarea id="cen-desc" rows="3" style="width:100%">${esc(st.cenarioDescricao)}</textarea>
+        <div class="linha-acoes"><button type="button" class="btn mini" data-cen-gerar="1">Gerar proposta</button></div>
+      </div>`;
   }
 
   function renderRolesSection() {
@@ -1396,6 +1459,8 @@
       sectionHtml = renderAiSection();
     } else if (st.section === 'prompts') {
       sectionHtml = renderPromptsSection();
+    } else if (st.section === 'cenarios') {
+      sectionHtml = renderCenariosSection();
     } else if (st.section === 'roles') {
       sectionHtml = renderRolesSection();
     } else if (st.section === 'accesses') {
@@ -1449,6 +1514,40 @@
       if (navBtn) {
         st.section = navBtn.dataset.adminNav;
         render();
+        return;
+      }
+
+      const cenAbrir = e.target.closest('[data-cen-abrir]');
+      if (cenAbrir) {
+        try { st.cenarioSel = cenAbrir.dataset.cenAbrir; st.cenarioDet = await apiFetch('/api/admin/cenarios/' + encodeURIComponent(st.cenarioSel)); render(); const el = st.mountedEl && st.mountedEl.querySelector('.adm-cen-det'); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+        catch (err) { toast(err.message); }
+        return;
+      }
+      const cenPub = e.target.closest('[data-cen-publico]');
+      if (cenPub) {
+        const publico = cenPub.dataset.v === '1';
+        if (!(await confirmBox({ title: publico ? 'Tornar o cenário público?' : 'Tornar o cenário privado?', message: publico ? 'Ele aparece como modelo para todos os usuários.' : 'Ele deixa de aparecer para os usuários.', confirmLabel: publico ? 'Tornar público' : 'Tornar privado' }))) return;
+        try { await apiFetch(`/api/admin/cenarios/${encodeURIComponent(cenPub.dataset.cenPublico)}/publico`, { method: 'PUT', body: JSON.stringify({ publico }) }); const r = await apiFetch('/api/admin/cenarios'); st.cenarios = r.cenarios || []; toast(publico ? 'Cenário público' : 'Cenário privado'); render(); }
+        catch (err) { toast(err.message); }
+        return;
+      }
+      const cenExp = e.target.closest('[data-cen-exportar]');
+      if (cenExp && st.cenarioDet && st.cenarioDet.cenario) {
+        const sc = { ...st.cenarioDet.cenario }; delete sc.publico;
+        downloadFile(`cenario-${sc.id}.json`, JSON.stringify(sc, null, 2), 'application/json');
+        return;
+      }
+      if (e.target.closest('[data-cen-importar]')) {
+        const txt = (st.mountedEl.querySelector('#cen-import') || {}).value || '';
+        try { const r = await apiFetch('/api/admin/cenarios/importar', { method: 'POST', body: JSON.stringify({ json: txt }) }); st.cenarioImport = ''; const l = await apiFetch('/api/admin/cenarios'); st.cenarios = l.cenarios || []; st.cenarioSel = r.resumo.id; st.cenarioDet = await apiFetch('/api/admin/cenarios/' + encodeURIComponent(r.resumo.id)); toast(r.validacao.ok ? 'Importado e validado' : `Importado com ${r.validacao.erros.length} erro(s)`); render(); }
+        catch (err) { st.cenarioImport = txt; toast(err.message); }
+        return;
+      }
+      if (e.target.closest('[data-cen-gerar]')) {
+        const txt = (st.mountedEl.querySelector('#cen-desc') || {}).value || '';
+        st.cenarioDescricao = txt; toast('Gerando a proposta de cenário...');
+        try { const r = await apiFetch('/api/admin/cenarios/gerar', { method: 'POST', body: JSON.stringify({ descricao: txt }) }); const l = await apiFetch('/api/admin/cenarios'); st.cenarios = l.cenarios || []; st.cenarioSel = r.resumo.id; st.cenarioDet = await apiFetch('/api/admin/cenarios/' + encodeURIComponent(r.resumo.id)); toast('Proposta gerada: revise a validação e o ensaio'); render(); }
+        catch (err) { toast(err.message); }
         return;
       }
 

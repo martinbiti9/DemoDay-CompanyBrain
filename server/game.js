@@ -954,6 +954,9 @@ function exportSnapshot(room) {
     participantCount: Object.keys(room.participants || {}).length,
     participants: P.paraPersistir(room).slice(0, 200),
     news: News.paraPersistir(room),
+    scenarioId: room.scenarioId || 'afroconnect',
+    companyName: room.companyName || 'AfroConnect',
+    companyType: room.companyType || 'produto',
     kpis: room.derived && room.derived.kpis ? room.derived.kpis : null,
     orders: ((room.derived && room.derived.orders) || []).slice(0, 80),
     snapshots: (room.snapshots || []).slice(-40),
@@ -999,7 +1002,7 @@ function publicState(room, role, area, pid) {
   const hasGdriveToken = !!(gdriveTok && gdriveTok.access_token && Date.now() < (gdriveTok.expires_at || 0));
   const base = {
     role, area: area || null, now: now(),
-    room: { id: room.id, name: room.name, createdAt: room.createdAt },
+    room: { id: room.id, name: room.name, createdAt: room.createdAt, scenarioId: room.scenarioId || 'afroconnect', companyName: room.companyName || 'AfroConnect' },
     mesas: Object.fromEntries(C.AREA_KEYS.map(k => [k, {
       active: room.mesas[k].active,
       agente: !!room.mesas[k].agente,

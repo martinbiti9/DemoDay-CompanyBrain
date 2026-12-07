@@ -701,10 +701,10 @@
             <div class="criar-mesas-grid">
               ${AREAS.map((k, i) => {
                 const nome = ['Comercial', 'Operações', 'Financeiro', 'Pós-Vendas'][i];
-                const ia = ['ChatGPT', 'Gemini', 'Claude', 'Copilot'][i];
+
                 return `<label class="criar-mesa-opt" style="--c:${COR[k]}">
                   <input type="checkbox" name="area" value="${k}" checked>
-                  <span class="criar-mesa-info"><strong>${nome}</strong><span>Mesa ${i + 1} · ${ia}</span></span>
+                  <span class="criar-mesa-info"><strong>${nome}</strong><span>Mesa ${i + 1}</span></span>
                 </label>`;
               }).join('')}
             </div>
@@ -713,12 +713,13 @@
           <div class="criar-opcoes">
             <label class="criar-agentes"><input type="checkbox" id="agentes" checked><span>Agentes de IA nas mesas sem pessoas</span></label>
             <details class="criar-ajuda criar-ajuda-mesas"><summary>Como funcionam as mesas sem pessoas</summary>
-              <p class="dica">Cada mesa desmarcada é jogada por um agente de IA: ele lê a carta e as fontes, decide e salva os artefatos com dados sintéticos em cada etapa, para nenhum processo quebrar. Com a opção desligada, essas mesas recebem os dados sintéticos automáticos da AfroConnect. Mesa marcada sem aparelho conectado também recebe dados sintéticos. Sem nenhuma mesa marcada, os quatro agentes jogam e você assiste como CEO.</p>
+              <p class="dica">Cada mesa escolhe a própria IA no check-in. Cada mesa desmarcada é jogada por um agente de IA: ele lê a carta e as fontes, decide e salva os artefatos com dados sintéticos em cada etapa, para nenhum processo quebrar. Com a opção desligada, essas mesas recebem os dados sintéticos automáticos da AfroConnect. Mesa marcada sem aparelho conectado também recebe dados sintéticos. Sem nenhuma mesa marcada, os quatro agentes jogam e você assiste como CEO.</p>
             </details>
-            <details class="criar-ajuda criar-dir"><summary id="dir-criar-resumo">Direção: CEO · substituta Pós-Vendas</summary>
+            <details class="criar-ajuda criar-dir"><summary id="dir-criar-resumo">AfroConnect · direção CEO</summary>
             <div class="criar-direcao">
+            <div class="campo criar-cenario"><label for="cen-criar">Cenário</label><select id="cen-criar"><option value="afroconnect">AfroConnect · empresa de produto</option></select></div>
             <div class="campo"><label for="dir-criar-nome">Papel de direção</label><input id="dir-criar-nome" list="dir-criar-nomes" maxlength="40" value="CEO"><datalist id="dir-criar-nomes">${['CEO', 'Diretoria', 'Gestor de produto', 'CRO', 'COO', 'Gerente de operações', 'Head comercial'].map(n => `<option value="${n}">`).join('')}</datalist></div>
-            <div class="campo"><label for="dir-criar-sub">Mesa que substitui a direção</label><select id="dir-criar-sub"><option value="">Nenhuma</option>${AREAS.map((k, i) => `<option value="${k}" ${k === 'cs' ? 'selected' : ''}>${['Comercial', 'Operações', 'Financeiro', 'Pós-Vendas'][i]}</option>`).join('')}</select></div>
+            <div class="campo"><label for="dir-criar-sub">Mesa que substitui a direção</label><select id="dir-criar-sub"><option value="">Nenhuma</option>${AREAS.map((k, i) => `<option value="${k}" ${k === 'fin' ? 'selected' : ''}>${['Comercial', 'Operações', 'Financeiro', 'Pós-Vendas'][i]}</option>`).join('')}</select></div>
           </div>
             </details>
           </div>
@@ -736,15 +737,24 @@
     };
     const resumoDir = () => {
       const n = (app.querySelector('#dir-criar-nome').value || 'CEO').trim() || 'CEO'; const sel = app.querySelector('#dir-criar-sub');
-      app.querySelector('#dir-criar-resumo').textContent = `Direção: ${n} · ${sel.value ? 'substituta ' + sel.options[sel.selectedIndex].text : 'sem mesa substituta'}`;
+      const cen = app.querySelector('#cen-criar'); const cenNome = cen && cen.selectedIndex >= 0 ? cen.options[cen.selectedIndex].text.split(' · ')[0] : 'AfroConnect';
+      app.querySelector('#dir-criar-resumo').textContent = `${cenNome} · direção ${n}`;
+      app.querySelector('#dir-criar-resumo').title = sel.value ? `Mesa substituta: ${sel.options[sel.selectedIndex].text}` : 'Sem mesa substituta';
     };
+    // Cenários públicos: os que o motor ainda não roda aparecem como "em breve".
+    fetch('/api/cenarios').then(r => r.json()).then(j => {
+      const sel = app.querySelector('#cen-criar'); if (!sel || !j || !Array.isArray(j.cenarios)) return;
+      sel.innerHTML = j.cenarios.map(c => `<option value="${esc(c.id)}" ${c.jogavel ? '' : 'disabled'} ${c.id === 'afroconnect' ? 'selected' : ''}>${esc(c.nome)}${c.jogavel ? '' : ' (em breve)'}</option>`).join('');
+      resumoDir();
+    }).catch(() => {});
     app.querySelector('#form-criar').addEventListener('change', () => { resumoCriar(); resumoDir(); });
     app.querySelector('#dir-criar-nome').addEventListener('input', resumoDir);
     resumoCriar();
     app.querySelector('#form-criar').addEventListener('submit', async e => {
       e.preventDefault();
       const name = app.querySelector('#nome').value; const areas = [...app.querySelectorAll('input[name=area]:checked')].map(x => x.value);
-      const r = await (await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, areas, agentes: app.querySelector('#agentes').checked, planB: true, direcao: { nome: app.querySelector('#dir-criar-nome').value, substituta: app.querySelector('#dir-criar-sub').value || null } }) })).json();
+      const r = await (await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, areas, agentes: app.querySelector('#agentes').checked, planB: true, scenarioId: (app.querySelector('#cen-criar') || {}).value || 'afroconnect', direcao: { nome: app.querySelector('#dir-criar-nome').value, substituta: app.querySelector('#dir-criar-sub').value || null } }) })).json();
+      if (!r || !r.id) { toast((r && r.erro) || 'Não foi possível criar a sala'); return; }
       owner.set({ id: r.id, key: r.ownerKey, name });
       if (r.persist) {
         await persistRoomNow(r.persist, r.ownerKey, { silent: true });
@@ -1255,14 +1265,15 @@
     return `<div class="painel mesa-inbox"><h2>Inbox da mesa${pend ? ` <span class="selo atencao">${pend} para revisar</span>` : ''}</h2>
       <p class="small muted">Rascunhos das IAs. Quem escreve não confere: o Auditor aprova e o Guardião publica no Company Brain.</p>
       ${lista.length ? `<ul class="ib-lista">${lista.map(d => {
-        const podeRev = d.status === 'rascunho' && souAud && d.pid !== eu.id;
+        const sozinha = pes.length === 1;
+        const podeRev = d.status === 'rascunho' && (sozinha || (souAud && d.pid !== eu.id));
         const podePub = d.status === 'aprovado' && souGua;
         return `<li class="ib-item st-${d.status}"><div class="ib-topo"><strong>${esc(d.nome)}</strong><span class="ib-st">${esc(STATUS_INBOX[d.status] || d.status)}</span></div>
-          <div class="small muted">${esc(d.ia)} · ${esc(({ analista: 'Analista', redatora: 'Redatora', auditora: 'Auditora', apresentadora: 'Apresentadora' })[d.funcao] || d.funcao)} · piloto ${esc(d.autor)} · ${d.via === 'conector' ? 'pelo conector' : 'colado no app'}${d.revisadoPor ? ` · revisado por ${esc(d.revisadoPor)}` : ''}${d.publicadoPor ? ` · publicado por ${esc(d.publicadoPor)}` : ''}</div>
+          <div class="small muted">${esc(d.ia)} · ${esc(({ analista: 'Analista', redatora: 'Redatora', auditora: 'Auditora', apresentadora: 'Apresentadora' })[d.funcao] || d.funcao)} · piloto ${esc(d.autor)} · ${d.via === 'conector' ? 'pelo conector' : 'colado no app'}${d.revisadoPor ? ` · revisado por ${esc(d.revisadoPor)}${d.autovalidado ? ' (autovalidado)' : ''}` : ''}${d.publicadoPor ? ` · publicado por ${esc(d.publicadoPor)}` : ''}</div>
           ${d.motivo ? `<div class="small">Motivo da devolução: ${esc(d.motivo)}</div>` : ''}
           <details><summary class="small">Ver conteúdo</summary><pre class="ib-pre">${esc(d.texto)}</pre></details>
-          ${podeRev ? `<div class="linha-acoes"><button type="button" class="btn mini primario" data-act="ib-aprovar" data-v="${d.id}">Aprovar</button><button type="button" class="btn mini" data-act="ib-devolver" data-v="${d.id}">Devolver</button></div>` : ''}
-          ${d.status === 'rascunho' && d.pid === eu.id ? '<p class="small muted">Você pilotou esta IA: outra pessoa revisa.</p>' : ''}
+          ${podeRev ? `<div class="linha-acoes"><button type="button" class="btn mini primario" data-act="ib-aprovar" data-v="${d.id}">${sozinha && d.pid === eu.id ? 'Autovalidar (mesa com uma pessoa só)' : 'Aprovar'}</button><button type="button" class="btn mini" data-act="ib-devolver" data-v="${d.id}">Devolver</button></div>` : ''}
+          ${d.status === 'rascunho' && d.pid === eu.id && !sozinha ? '<p class="small muted">Você pilotou esta IA: outra pessoa revisa.</p>' : ''}
           ${podePub ? `<div class="linha-acoes"><button type="button" class="btn mini primario" data-act="ib-publicar" data-v="${d.id}">Publicar no Company Brain</button></div>` : ''}
         </li>`;
       }).join('')}</ul>` : '<p class="small muted">Nenhum rascunho ainda.</p>'}

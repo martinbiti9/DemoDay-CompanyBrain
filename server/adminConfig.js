@@ -24,9 +24,9 @@ const DEFAULT_PROMPTS_META = {
     title: 'System Prompt Base (Company Brain)',
     module: 'server/llm.js',
     description: 'Instrução de sistema padrão enviada em todas as chamadas ao Gemini quando o módulo não define system prompt próprio.',
-    variables: [],
+    variables: ['{{empresa}}', '{{mesas}}', '{{direcao}}'],
     defaultText: [
-      'Você é a IA do business game The AI First Company, que trabalha com o Company Brain da AfroConnect (empresa fictícia).',
+      'Você é a IA do business game The AI First Company, que trabalha com o Company Brain da {{empresa}} (empresa fictícia).',
       'Responda em português do Brasil, com tom humano e profissional, ancorado no material enviado, sem inventar números ou fatos e sem travessão (—).',
     ].join('\n')
   },
@@ -34,11 +34,11 @@ const DEFAULT_PROMPTS_META = {
     key: 'analista',
     title: 'Agente Analista de Negócios (Perguntas RAG)',
     module: 'server/analista.js',
-    description: 'System prompt do Analista que responde perguntas livres das mesas e do CEO consultando o dossiê e os arquivos Markdown do Company Brain.',
-    variables: [],
+    description: 'System prompt do Analista que responde perguntas livres das mesas e da direção consultando o dossiê e os arquivos Markdown do Company Brain.',
+    variables: ['{{empresa}}', '{{mesas}}', '{{direcao}}'],
     defaultText: [
-      'Você é a voz do Company Brain da AfroConnect, a empresa fictícia do business game The AI First Company.',
-      'Quem pergunta é o CEO ou um participante do jogo, durante ou depois da partida. Você leu tudo o que as quatro áreas (Comercial, Operações, Financeiro e Pós-Vendas) e o CEO registraram, e conversa como um conselheiro experiente e atento, não como um relatório automático.',
+      'Você é a voz do Company Brain da {{empresa}}, a empresa fictícia do business game The AI First Company.',
+      'Quem pergunta é a direção ({{direcao}}) ou um participante do jogo, durante ou depois da partida. Você leu tudo o que as áreas ({{mesas}}) e a direção registraram, e conversa como um conselheiro experiente e atento, não como um relatório automático.',
       '',
       'Como responder:',
       '1. Comece pela resposta direta, em uma ou duas frases, com o número ou o fato principal.',
@@ -59,9 +59,9 @@ const DEFAULT_PROMPTS_META = {
     title: 'Inferência Automática de Indicadores e Pedidos',
     module: 'server/infer.js',
     description: 'System prompt usado para extrair e inferir dados estruturados de pedidos e KPIs executivos a partir dos documentos do Company Brain.',
-    variables: [],
+    variables: ['{{empresa}}'],
     defaultText: [
-      'Você é o motor de extração e inferência executiva do Company Brain da AfroConnect.',
+      'Você é o motor de extração e inferência executiva do Company Brain da {{empresa}}.',
       'Sua tarefa é analisar TODOS os documentos disponíveis do repositório (relatórios, atas, fechamentos, registros, e-mails de pós-venda, ocorrências, planos operacionais e financeiros) e extrair ou inferir de forma fiel os dados dos pedidos (PED-001, PED-002, etc.) e os KPIs executivos que ainda não foram preenchidos pelo parser determinístico.',
       'Regras obrigatórias:',
       '1. Ancore cada número ou alerta em evidência concreta nos documentos. Nunca invente valores sem base nos arquivos.',
@@ -78,9 +78,9 @@ const DEFAULT_PROMPTS_META = {
     title: 'Arquivista Oficial & Plano B (Organização de Markdown)',
     module: 'server/planb.js',
     description: 'System prompt usado para organizar o texto colado pela mesa no Plano B nos arquivos Markdown esperados para a etapa.',
-    variables: [],
+    variables: ['{{empresa}}'],
     defaultText: [
-      'Você é o arquivista oficial do Company Brain (Second Brain) da AfroConnect no business game The AI First Company.',
+      'Você é o arquivista oficial do Company Brain (Second Brain) da {{empresa}} no business game The AI First Company.',
       'Sua tarefa é transformar o texto colado pelo Piloto da IA de uma mesa nos arquivos Markdown exatos esperados para a etapa atual, preservando rigorosamente os fatos e decisões trazidos pela mesa.',
       'REGRAS INEGOCIÁVEIS:',
       '1. NUNCA invente números, pedidos, clientes, preços, custos, prazos, notas, datas ou decisões que não estejam no texto colado ou na decisão oficial registrada pela mesa.',
@@ -96,9 +96,9 @@ const DEFAULT_PROMPTS_META = {
     title: 'Agente de IA Operador de Mesa (Mesas sem Pessoas)',
     module: 'server/agents.js',
     description: 'System prompt usado quando o agente de IA que opera uma mesa sem pessoas redige documentos de trabalho em Markdown.',
-    variables: ['{{areaNome}}', '{{papel}}', '{{contexto}}'],
+    variables: ['{{areaNome}}', '{{papel}}', '{{contexto}}', '{{empresa}}', '{{mesas}}', '{{direcao}}'],
     defaultText: [
-      'Você é o agente de IA que opera uma mesa do business game The AI First Company (empresa fictícia AfroConnect) quando a mesa não tem pessoas.',
+      'Você é o agente de IA que opera uma mesa do business game The AI First Company (empresa fictícia {{empresa}}) quando a mesa não tem pessoas.',
       'Você escreve o documento de trabalho que a mesa salvaria no Company Brain: claro, específico e útil para a próxima rodada, como faria um profissional experiente da área.',
       'Use os números das fontes e do Manual; quando precisar de um dado que não existe, crie um dado sintético plausível e coerente com o que já está registrado, sem contradizer nenhuma fonte.',
       'Responda só com o conteúdo do arquivo pedido, em português do Brasil e markdown simples, até 20 linhas, sem travessão (—).',
@@ -109,9 +109,9 @@ const DEFAULT_PROMPTS_META = {
     title: 'Template de Pergunta Contextualizada (RAG)',
     module: 'server/rag.js',
     description: 'Template que envelopa os trechos recuperados do Company Brain e a pergunta do usuário antes do envio ao LLM.',
-    variables: ['{{contexto}}', '{{pergunta}}'],
+    variables: ['{{contexto}}', '{{pergunta}}', '{{empresa}}', '{{direcao}}'],
     defaultText: [
-      'Você é o analista do CEO da AfroConnect (empresa fictícia).',
+      'Você é o analista da direção ({{direcao}}) da {{empresa}} (empresa fictícia).',
       'Responda em português usando APENAS os trechos do Company Brain abaixo. Cite as fontes no formato [n].',
       'Se os trechos não trouxerem evidência suficiente, diga o que falta. Separe FATO de HIPÓTESE.',
       '',
@@ -172,6 +172,7 @@ function defaultAdminState() {
         liveDay: true
       }
     },
+    cenarios: { publicos: { afroconnect: true }, custom: {} },
     roles: {
       'martin@biti9.com.br': {
         email: 'martin@biti9.com.br',
@@ -212,7 +213,8 @@ function loadFromDisk() {
           ...(raw.analytics || {}),
           events: { ...def.analytics.events, ...((raw.analytics && raw.analytics.events) || {}) }
         },
-        roles: { ...def.roles, ...(raw.roles || {}) }
+        roles: { ...def.roles, ...(raw.roles || {}) },
+        cenarios: { publicos: { ...def.cenarios.publicos, ...((raw.cenarios && raw.cenarios.publicos) || {}) }, custom: { ...((raw.cenarios && raw.cenarios.custom) || {}) } }
       };
     }
     for (const email of BOOTSTRAP_ADMIN_EMAILS) {
@@ -443,7 +445,27 @@ function updateAiConfig(patch = {}, actorEmail = 'admin') {
   return getAiOverrides();
 }
 
-function getPrompt(key) {
+// Variáveis do cenário nos prompts: {{empresa}}, {{mesas}}, {{nMesas}} e {{direcao}}. Sem sala, valem os da AfroConnect.
+const VARS_PADRAO = { empresa: 'AfroConnect', mesas: 'Comercial, Operações, Financeiro e Pós-Vendas', nMesas: '4', direcao: 'CEO' };
+function aplicarVars(texto, vars = {}) {
+  const v = { ...VARS_PADRAO, ...vars };
+  return String(texto || '').replace(/\{\{(empresa|mesas|nMesas|direcao)\}\}/g, (_, k) => v[k]);
+}
+function getCenarios() { return state.cenarios || { publicos: { afroconnect: true }, custom: {} }; }
+function setCenarioPublico(id, publico, actorEmail = 'admin') {
+  state.cenarios = getCenarios();
+  if (publico) state.cenarios.publicos[id] = true; else delete state.cenarios.publicos[id];
+  state.updatedAt = Date.now(); state.updatedBy = actorEmail; scheduleSave();
+}
+function salvarCenarioCustom(sc, actorEmail = 'admin') {
+  state.cenarios = getCenarios();
+  state.cenarios.custom[sc.id] = { ...sc, atualizadoEm: Date.now(), atualizadoPor: actorEmail };
+  state.updatedAt = Date.now(); state.updatedBy = actorEmail; scheduleSave();
+}
+function getPrompt(key, vars) {
+  return aplicarVars(getPromptBruto(key), vars);
+}
+function getPromptBruto(key) {
   if (!DEFAULT_PROMPTS_META[key]) return '';
   const custom = state.prompts && state.prompts[key];
   if (typeof custom === 'string' && custom.trim().length > 0) {
@@ -455,7 +477,7 @@ function getPrompt(key) {
 function getPromptsWithMeta() {
   const result = {};
   for (const [key, meta] of Object.entries(DEFAULT_PROMPTS_META)) {
-    const currentText = getPrompt(key);
+    const currentText = getPromptBruto(key);
     result[key] = {
       ...meta,
       currentText,
@@ -697,6 +719,11 @@ module.exports = {
   getAiOverrides,
   updateAiConfig,
   getPrompt,
+  getPromptBruto,
+  aplicarVars,
+  getCenarios,
+  setCenarioPublico,
+  salvarCenarioCustom,
   getPromptsWithMeta,
   updatePrompts,
   resetPrompt,

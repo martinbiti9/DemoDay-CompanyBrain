@@ -19,6 +19,7 @@ const P = require('./participants');
 const Cond = require('./conducao');
 const Cx = require('./conexao');
 const News = require('./news');
+const Scen = require('./scenarios');
 game.onStageStart(room => News.prepararEtapa(room, game.stage(room), broadcast));
 const agents = require('./agents');
 const oauth = require('./oauth');
@@ -185,8 +186,17 @@ app.post('/api/decisao-link/:token', async (req, res) => {
   } catch (e) { res.status(e.status || 400).json({ ok: false, erro: e.message }); }
 });
 
+// Cenários públicos para a tela de criar sala.
+app.get('/api/cenarios', (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ cenarios: Scen.paraCriarSala() }); });
+
 app.post('/api/rooms', (req, res) => {
+  const scenarioId = String(req.body.scenarioId || 'afroconnect');
+  const sc = Scen.porId(scenarioId);
+  if (!sc || !sc.publico) return res.status(400).json({ erro: 'Cenário não disponível' });
+  if (!sc.jogavel) return res.status(400).json({ erro: `O cenário ${sc.nome} passou no ensaio, mas o motor de rodadas ainda não roda ele. Use a AfroConnect.` });
   const room = store.createRoom({ name: req.body.name, areas: req.body.areas, agentes: req.body.agentes, planB: req.body.planB });
+  room.scenarioId = sc.id; room.companyName = sc.empresa.nome; room.companyType = sc.empresa.tipo;
+  Cond.configurarDirecao(room, { nome: sc.direcao.nome, substituta: sc.direcao.substituta, segunda: sc.direcao.segunda });
   if (req.body.direcao && typeof req.body.direcao === 'object') {
     try { Cond.configurarDirecao(room, { nome: req.body.direcao.nome, substituta: req.body.direcao.substituta, segunda: req.body.direcao.segunda }); } catch { /* configuração opcional */ }
   }
@@ -538,6 +548,94 @@ function summarizeActiveRoomsForAdmin() {
   return list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 }
 
+// ---------------- Cenários (biblioteca do admin) ----------------
+app.get('/api/admin/cenarios', adminAuth.requireAdmin, (req, res) => { res.json({ cenarios: Scen.todos().map(Scen.resumo) }); });
+app.get('/api/admin/cenarios/:id', adminAuth.requireAdmin, (req, res) => {
+  const sc = Scen.porId(req.params.id); if (!sc) return res.status(404).json({ erro: 'Cenário não encontrado' });
+  res.json({ cenario: sc, validacao: Scen.validar(sc), ensaio: Scen.ensaiar(sc), resumo: Scen.resumo(sc) });
+});
+app.put('/api/admin/cenarios/:id/publico', adminAuth.requireAdmin, (req, res) => {
+  try {
+    const r = Scen.definirPublico(req.params.id, !!req.body.publico, req.authUser.email);
+    adminConfig.logAccess({ type: 'admin_cenario', email: req.authUser.email, detail: `Cenário ${req.params.id} ${req.body.publico ? 'público' : 'privado'}` });
+    res.json({ ok: true, resumo: r });
+  } catch (e) { res.status(400).json({ erro: e.message }); }
+});
+app.post('/api/admin/cenarios/importar', adminAuth.requireAdmin, (req, res) => {
+  try { res.json({ ok: true, ...Scen.importar(req.body.cenario || req.body.json, req.authUser.email) }); } catch (e) { res.status(400).json({ erro: e.message }); }
+});
+app.post('/api/admin/cenarios/gerar', adminAuth.requireAdmin, async (req, res) => {
+  try {
+    if (!llm.enabled()) return res.status(400).json({ erro: 'IA do servidor não configurada: use a importação por JSON.' });
+    const descricao = String(req.body.descricao || '').slice(0, 2000);
+    if (descricao.length < 20) return res.status(400).json({ erro: 'Descreva a empresa em pelo menos uma frase' });
+    const modelo = JSON.stringify(Scen.porId('sankofa'));
+    const proposta = await llm.askJson(`Monte um cenário do business game no MESMO formato JSON deste modelo, para a empresa descrita abaixo. Tudo fictício, sem nomes reais. De 2 a 8 mesas, 4 rodadas, uma virada na rodada 2, gabarito por estado que feche com as fórmulas e um registro esperado para cada mesa que grava em cada rodada. Use um id novo em minúsculas.\n\nEMPRESA: ${descricao}\n\nMODELO:\n${modelo}`, { perfil: 'profundo', maxOutputTokens: 8000 });
+    res.json({ ok: true, ...Scen.importar(proposta, req.authUser.email), origem: 'ia' });
+  } catch (e) { res.status(400).json({ erro: e.message }); }
+});
+
+// ---------------- Painel do admin: leituras no formato que a tela usa ----------------
+// A tela do painel (public/admin.js) usa nomes de campo próprios (model, profiles, ga4Enabled...).
+// Estas rotas traduzem do formato do servidor (adminConfig) e as rotas PUT aceitam os dois formatos.
+function aiParaPainel() {
+  const ov = adminConfig.getAiOverrides(); const c = llm.cfg();
+  const perfil = (k, thinking) => ({ thinking, timeoutMs: ov.timeoutMs || llm.PERFIS[k].timeoutMs, maxOutputTokens: ov.maxOutputTokens || 0 });
+  return {
+    ok: true,
+    config: { model: ov.primaryModel || '', fallbackModel: ov.fallbackModel || '', autoInfer: ov.autoInfer !== false, agentAiText: ov.agentAiText !== false,
+      profiles: { analista: perfil('analista', ov.thinkingBalanced || 'medium'), extracao: perfil('extracao', ov.thinkingFast || 'low'), arquivista: perfil('arquivista', ov.thinkingFast || 'low'), agente: perfil('agente', ov.thinkingFast || 'low') } },
+    effective: { model: llm.normalizeGeminiModel(c.model) || llm.DEFAULT_GEMINI_MODEL, fallbackModel: llm.normalizeGeminiModel(ov.fallbackModel) || llm.DEFAULT_FALLBACK_MODEL, provider: c.provider || null, enabled: llm.enabled() },
+    defaultProfiles: Object.fromEntries(Object.entries(llm.PERFIS).map(([k, v]) => [k, { thinking: v.thinking, timeoutMs: v.timeoutMs, maxOutputTokens: v.maxTokens }])),
+    recommendedModels: adminConfig.RECOMMENDED_GEMINI_MODELS,
+    secretStatus: llm.secretStatus(),
+  };
+}
+function aiDoPainel(body = {}) {
+  const p = { ...body };
+  if (body.model !== undefined && body.primaryModel === undefined) p.primaryModel = body.model;
+  const pr = body.profiles || {};
+  if (pr.analista && pr.analista.thinking) p.thinkingBalanced = pr.analista.thinking;
+  const rapido = (pr.agente && pr.agente.thinking) || (pr.extracao && pr.extracao.thinking);
+  if (rapido) p.thinkingFast = rapido;
+  const t = pr.analista && Number(pr.analista.timeoutMs);
+  if (t) p.timeoutMs = Math.min(120000, Math.max(3000, t));
+  const m = pr.analista && Number(pr.analista.maxOutputTokens);
+  if (m >= 128 && m <= 8192) p.maxOutputTokens = m;
+  delete p.model; delete p.profiles;
+  return p;
+}
+function analyticsParaPainel() {
+  const a = adminConfig.getAnalyticsConfig();
+  return { ...a, ga4Enabled: !!(a.enabled && a.ga4MeasurementId), gtmEnabled: !!(a.enabled && a.gtmContainerId), metaPixelEnabled: !!(a.enabled && a.metaPixelId) };
+}
+function analyticsDoPainel(body = {}) {
+  if (body.ga4Enabled === undefined && body.gtmEnabled === undefined && body.metaPixelEnabled === undefined) return body;
+  const p = { ...body };
+  p.ga4MeasurementId = body.ga4Enabled ? body.ga4MeasurementId || '' : '';
+  p.gtmContainerId = body.gtmEnabled ? body.gtmContainerId || '' : '';
+  p.metaPixelId = body.metaPixelEnabled ? body.metaPixelId || '' : '';
+  p.enabled = !!(body.ga4Enabled || body.gtmEnabled || body.metaPixelEnabled);
+  delete p.ga4Enabled; delete p.gtmEnabled; delete p.metaPixelEnabled;
+  return p;
+}
+const promptsLista = () => Object.values(adminConfig.getPromptsWithMeta());
+app.get('/api/admin/ai', adminAuth.requireAdmin, (req, res) => res.json(aiParaPainel()));
+app.get('/api/admin/prompts', adminAuth.requireAdmin, (req, res) => res.json({ ok: true, prompts: promptsLista() }));
+app.get('/api/admin/analytics', adminAuth.requireAdmin, (req, res) => res.json({ ok: true, analytics: analyticsParaPainel() }));
+app.get('/api/admin/accesses', adminAuth.requireAdmin, (req, res) => res.json({ ok: true, logs: adminConfig.queryAccessLogs({ limit: Math.min(Number(req.query.limit) || 500, 2000) }) }));
+app.put('/api/admin/prompts/:key', adminAuth.requireAdmin, (req, res) => {
+  try {
+    const key = req.params.key;
+    if (!adminConfig.DEFAULT_PROMPTS_META[key]) return res.status(404).json({ ok: false, erro: 'Prompt desconhecido' });
+    if (req.body && req.body.reset) adminConfig.resetPrompt(key, req.authUser.email);
+    else adminConfig.updatePrompts({ [key]: String((req.body && req.body.text) || '') }, req.authUser.email);
+    adminConfig.logAccess({ type: 'admin_prompts_update', email: req.authUser.email, name: req.authUser.name, role: 'admin', route: '#/admin', detail: `Prompt ${key} ${req.body && req.body.reset ? 'restaurado' : 'atualizado'}`, userAgent: req.headers['user-agent'] || '' });
+    const prompts = promptsLista();
+    res.json({ ok: true, prompts, prompt: prompts.find(x => x.key === key) });
+  } catch (e) { res.status(e.statusCode || 400).json({ ok: false, erro: e.message }); }
+});
+
 app.get('/api/admin/overview', adminAuth.requireAdmin, (req, res) => {
   const rooms = summarizeActiveRoomsForAdmin();
   res.json({
@@ -560,7 +658,7 @@ app.get('/api/admin/overview', adminAuth.requireAdmin, (req, res) => {
 
 app.put('/api/admin/ai', adminAuth.requireAdmin, (req, res) => {
   try {
-    const overrides = adminConfig.updateAiConfig(req.body || {}, req.authUser.email);
+    const overrides = adminConfig.updateAiConfig(aiDoPainel(req.body || {}), req.authUser.email);
     adminConfig.logAccess({
       type: 'admin_ai_config',
       email: req.authUser.email,
@@ -570,11 +668,14 @@ app.put('/api/admin/ai', adminAuth.requireAdmin, (req, res) => {
       detail: `IA atualizada: modelo=${overrides.primaryModel || 'padrão'}, fallback=${overrides.fallbackModel || 'padrão'}`,
       userAgent: req.headers['user-agent'] || '',
     });
+    const painel = aiParaPainel();
     res.json({
       ok: true,
       overrides,
       secretStatus: llm.secretStatus(),
       activeSummary: llm.info(),
+      config: painel.config,
+      effective: painel.effective,
     });
   } catch (e) {
     res.status(e.statusCode || 400).json({ ok: false, erro: e.message });
@@ -625,7 +726,7 @@ app.post('/api/admin/prompts/reset', adminAuth.requireAdmin, (req, res) => {
 
 app.put('/api/admin/analytics', adminAuth.requireAdmin, (req, res) => {
   try {
-    const analytics = adminConfig.updateAnalyticsConfig(req.body || {}, req.authUser.email);
+    const analytics = adminConfig.updateAnalyticsConfig(analyticsDoPainel(req.body || {}), req.authUser.email);
     adminConfig.logAccess({
       type: 'admin_analytics_config',
       email: req.authUser.email,
@@ -635,7 +736,7 @@ app.put('/api/admin/analytics', adminAuth.requireAdmin, (req, res) => {
       detail: `Analytics atualizado (ativo=${analytics.enabled})`,
       userAgent: req.headers['user-agent'] || '',
     });
-    res.json({ ok: true, analytics });
+    res.json({ ok: true, analytics: { ...analytics, ...analyticsParaPainel() }, publicAnalytics: adminConfig.getPublicConfig().analytics });
   } catch (e) {
     res.status(e.statusCode || 400).json({ ok: false, erro: e.message });
   }

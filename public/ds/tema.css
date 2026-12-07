@@ -503,6 +503,7 @@ h3 { font-family: var(--font-sans); font-size: 18px; line-height: 24px; font-wei
 /* Criar sala: papel de direção */
 .criar-direcao { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .criar-direcao .campo { margin: 0; min-width: 0; }
+.criar-direcao .criar-cenario { grid-column: 1 / -1; }
 .criar-direcao input, .criar-direcao select { width: 100%; box-sizing: border-box; }
 @media (max-width: 720px) {
   .painel-conducao .cond-form { grid-template-columns: minmax(0, 1fr); }
@@ -578,5 +579,19 @@ h3 { font-family: var(--font-sans); font-size: 18px; line-height: 24px; font-wei
 .not-escrever summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .not-escrever input, .not-escrever textarea, .not-escrever select { width: 100%; box-sizing: border-box; }
 @media (max-width: 420px) { .wiz-passos .wiz-nome { font-size: 11.5px; } }
+
+/* ---------- Admin: cenários ---------- */
+.adm-cen-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 10px; }
+.adm-cen { padding: 14px; border-radius: 14px; background: var(--bg-white-0); box-shadow: 0 0 0 1px rgba(10,13,20,.1); display: grid; gap: 8px; align-content: start; }
+.adm-cen.sel { box-shadow: 0 0 0 2px var(--stroke-strong-900); }
+.adm-cen-topo { display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap; }
+.adm-cen-topo h3 { margin: 0; }
+.adm-cen-st { display: flex; flex-wrap: wrap; gap: 6px; }
+.selo.erro { background: #fde4e4; color: #8a1f1f; }
+.adm-cen-det h4 { margin: 16px 0 6px; }
+.adm-erros li { color: #8a1f1f; }
+.adm-ensaio { display: grid; gap: 4px; padding-left: 20px; }
+.adm-ensaio li.falha { color: #8a1f1f; }
+.adm-ensaio li.ok::marker { color: var(--state-success); }
 }
 
