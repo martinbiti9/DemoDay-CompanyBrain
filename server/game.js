@@ -433,7 +433,7 @@ async function next(room) {
     await scan(room, true);
     snapshot(room, `Fim: ${st.titulo}`);
     const list = stagesOf(room);
-    if (room.game.stageIndex >= list.length - 1) { room.game.status = 'ended'; log(room, 'etapa', 'Jogo encerrado'); store.save(); return { ended: true }; }
+    if (room.game.stageIndex >= list.length - 1) { room.game.status = 'ended'; room.game.endedAt = now(); log(room, 'etapa', 'Jogo encerrado'); store.save(); return { ended: true }; }
     setStage(room, room.game.stageIndex + 1);
     if (room.game.status === 'paused') room.game.status = 'running';
     await deliverCards(room);

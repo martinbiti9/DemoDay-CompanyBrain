@@ -139,3 +139,17 @@ test('integração: check-in pelo socket, retomada, proposta da não Líder e co
   const x = client(url); t.after(() => x.close());
   assert.equal((await emit(x, 'hello', { code, pid: ck.pid, token: 'errado' })).pid, null);
 });
+
+test('retenção: depois de 30 dias saem contato e token; a nuvem leva só o primeiro nome', () => {
+  const r = { id: 'sala-ret', participants: {}, createdAt: Date.now() - 40 * 86400000, game: { status: 'ended', endedAt: Date.now() - 31 * 86400000 } };
+  const { participante } = P.checkin(r, 'fin', pessoa({ nome: 'Ana Souza Lima' }));
+  assert.equal(P.paraPersistir(r)[0].nome, 'Ana', 'nuvem só com o primeiro nome');
+  assert.equal(P.aplicarRetencao(r, Date.now()), true);
+  const p = r.participants[participante.id];
+  assert.equal(p.token, undefined); assert.equal(p.contatoHash, undefined); assert.equal(p.nome, 'Ana');
+  assert.equal(P.porToken(r, participante.id, participante.token), null, 'retomada pelo token deixa de funcionar');
+  assert.equal(P.aplicarRetencao(r, Date.now()), false, 'aplica uma vez só');
+  const recente = { id: 'sala-nova', participants: {}, createdAt: Date.now(), game: { status: 'running' } };
+  P.checkin(recente, 'fin', pessoa());
+  assert.equal(P.aplicarRetencao(recente, Date.now()), false, 'partida recente não é tocada');
+});

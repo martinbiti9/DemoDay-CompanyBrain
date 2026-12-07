@@ -53,6 +53,8 @@ pre { white-space: pre-wrap; }
 .kpi { min-width: 0; container-type: inline-size; }
 .kpi .v { font-size: min(28px, 15.5cqi); overflow-wrap: normal; }
 .kpi.destaque .v { font-size: min(clamp(2.4rem, 4.5vw, 3.6rem), 24cqi); }
+/* Painel do admin: nomes de modelo longos quebram dentro do cartão em vez de empurrar a página. */
+.admin-kpi-grid .kpi .v, .admin-kpi-grid .kpi .b { overflow-wrap: anywhere; white-space: normal !important; }
 .kpi .l, .kpi .b { overflow-wrap: anywhere; }
 
 /* Modo Demo: as dez etapas cabem na largura, com o título cortado por reticências */

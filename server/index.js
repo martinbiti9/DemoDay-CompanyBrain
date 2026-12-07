@@ -1098,6 +1098,10 @@ setInterval(async () => {
     }
   } finally { conduzindo = false; }
 }, 1000).unref();
+// Retenção de dados pessoais: verifica na subida e a cada hora.
+const reterDados = () => { let mudou = false; for (const room of store.rooms.values()) if (P.aplicarRetencao(room)) mudou = true; if (mudou) store.save(); };
+reterDados();
+setInterval(reterDados, 3600000).unref();
 // Relógio: atualiza telas a cada 15 s (o cronômetro roda no navegador)
 setInterval(() => { for (const room of store.rooms.values()) if (room.game.status === 'running') broadcast(room); }, 15000).unref();
 

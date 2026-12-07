@@ -25,6 +25,8 @@
     pixel: ''
   };
   const recentEvents = [];
+  // Telas de participante (mesa e link de decisão): pessoas entram sem login e sem consentimento de rastreamento (LGPD).
+  const rotaParticipante = () => /^#\/(mesa|d\/)/.test(window.location.hash || '');
 
   function injectGa4(measurementId, anonymizeIp) {
     if (!measurementId || scriptsInjected.ga4 === measurementId) return;
@@ -83,7 +85,7 @@
         ...(nextConfig.events || {})
       }
     };
-    if (config.enabled) {
+    if (config.enabled && !rotaParticipante()) {
       if (config.ga4MeasurementId) injectGa4(config.ga4MeasurementId, config.anonymizeIp);
       if (config.gtmContainerId) injectGtm(config.gtmContainerId);
       if (config.metaPixelId) injectMetaPixel(config.metaPixelId);
@@ -98,7 +100,7 @@
   }
 
   function track(eventKey, payload = {}) {
-    if (!isEventEnabled(eventKey)) return;
+    if (!isEventEnabled(eventKey) || rotaParticipante()) return;
 
     const entry = {
       eventKey,

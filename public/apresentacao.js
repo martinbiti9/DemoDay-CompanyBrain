@@ -107,7 +107,7 @@
     },
     peca(1, 'O modelo pré-treinado leu o mundo, não a sua empresa', 'mantém o corpo funcionando sem pensar. O modelo traz a linguagem pronta.',
       '<ul class="apr-pontos"><li>Aprendeu com bilhões de textos públicos; o que sabe fica guardado nos pesos.</li><li>Não consulta nada ao responder e tem uma data de corte.</li><li>Não conhece clientes, preços nem decisões da empresa.</li></ul>',
-      'ChatGPT, Gemini, Claude e Copilot partem daqui nas quatro mesas.',
+      'cada mesa usa a IA que escolher no check-in, e todas partem daqui.',
       'Modelo pré-treinado é a base de qualquer IA generativa. Fluência não é conhecimento da empresa: o modelo não sabe nada do que aconteceu aqui dentro.'),
     peca(2, 'O ajuste fino muda o jeito, não a memória do dia a dia', 'faz o ajuste fino dos movimentos. O treino ajusta o jeito de responder.',
       '<ul class="apr-pontos"><li>Treinar de novo muda os pesos: tom, formato, vocabulário de um setor.</li><li>É caro, lento e envelhece: o preço de ontem não entra sozinho.</li><li>Para fatos que mudam toda semana, o caminho é contexto, não treino.</li></ul>',

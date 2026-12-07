@@ -911,6 +911,13 @@ function sanitizeGameData(snap, ownerKey) {
       orders: sanitizeMapList(rawGame.stageStart.orders, 80),
       files: Array.isArray(rawGame.stageStart.files) ? rawGame.stageStart.files.slice(0, 200).map(x => String(x).slice(0, 200)) : [],
     } : null,
+    // Direção configurável (nome, mesa substituta e segunda opção) e pendências da condução automática.
+    direcao: rawGame.direcao && typeof rawGame.direcao === 'object' ? {
+      nome: String(rawGame.direcao.nome || 'CEO').slice(0, 40),
+      substituta: VALID_AREAS.includes(rawGame.direcao.substituta) ? rawGame.direcao.substituta : null,
+      segunda: VALID_AREAS.includes(rawGame.direcao.segunda) ? rawGame.direcao.segunda : null,
+    } : null,
+    pendencias: sanitizeMapList(rawGame.pendencias, 40),
   }, 16);
 
   const kpis = snap && snap.kpis && typeof snap.kpis === 'object' && !Array.isArray(snap.kpis)
@@ -951,6 +958,21 @@ function sanitizeGameData(snap, ownerKey) {
     filesSummary: sanitizeMapList(snap && snap.filesSummary, 200),
     brainTotal: Math.max(0, Math.min(5000, Math.floor(Number((snap && snap.brainTotal) || 0)))),
     lastScan: lastScanVal,
+    // Cenário, participantes (só primeiro nome, papéis e IA declarada; nunca contato) e notícias do mercado.
+    scenarioId: String((snap && snap.scenarioId) || 'afroconnect').slice(0, 60),
+    companyName: String((snap && snap.companyName) || 'AfroConnect').slice(0, 140),
+    companyType: String((snap && snap.companyType) || 'produto').slice(0, 60),
+    participantCount: Math.max(0, Math.min(500, Math.floor(Number((snap && snap.participantCount) || 0)))),
+    participants: (Array.isArray(snap && snap.participants) ? snap.participants : []).slice(0, 200)
+      .filter(x => x && typeof x === 'object')
+      .map(x => stripUndefined({
+        id: String(x.id || '').slice(0, 40),
+        nome: String(x.nome || '').trim().split(/\s+/)[0].slice(0, 40),
+        mesa: VALID_AREAS.includes(x.mesa) ? x.mesa : null,
+        papeis: Array.isArray(x.papeis) ? x.papeis.slice(0, 5).map(v => String(v).slice(0, 20)) : [],
+        ia: x.ia && typeof x.ia === 'object' ? { nome: String(x.ia.nome || '').slice(0, 40), funcao: String(x.ia.funcao || '').slice(0, 20), confirmada: !!x.ia.confirmada } : null,
+      })),
+    news: sanitizeMapList(snap && snap.news, 40),
   };
 }
 

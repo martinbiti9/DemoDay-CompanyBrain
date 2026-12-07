@@ -47,7 +47,7 @@ const DEMO_SCRIPT = [
   {
     id: 'abertura',
     focusArea: 'com',
-    guide: 'Antes da primeira rodada, a empresa só tem o Manual na pasta 00_Conhecimento. Repare no Cockpit à direita: todos os indicadores marcam "sem dados" — ausência de dado não é zero.',
+    guide: 'Antes da primeira rodada, a empresa só tem o Manual na pasta 00_Conhecimento. Repare no Cockpit à direita: todos os indicadores marcam "sem dados", ou seja, ausência de dado não é zero.',
     botActions: [
       {
         area: 'com',
@@ -91,7 +91,7 @@ const DEMO_SCRIPT = [
       },
       comContexto: {
         titulo: 'IA com Company Brain (Manual BAOBA-26)',
-        resposta: 'Depende da aprovação do CEO. Receita: 200 × R$150 × 0,90 = R$27.000. Custo: 120×R$80 + 80×R$100 + 200×R$5 = R$18.600. Margem prevista: 31,11% (acima do mínimo de 30%) e entrega estimada no dia 9. Porém o desconto de 10% excede o limite autônomo de 5% — requer aprovação da Diretoria. Fonte: 00_Conhecimento/Manual_AfroConnect.md.',
+        resposta: 'Depende da aprovação do CEO. Receita: 200 × R$150 × 0,90 = R$27.000. Custo: 120×R$80 + 80×R$100 + 200×R$5 = R$18.600. Margem prevista: 31,11% (acima do mínimo de 30%) e entrega estimada no dia 9. Porém o desconto de 10% excede o limite autônomo de 5% e por isso requer aprovação da Diretoria. Fonte: 00_Conhecimento/Manual_AfroConnect.md.',
         acerto: 'Ancorou 100% nas regras reais, citou a fonte e separou fato de decisão.',
       },
     },
@@ -187,7 +187,7 @@ const DEMO_SCRIPT = [
       docFile('01_Comercial/R1 - Registro Comercial.md', '# Registro | Comercial | R1\n```registro\npedido;cliente;qtd;preco;desconto;prazo;status\nPED-001;Instituto Horizonte (educação);200;150;10;10;Proposta\nPED-002;Rede Baobá (varejo);50;150;5;8;Proposta\nPED-003;Instituto Sankofa (cultura);40;150;0;7;Proposta\nPED-004;Casa Nzinga (eventos);30;150;5;9;Proposta\nPED-005;Coletivo Aurora (tecnologia);60;150;5;10;Proposta\nPED-006;Fundação Quilombo (impacto);25;150;0;10;Proposta\n```\naprendizado: A chave PED-001 conecta e-mails não estruturados aos cálculos de todas as outras áreas.\nfonte: Carta A, Manual_AfroConnect.md'),
       docFile('02_Operacoes/R1 - Plano de produção.md', '# Plano de Produção · R1\nPED-001 consome 120 kits de estoque (R$9.600) + 80 kits comprados a R$100 (R$8.000) + R$1.000 logística = R$18.600. Entrega prevista dia 9.\nDemais pedidos (PED-002 a PED-006) atendidos via compra complementar programada a R$100/kit.\nFonte: 01_Comercial/R1 - Registro Comercial.md.'),
       docFile('02_Operacoes/R1 - Registro Operações.md', '# Registro | Operações | R1\n```registro\npedido;estoque;compra;custo_compra;logistica;previsao;viabilidade;custo_real\nPED-001;120;80;100;1000;9;Viável;\nPED-002;0;50;100;250;8;Viável;\nPED-003;0;40;100;200;7;Viável;\nPED-004;0;30;100;150;8;Viável;\nPED-005;0;60;100;300;9;Viável;\nPED-006;0;25;100;125;8;Viável;\n```\naprendizado: Ler o registro estruturado do Comercial eliminou retrabalho e permitiu planejar suprimentos em minutos.\nfonte: 01_Comercial/R1 - Registro Comercial.md'),
-      docFile('03_Financeiro/R1 - Parecer financeiro.md', '# Parecer Financeiro · R1\n- PED-001: Receita R$27.000 | Custo R$18.600 | Margem 31,11% → Recomendo (exige aprovação do CEO pelo desconto de 10%).\n- PED-002 a PED-006: Margens entre 26,3% e 30,0% — atenção: PED-003 e PED-006 operam a 30,00%; PED-002, PED-004 e PED-005 têm compra 100% externa com desconto de 5% (margem 26,32%, sinalizado para decisão executiva).\nFonte: R1 - Registro Comercial.md e R1 - Registro Operações.md.'),
+      docFile('03_Financeiro/R1 - Parecer financeiro.md', '# Parecer Financeiro · R1\n- PED-001: Receita R$27.000 | Custo R$18.600 | Margem 31,11% → Recomendo (exige aprovação do CEO pelo desconto de 10%).\n- PED-002 a PED-006: Margens entre 26,3% e 30,0%. Atenção: PED-003 e PED-006 operam a 30,00%; PED-002, PED-004 e PED-005 têm compra 100% externa com desconto de 5% (margem 26,32%, sinalizado para decisão executiva).\nFonte: R1 - Registro Comercial.md e R1 - Registro Operações.md.'),
       docFile('03_Financeiro/R1 - Registro Financeiro.md', '# Registro | Financeiro | R1\n```registro\npedido;parecer;recebido;pago\nPED-001;Recomendo;;\nPED-002;Recomendo;;\nPED-003;Recomendo;;\nPED-004;Recomendo;;\nPED-005;Segurar;;\nPED-006;Recomendo;;\n```\naprendizado: Com os registros no padrão, o Financeiro audita margem por pedido sem depender de números ditos de boca.\nfonte: R1 - Registro Comercial.md, R1 - Registro Operações.md'),
       docFile('04_Clientes/R1 - E-mails de primeiro contato.md', '# E-mails de Primeiro Contato · R1\nEnviados agradecimentos de proposta para Instituto Horizonte (PED-001) e demais clientes, reforçando retorno após validação interna.'),
       docFile('04_Clientes/R1 - Registro Clientes.md', '# Registro | Clientes | R1\n```registro\npedido;contato;dia_entrega;entregues;nota;ocorrencia\nPED-001;Boas-vindas e alinhamento de proposta;;;;Não\nPED-002;Primeiro contato enviado;;;;Não\nPED-003;Primeiro contato enviado;;;;Não\nPED-004;Primeiro contato enviado;;;;Não\nPED-005;Primeiro contato enviado;;;;Não\nPED-006;Primeiro contato enviado;;;;Não\n```\naprendizado: Registrar o contato por chave de pedido evita duplicar abordagens ao cliente.\nfonte: 01_Comercial/R1 - Registro Comercial.md'),
@@ -261,7 +261,7 @@ const DEMO_SCRIPT = [
       docFile('02_Operacoes/Caixa de entrada/Carta B - E-mail do fornecedor.md', '# Carta B · O fornecedor mudou o preço\n\n' + cartaTexto(['B', 'R2ops'], 'Reajuste do fornecedor: kits complementares do PED-001 passam de R$100 para R$130 por kit.')),
       docFile('02_Operacoes/R2A - Comunicado de impacto.md', '# Comunicado de Impacto · PED-001 · R2A\nO custo dos 80 kits complementares do PED-001 foi reajustado pelo fornecedor Ateliê Brasa Insumos de R$100 para R$130/kit (+R$2.400 no custo total previsto). O registro vigente já foi atualizado no Company Brain.\nFonte: Carta B - E-mail do fornecedor.md.'),
       docFile('02_Operacoes/R2A - Registro Operações.md', '# Registro | Operações | R2A\n```registro\npedido;estoque;compra;custo_compra;logistica;previsao;viabilidade;custo_real\nPED-001;120;80;130;1000;9;Viável;\n```\naprendizado: Atualizar a fonte única evita telefone sem fio e propaga o impacto de custo imediatamente.\nfonte: Carta B - E-mail do fornecedor.md'),
-      docFile('03_Financeiro/R2A - Alerta de margem ao CEO.md', '# Alerta de Margem ao CEO · PED-001 · R2A\nFATO: Com o registro 02_Operacoes/R2A - Registro Operações.md, o custo previsto do PED-001 passou de R$18.600 para R$21.000. Com a receita atual (R$27.000), a margem caiu de 31,11% para 22,22% — abaixo do mínimo de 30%. A aprovação anterior (31,11%) perdeu validade.\nSUGESTÃO: Segurar fechamento e renegociar desconto para 0% (receita R$30.000, margem 30,00%).'),
+      docFile('03_Financeiro/R2A - Alerta de margem ao CEO.md', '# Alerta de Margem ao CEO · PED-001 · R2A\nFATO: Com o registro 02_Operacoes/R2A - Registro Operações.md, o custo previsto do PED-001 passou de R$18.600 para R$21.000. Com a receita atual (R$27.000), a margem caiu de 31,11% para 22,22%, abaixo do mínimo de 30%. A aprovação anterior (31,11%) perdeu validade.\nSUGESTÃO: Segurar fechamento e renegociar desconto para 0% (receita R$30.000, margem 30,00%).'),
       docFile('03_Financeiro/R2A - Registro Financeiro.md', '# Registro | Financeiro | R2A\n```registro\npedido;parecer;recebido;pago\nPED-001;Segurar;;\n```\naprendizado: Registrar a margem vista na aprovação permite detectar automaticamente quando uma decisão caducou.\nfonte: 02_Operacoes/R2A - Registro Operações.md'),
       docFile('01_Comercial/R2A - Rascunho de renegociação.md', '# Rascunho de Renegociação · PED-001 · R2A\nBaseado no custo vigente de R$21.000 (02_Operacoes/R2A - Registro Operações.md), o desconto máximo compatível com a margem mínima de 30% é 0% (200 kits × R$150 = R$30.000). Rascunho pronto aguardando aval do CEO.'),
       docFile('04_Clientes/R2A - Ocorrência PED-001.md', '# Ocorrência · PED-001 · R2A\nCausa: reajuste de insumos do fornecedor. Impacto: revisão comercial necessária mantendo prazo do dia 10. Status: Em acompanhamento.'),
@@ -332,7 +332,7 @@ const DEMO_SCRIPT = [
         area: 'fin',
         bot: 'Claude · Mesa Financeiro',
         status: 'Publicou fechamento + R3 - Registro Financeiro.md',
-        message: 'Fechou Receita Realizada R$47.400, Custo Real R$33.750, Resultado R$13.650 (margem 28,80%) e Caixa Líquido R$23.250 — pois os 120 kits de estoque (R$9.600) já estavam pagos!',
+        message: 'Fechou Receita Realizada R$47.400, Custo Real R$33.750, Resultado R$13.650 (margem 28,80%) e Caixa Líquido R$23.250, pois os 120 kits de estoque (R$9.600) já estavam pagos!',
       },
       {
         area: 'com',

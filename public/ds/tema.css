@@ -381,6 +381,10 @@ h3 { font-family: var(--font-sans); font-size: 18px; line-height: 24px; font-wei
 .admin-sidebar-foot { padding-top: 12px; border-top: 1px solid var(--stroke-soft-200); display: grid; gap: 4px; font-size: 12px; }
 .admin-main { display: grid; gap: 20px; min-width: 0; }
 .admin-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 16px; }
+/* Os cartões do painel do admin seguem a grade automática: sem o span de 6 ou 12 colunas dos KPIs do jogo. */
+.admin-kpi-grid .kpi, .admin-kpi-grid .kpi.destaque { grid-column: auto; grid-row: auto; min-width: 0; }
+.admin-kpi-grid .kpi.destaque { grid-template-columns: minmax(0, 1fr); }
+.admin-kpi-grid .kpi .v, .admin-kpi-grid .kpi .b { overflow-wrap: anywhere; }
 .admin-panel { display: grid; gap: 18px; }
 .admin-panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
 .admin-panel-head h2 { margin: 0 0 4px; }

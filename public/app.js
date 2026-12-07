@@ -59,7 +59,8 @@
     try { localStorage.setItem(setupStorageKey(a), JSON.stringify(cur)); } catch { /* sem storage */ }
   }
   function defaultAiIdForMesa(a) {
-    const n = String((a && a.ia) || '').toLowerCase();
+    const decl = S && S.mesa && S.mesa.eu && S.mesa.eu.ia ? S.mesa.eu.ia.nome : '';
+    const n = String(decl || (a && a.ia) || '').toLowerCase();
     if (n.includes('gemini')) return 'gemini';
     if (n.includes('claude')) return 'claude';
     if (n.includes('copilot')) return 'copilot';
@@ -904,7 +905,7 @@
             <label style="display:flex;gap:.5rem;align-items:center;font-weight:650;cursor:pointer"><input type="checkbox" data-area-toggle="${k}" ${m.active ? 'checked' : ''}> Mesa ${i + 1}: ${esc(a.nome)}</label>
             ${m.active ? `<div class="operador" role="group" aria-label="Quem opera a Mesa ${i + 1}"><button class="btn mini ${m.agente ? 'fantasma' : 'escuro'}" data-operador="${k}" data-agente="0" aria-pressed="${!m.agente}">Pessoas</button><button class="btn mini ${m.agente ? 'escuro' : 'fantasma'}" data-operador="${k}" data-agente="1" aria-pressed="${!!m.agente}">Agente IA</button></div>` : ''}
             ${m.active && m.agente ? `<p class="small" style="margin:.4rem 0">${agenteSelo()} joga esta mesa: lê a carta e as fontes, decide e salva os artefatos com dados sintéticos. O código continua valendo para quem quiser acompanhar.</p>` : ''}
-            ${m.active ? `<div class="valor">${esc(m.code)}</div><img alt="QR code da Mesa ${i + 1}" src="/api/qr?t=${encodeURIComponent(joinUrl(m.code))}"><span class="small muted">${esc(a.ia)} sugerida · ${m.online} online</span>
+            ${m.active ? `<div class="valor">${esc(m.code)}</div><img alt="QR code da Mesa ${i + 1}" src="/api/qr?t=${encodeURIComponent(joinUrl(m.code))}"><span class="small muted">IA definida no check-in · ${m.online} online</span>
             ${m.agente ? '' : m.online <= 0 ? '<div style="margin-top:.35rem"><span class="selo synth-selo">Sem aparelho · dados sintéticos ativos</span></div>' : '<div style="margin-top:.35rem"><span class="selo ok">Aparelho conectado</span></div>'}
             <div class="linha-acoes" style="margin-top:.45rem"><button class="btn mini" data-copy="${copyId(joinUrl(m.code))}">Copiar link</button><a class="btn mini fantasma" href="#/mesa?c=${m.code}" target="_blank" rel="noopener">Abrir mesa</a></div>` : `<div style="margin-top:.55rem"><span class="selo synth-selo">Modo sintético · desmarcada</span><p class="small muted" style="margin:.45rem 0 0">Os dados desta área serão gerados automaticamente no contexto da empresa a cada rodada.</p><button class="btn mini" style="margin-top:.45rem" data-operador="${k}" data-agente="1">Entregar a um agente IA</button></div>`}
           </div>`; }).join('')}</div>
@@ -1361,7 +1362,7 @@
     setShell('mesa-' + a.key, `<div style="--area:${COR[a.key]}">
       <header class="mesa-topo"><div><div class="nome">Mesa ${a.n} ${esc(a.nome)}</div><div class="ia" id="m-ia"></div></div><div style="text-align:right"><div class="relogio" data-relogio>--:--</div><div class="small" id="m-etapa"></div></div></header>
       <div class="layout-mesa"><aside class="col-trilha" id="m-trilha"></aside><main id="m-main"></main><aside id="m-lado"></aside></div></div>`);
-    patch('m-ia', `IA sugerida: ${esc(a.ia)} · pasta ${esc(a.pasta)} · ${S.mesas[a.key].online} aparelho(s) conectado(s)`);
+    { const ias = ((a.pessoas && a.pessoas.ias) || []).map(x => x.nome); patch('m-ia', `${ias.length ? `IA: ${esc([...new Set(ias)].join(', '))}` : 'IA definida no check-in'} · pasta ${esc(a.pasta)} · ${S.mesas[a.key].online} aparelho(s) conectado(s)`); }
     patch('m-etapa', S.stage ? esc(S.stage.titulo) : S.game.status === 'ended' ? 'Jogo encerrado' : 'Aguardando o play');
     patch('m-trilha', S.game.stageIndex >= 0 ? trilha(false) : '');
     patch('m-main', mesaPessoasBarra(a) + mesaDirecaoPainel(a) + mesaMain(a) + (usaAssistente() ? '' : mesaInboxPainel(a)));
@@ -1407,7 +1408,7 @@
       <div class="setup-head">
         <div>
           <h3>Como fazer o setup da IA da Mesa ${a.n} (${esc(a.nome)})</h3>
-          <div class="setup-meta-line">IA sugerida: ${esc(a.ia)} · Pasta da mesa: ${esc(a.pasta)} · Fonte única: ${esc(S.storage && S.storage.connected ? `${provName} (${S.storage.root})` : 'aguardando conexão do mediador')}</div>
+          <div class="setup-meta-line">IA: ${esc((S.mesa && S.mesa.eu && S.mesa.eu.ia && S.mesa.eu.ia.nome) || 'definida no check-in')} · Pasta da mesa: ${esc(a.pasta)} · Fonte única: ${esc(S.storage && S.storage.connected ? `${provName} (${S.storage.root})` : 'aguardando conexão do mediador')}</div>
         </div>
         <div class="setup-head-right">
           <span class="setup-progress-text num ${allDone ? 'ok' : ''}">${allDone ? `Setup pronto · ${SETUP_STEPS.length} de ${SETUP_STEPS.length}` : `${doneCount} de ${SETUP_STEPS.length} prontos`}</span>
@@ -1483,20 +1484,20 @@
       <ol class="setup-steps">
         <li class="setup-step">
           <div class="setup-step-top">
-            <div class="setup-step-title"><span class="setup-num num">01</span><h4>Testar SEM contexto (Conversa A — aba vazia)</h4></div>
+            <div class="setup-step-title"><span class="setup-num num">01</span><h4>Testar SEM contexto (Conversa A, aba vazia)</h4></div>
             <button type="button" class="btn mini" data-copy="${copyId(a.prova1 || '')}">Copiar pergunta da Prova 1</button>
           </div>
           <p class="setup-step-desc">Abra uma conversa limpa na IA (sem anexar o Manual e sem o Prompt de instalação) e envie esta pergunta:</p>
           <blockquote class="prova1-quote">${esc(a.prova1 || '')}</blockquote>
           <div class="campo" style="margin:0">
-            <label for="prova1-sem-ctx">Anote ou cole o que a IA sem contexto respondeu <span class="muted" style="font-weight:400">(opcional — entra automaticamente no Passo 03)</span></label>
+            <label for="prova1-sem-ctx">Anote ou cole o que a IA sem contexto respondeu <span class="muted" style="font-weight:400">(opcional: entra automaticamente no Passo 03)</span></label>
             <textarea id="prova1-sem-ctx" rows="2" placeholder="Ex.: Recomendou aceitar o pedido direto, sem verificar o estoque de 120 kits nem a alçada do CEO...">${esc(note)}</textarea>
           </div>
         </li>
 
         <li class="setup-step">
           <div class="setup-step-top">
-            <div class="setup-step-title"><span class="setup-num num">02</span><h4>Testar COM contexto (Conversa B — Company Brain)</h4></div>
+            <div class="setup-step-title"><span class="setup-num num">02</span><h4>Testar COM contexto (Conversa B, com o Company Brain)</h4></div>
           </div>
           <p class="setup-step-desc">Vá para a <strong>Conversa B</strong> (conectada ao Company Brain / Manual). Se ainda não instalou, cole o Prompt de instalação e valide a pasta raiz + código <strong>${esc(S.code || 'BAOBA-26')}</strong>. Depois envie a mesma pergunta do Passo 01.</p>
           <div class="linha-acoes">
@@ -1586,14 +1587,14 @@
           <div class="setup-step-top">
             <div class="setup-step-title"><span class="setup-num num">01</span><h4>Usar a IA agora: cole o prompt na Conversa B (oficial)</h4></div>
           </div>
-          <p class="setup-step-desc"><strong>Quando usar a IA:</strong> agora, antes de clicar em Salvar. <strong>Onde colar o prompt:</strong> abra a <strong>Conversa B</strong> da mesa (a aba que já tem o Manual/Company Brain — <em>não</em> cole na Conversa A vazia e <em>não</em> cole este prompt no campo do Passo 03).</p>
+          <p class="setup-step-desc"><strong>Quando usar a IA:</strong> agora, antes de clicar em Salvar. <strong>Onde colar o prompt:</strong> abra a <strong>Conversa B</strong> da mesa (a aba que já tem o Manual/Company Brain; <em>não</em> cole na Conversa A vazia e <em>não</em> cole este prompt no campo do Passo 03).</p>
           <div class="checkin-meta-grid">
             <div class="campo" style="margin:0">
-              <label for="checkin-ia">IA usada pela mesa <span class="muted" style="font-weight:400">(opcional — preenche o prompt)</span></label>
+              <label for="checkin-ia">IA usada pela mesa <span class="muted" style="font-weight:400">(opcional: preenche o prompt)</span></label>
               <input id="checkin-ia" value="${esc(iaVal)}" placeholder="Ex.: ChatGPT, Gemini, Claude, Copilot">
             </div>
             <div class="campo" style="margin:0">
-              <label for="checkin-papeis">Nomes dos papéis <span class="muted" style="font-weight:400">(opcional — preenche o prompt)</span></label>
+              <label for="checkin-papeis">Nomes dos papéis <span class="muted" style="font-weight:400">(opcional: preenche o prompt)</span></label>
               <input id="checkin-papeis" value="${esc(papeisVal)}" placeholder="Ex.: Líder Ana, Piloto João, Guardião Bia, Auditor Leo">
             </div>
           </div>
@@ -1766,7 +1767,7 @@
         <summary>Opções manuais (definir nome do arquivo para salvamento direto)</summary>
         <div style="padding:.75rem 1rem">
           <div class="campo" style="margin:0">
-            <label for="pb-nome">Nome do arquivo (opcional — só usado em "Salvar texto direto")</label>
+            <label for="pb-nome">Nome do arquivo (opcional: só usado em "Salvar texto direto")</label>
             <input id="pb-nome" value="${esc(draft.nome || '')}" placeholder="${esc((targets[0] && targets[0].nome) || 'Arquivo.md')}">
           </div>
           <p class="dica" style="margin:.4rem 0 0">Se deixar em branco no salvamento direto, o app divide automaticamente blocos com <code>### ARQUIVO: Nome.md</code> ou escolhe o arquivo principal da etapa.</p>
@@ -2485,7 +2486,8 @@
   window.addEventListener('hashchange', () => {
     shell = '';
     render();
-    if (window.CompanyBrainAnalytics) {
+    // Participantes das mesas entram sem login e sem consentimento de rastreamento: telas de mesa e o link de decisão não vão para o analytics.
+    if (window.CompanyBrainAnalytics && !/^#\/(mesa|d\/)/.test(location.hash || '')) {
       window.CompanyBrainAnalytics.trackPageView(location.hash || '#/', document.title);
     }
   });

@@ -673,7 +673,7 @@ function buildR4(room, areaKey, stage) {
   }
   const rows = deliveredOrders.map(o => {
     const qtd = Number(o.qtd) || 0;
-    if (o.pedido === 'PED-003') return `${o.pedido};Entrega com atraso de 1 dia — plano de melhoria enviado;11;${qtd};3;Não`;
+    if (o.pedido === 'PED-003') return `${o.pedido};Entrega com atraso de 1 dia, plano de melhoria enviado;11;${qtd};3;Não`;
     const dia = o.previsao || (o.pedido === 'PED-001' ? 9 : o.pedido === 'PED-002' ? 6 : 2);
     const nota = o.pedido === 'PED-004' ? 4 : 5;
     return `${o.pedido};Entregue e confirmado pelo cliente;${dia};${qtd};${nota};Não`;

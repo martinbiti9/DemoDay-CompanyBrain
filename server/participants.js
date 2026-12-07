@@ -262,14 +262,28 @@ function resumoMesa(room, mesa) {
   };
 }
 
-// Versão sem contato e sem token para salvar a partida na nuvem.
+// Versão sem contato, sem token e só com o primeiro nome para salvar a partida na nuvem (material de debrief).
 function paraPersistir(room) {
   ensure(room);
-  return Object.values(room.participants).map(p => ({ ...publico(p), online: false }));
+  return Object.values(room.participants).map(p => ({ ...publico(p), nome: primeiroNome(p.nome), online: false }));
+}
+
+// Retenção: 30 dias depois do fim da partida (ou da criação, se ela nunca terminou), o contato e o token
+// saem e fica só o primeiro nome. Retomar a partida pelo contato deixa de funcionar.
+const RETENCAO_MS = () => Number(process.env.RETENCAO_DIAS || 30) * 86400000;
+function aplicarRetencao(room, agora = Date.now()) {
+  ensure(room);
+  const base = (room.game && room.game.endedAt) || room.createdAt || agora;
+  if (room._retencaoAplicada || agora - base < RETENCAO_MS()) return false;
+  for (const p of Object.values(room.participants)) {
+    delete p.contatoHash; delete p.token; p.nome = primeiroNome(p.nome);
+  }
+  room._retencaoAplicada = agora;
+  return true;
 }
 
 module.exports = {
   PAPEIS, FUNCOES_IA, IAS, LIMITES, ensure, checkin, porToken, marcarPresenca, liderDe, podeDecidir, motivoParaAssumir, assumirLideranca,
   textoCheckinIA, validarCheckinIA, confirmarIA, nomeArquivoCheckinIA, proporDecisao, propostaDe, limparProposta, podeValidar,
-  resumoMesa, publico, primeiroNome, nomeFuncao, nomePapel, registrarSelo, temCheckin, daMesa, paraPersistir, toleranciaLider,
+  resumoMesa, publico, primeiroNome, nomeFuncao, nomePapel, registrarSelo, temCheckin, daMesa, paraPersistir, toleranciaLider, aplicarRetencao,
 };
