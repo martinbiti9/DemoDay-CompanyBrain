@@ -597,5 +597,12 @@ h3 { font-family: var(--font-sans); font-size: 18px; line-height: 24px; font-wei
 .adm-ensaio { display: grid; gap: 4px; padding-left: 20px; }
 .adm-ensaio li.falha { color: #8a1f1f; }
 .adm-ensaio li.ok::marker { color: var(--state-success); }
+
+/* ---------- Sincronização das pastas: aviso no topo do mediador ---------- */
+.sync-aviso { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; margin: 8px 0; padding: 10px 14px; border-radius: 12px; font-size: 14px; line-height: 20px; }
+.sync-aviso > div { flex: 1 1 260px; min-width: 0; }
+.sync-aviso.atencao { background: #fff3d6; color: #6b4600; }
+.sync-aviso.parada { background: #fde4e4; color: #8a1f1f; }
+.sync-aviso .btn { flex: 0 0 auto; }
 }
 

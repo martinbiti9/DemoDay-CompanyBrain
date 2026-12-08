@@ -267,7 +267,9 @@
     gdriveUi.error = null;
     render();
     try {
-      const token = await ensureDriveToken({ forceConsent: true });
+      // Sempre pede um acesso novo (o guardado no navegador vence junto com o do servidor), sem repetir o consentimento.
+      if (window.CompanyBrainDrive && window.CompanyBrainDrive.clearToken) window.CompanyBrainDrive.clearToken();
+      const token = await ensureDriveToken({ forceConsent: false });
       const resp = await fetch(`/api/rooms/${encodeURIComponent(o.id)}/gdrive/refresh-token`, {
         method: 'POST',
         headers: {
@@ -575,6 +577,11 @@
   setInterval(() => {
     const ms = remaining();
     document.querySelectorAll('[data-relogio]').forEach(el => { el.textContent = fmtTime(ms); el.classList.toggle('esgotado', ms !== null && ms < 0); });
+    document.querySelectorAll('[data-drive-resta]').forEach(el => {
+      const resta = Number(el.dataset.driveResta) - agoraServidor();
+      el.textContent = resta > 0 ? `${Math.ceil(resta / 60000)} min` : 'instantes';
+      if (resta <= 0 && S && S.role === 'owner') { regions.delete('s-sync'); patch('s-sync', avisoSync()); }
+    });
     document.querySelectorAll('[data-alerta-seg]').forEach(el => {
       const al = S && S.ownerView && S.ownerView.conducao && S.ownerView.conducao.alerta; if (!al) return;
       el.textContent = String(Math.max(0, Math.ceil((al.ate - (Date.now() + (S.now - receivedAt))) / 1000)));
@@ -785,6 +792,7 @@
         <div class="sala-fixo-inner">
           ${err ? `<div class="aviso">Login não concluído: ${esc(err)}</div>` : ''}
           <div class="controle-topo"><div id="s-cabeca"></div><div class="linha-acoes" id="s-botoes"></div></div>
+          <div id="s-sync" aria-live="polite"></div>
           <nav class="abas" id="s-abas"></nav>
           <div id="s-trilha"></div>
         </div>
@@ -813,6 +821,7 @@
          <button class="btn primario" data-act="next" ${stageBusy ? 'disabled' : ''} aria-busy="${stageBusy}">${nextLabel}</button>`);
     patch('s-abas', [['setup', 'Preparação'], ['controle', 'Sala de controle'], ['cockpit', 'Cockpit'], ['brain', 'Company Brain'], ['graph', 'Grafo']].map(([k, l]) => `<button data-tab="${k}" class="${ownerTab === k ? 'ativa' : ''}">${l}</button>`).join(''));
     patch('s-trilha', ownerTab === 'controle' && S.game.stageIndex >= 0 ? `<div class="painel sala-trilha-painel">${trilha(true)}</div>` : '');
+    patch('s-sync', avisoSync());
     patch('s-online', `${AREAS.filter(k => S.mesas[k].active).reduce((s, k) => s + S.mesas[k].online, 0)} aparelho(s) nas mesas`);
     const nIA = (S.files || []).filter(f => f.agente && f.kind !== 'decisao').length;
     const corpo = ownerTab === 'setup' ? salaSetup() : ownerTab === 'controle' ? salaControle() : ownerTab === 'cockpit' ? cockpit({ owner: true }) : ownerTab === 'graph' ? `<div class="linha-acoes" style="margin-bottom:.8rem"><button class="btn ${S.game.telaoGrafo ? 'primario' : ''}" data-act="telao-grafo">${S.game.telaoGrafo ? 'Grafo no telão agora (clique para tirar)' : 'Mostrar o Grafo no telão'}</button><span class="dica">${nIA ? `${nIA} arquivo(s) criados por agentes de IA aparecem com borda tracejada e o prefixo IA.` : 'Arquivos criados por agentes de IA aparecem com borda tracejada e o prefixo IA.'}</span></div><div id="s-network"></div>` : salaBrain();
@@ -869,7 +878,8 @@
           ? `<div class="linha-acoes" style="margin:.4rem 0 .6rem">
               ${gsiButtonHtml(gdriveUi.busy ? 'Conectando Google Drive…' : (s.provider === 'gdrive' && s.connected ? 'Reconectar Google Drive' : 'Conectar com Google Drive'), 'conn-gdrive', { disabled: gdriveUi.busy })}
               <button type="button" class="btn mini" data-act="gdrive-browse" ${gdriveUi.loadingFolders || gdriveUi.busy ? 'disabled' : ''}>${gdriveUi.loadingFolders ? 'Carregando pastas…' : 'Explorar pastas do Drive'}</button>
-            </div>`
+            </div>
+            ${cfg.oauth.gdrive ? `<div class="linha-acoes" style="margin:-.2rem 0 .6rem"><a class="btn mini" data-oauth="gdrive" href="#">Conectar com renovação automática</a></div><p class="dica">Recomendado para eventos: o acesso se renova sozinho e não vence no meio da partida. O botão acima vale cerca de 1 hora.</p>` : ''}`
           : `<div class="aviso">Autenticação Google Drive indisponível nesta instância.</div>`}
         ${gdriveUi.error ? `<div class="aviso">${esc(gdriveUi.error)}</div>` : ''}
         ${driveFoldersHtml}
@@ -932,6 +942,27 @@
   function checksHtml(list) {
     if (!list || !list.length) return '<p class="small muted">Nada para salvar nesta etapa.</p>';
     return `<ul class="checks">${list.map(c => `<li class="${c.ok ? 'ok' : ''}"><span>${esc(c.nome)}</span><span class="selo ${c.ok ? 'ok' : ''}">${c.ok ? 'encontrado' : 'aguardando'}</span></li>`).join('')}</ul>`;
+  }
+
+  // ---------- Sincronização das pastas do Company Brain ----------
+  // O acesso ao Google Drive pelo login do navegador vale cerca de 1 hora. O aviso aparece em todas as abas
+  // 10 minutos antes de vencer e quando venceu; o que for gravado enquanto isso fica na fila e é enviado na renovação.
+  const horaCurta = ms => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  function agoraServidor() { return Date.now() + ((S && S.now) ? S.now - receivedAt : 0); }
+  function avisoSync() {
+    const st = S && S.storage; if (!st || !st.connected) return '';
+    const fila = st.pendentes || 0;
+    const filaTxt = fila ? ` ${fila} arquivo(s) aguardando na fila; nada se perde.` : '';
+    const botaoDrive = rotulo => `<button type="button" class="btn mini ${rotulo === 'Renovar agora' ? '' : 'primario'}" data-act="gdrive-refresh" ${gdriveUi.busy ? 'disabled' : ''}>${gdriveUi.busy ? 'Renovando...' : rotulo}</button>`;
+    if (st.provider === 'gdrive' && st.gdriveExpiraEm && !st.gdriveRenovaSozinho) {
+      const resta = st.gdriveExpiraEm - agoraServidor();
+      if (resta <= 0) return `<div class="sync-aviso parada" role="alert"><div><strong>A sincronização com o Google Drive parou às ${horaCurta(st.gdriveExpiraEm)}.</strong> O acesso de 1 hora venceu, então o jogo não lê nem grava nas pastas.${filaTxt}</div>${botaoDrive('Renovar acesso ao Drive')}</div>`;
+      if (resta <= 10 * 60000) return `<div class="sync-aviso atencao"><div><strong>O acesso ao Google Drive vence em <span data-drive-resta="${st.gdriveExpiraEm}">${Math.ceil(resta / 60000)} min</span>.</strong> Renove agora para as pastas não pararem de sincronizar no meio da partida.</div>${botaoDrive('Renovar agora')}</div>`;
+    }
+    if (st.syncParadaDesde || fila) {
+      return `<div class="sync-aviso parada" role="alert"><div><strong>Sincronização com o Company Brain parada${st.syncParadaDesde ? ` desde ${horaCurta(st.syncParadaDesde)}` : ''}.</strong>${filaTxt} O jogo tenta de novo a cada leitura.</div><button type="button" class="btn mini" data-act="scan">Tentar agora</button></div>`;
+    }
+    return '';
   }
 
   // ---------- Condução automática e direção ----------
@@ -1863,6 +1894,7 @@
         <h3>${skillEntrega.length ? 'Gerar os arquivos (Parte 2) e salvar no Company Brain' : 'Salvar as entregas no Company Brain'}</h3>
         ${skillEntrega.map((p, i) => promptCardHtml(p, a.decisao, { open: false, index: i })).join('')}
         <div style="margin:.75rem 0 .9rem"><div class="small muted" style="font-weight:650;margin-bottom:.35rem">Entregas desta etapa em ${esc(a.pasta)}:</div>${checksHtml(ck)}</div>
+        ${S.brain && S.brain.syncParada ? '<div class="aviso small" role="status">A leitura do Company Brain está pausada. O que vocês salvaram continua lá e aparece aqui quando o mediador renovar o acesso.</div>' : ''}
         ${mesaPlanBBox(a, ins, ck)}
       </div>
       ${mesaInboxPainel(a)}`;
@@ -2616,7 +2648,8 @@
     if (t.dataset.prov) { provSel = t.dataset.prov; return render(); }
     if (t.dataset.oauth) {
       e.preventDefault(); const o = owner.get(); const input = document.getElementById('root-' + t.dataset.oauth);
-      location.href = `/auth/${t.dataset.oauth}/start?room=${o.id}&key=${o.key}&rootName=${encodeURIComponent(input ? input.value : '')}`; return;
+      const rootId = t.dataset.oauth === 'gdrive' && gdriveUi.selectedFolder ? gdriveUi.selectedFolder.id : '';
+      location.href = `/auth/${t.dataset.oauth}/start?room=${o.id}&key=${o.key}&rootName=${encodeURIComponent(input ? input.value : '')}${rootId ? `&rootId=${encodeURIComponent(rootId)}` : ''}`; return;
     }
     if (t.dataset.spot) { const r = await emit('admin:spotlight', { area: S.game.spotlight === t.dataset.spot ? null : t.dataset.spot }); if (!r.ok) toast(r.erro); return; }
     if (t.dataset.ragq) { rag.q = t.dataset.ragq; return doRag(); }

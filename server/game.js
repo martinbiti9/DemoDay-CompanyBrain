@@ -1,7 +1,7 @@
 // Motor do jogo: etapas, cartas, leitura do Company Brain, fotos, linha do tempo e estado público por papel.
 const C = require('./content');
 const store = require('./store');
-const { makeProvider } = require('./providers');
+const { makeProvider, enviarPendentes, erroTransitorio } = require('./providers');
 const { FOLDERS, seedFiles } = require('./seed');
 const { parseRegistro, parseAnyTables, extractProseOrderFacts, extractLearning, stageRank } = require('./parser');
 const { buildLedger, computeKpis } = require('./metrics');
@@ -64,7 +64,10 @@ function areaName(k) { return k === 'ceo' ? 'CEO' : (C.AREAS[k] ? C.AREAS[k].nom
 
 // ---------------- Company Brain ----------------
 async function connectStorage(room, { provider, config, token, gdriveToken }) {
-  room.storage = { provider, config: config || {}, connected: false, account: null, root: null, seeded: false, error: null, state: {} };
+  // Reconectar o mesmo tipo de pasta não descarta o que está na fila de gravação.
+  const anterior = room.storage && room.storage.provider === provider ? room.storage : null;
+  room.storage = { provider, config: config || {}, connected: false, account: null, root: null, seeded: anterior ? !!anterior.seeded : false, error: null, state: {},
+    pendentes: anterior && Array.isArray(anterior.pendentes) ? anterior.pendentes : [], syncParadaDesde: anterior ? anterior.syncParadaDesde || null : null };
   if (provider === 'github' && token) room._secrets.githubToken = token;
   if (provider === 'gdrive' && gdriveToken) {
     room._secrets.gdrive = { access_token: gdriveToken, expires_at: Date.now() + 55 * 60 * 1000, clientManaged: true };
@@ -136,10 +139,39 @@ function stageIdFromFile(room, f) {
   return null;
 }
 
+// Acesso ao Google Drive pelo login do navegador vale cerca de 1 hora e não renova sozinho.
+function driveVencido(room) {
+  const t = room.storage.provider === 'gdrive' && room._secrets && room._secrets.gdrive;
+  return !!(t && !t.refresh_token && t.expires_at && Date.now() >= t.expires_at);
+}
+function syncParou(room, msg) {
+  room.brain.error = msg;
+  if (!room.storage.syncParadaDesde) room.storage.syncParadaDesde = now();
+  if (room._ultimoErroSync !== msg) { room._ultimoErroSync = msg; log(room, 'erro', msg); }
+}
+function syncVoltou(room) {
+  if (room.storage.syncParadaDesde && !(room.storage.pendentes || []).length) {
+    log(room, 'brain', 'Sincronização com o Company Brain retomada');
+    room.storage.syncParadaDesde = null;
+  }
+  room._ultimoErroSync = null;
+}
+
 async function scan(room, force, opts = {}) {
   if (!room.storage.connected || room.brain.scanning) return;
+  if (driveVencido(room)) {
+    const t = room._secrets.gdrive;
+    syncParou(room, `O acesso ao Google Drive venceu às ${new Date(t.expires_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}. Renove o acesso para voltar a sincronizar as pastas; o que for gravado até lá fica na fila.`);
+    return;
+  }
   room.brain.scanning = true;
   try {
+    // Primeiro envia o que ficou na fila enquanto o acesso estava fora.
+    if ((room.storage.pendentes || []).length) {
+      const r = await enviarPendentes(room);
+      if (r.enviados) log(room, 'brain', `${r.enviados} arquivo(s) da fila enviados ao Company Brain`);
+      (r.descartados || []).forEach(d => log(room, 'erro', `Não foi possível gravar ${d.rel}: ${d.erro}`));
+    }
     const p = makeProvider(room);
     const files = await p.list();
     // Uma partida nunca apaga todos os arquivos. Se a pasta volta vazia depois de ter tido arquivos, é o
@@ -173,13 +205,14 @@ async function scan(room, force, opts = {}) {
       list.push(meta);
     }
     room.brain.files = list.sort((a, b) => a.path.localeCompare(b.path));
-    room.brain.lastScan = now(); room.brain.error = null;
+    room.brain.lastScan = now(); room.brain.error = null; syncVoltou(room);
     derive(room);
     if (!opts.skipAi && !room._aiInferring && infer.shouldAutoInfer(room, room.derived.kpis, room.derived.orders)) {
       inferMetrics(room, { force: false, silentError: true, onUpdate: opts.onAiUpdate }).catch(() => {});
     }
   } catch (e) {
-    room.brain.error = e.message;
+    if (erroTransitorio(e)) syncParou(room, `Sincronização com o Company Brain parada: ${e.message}`);
+    else room.brain.error = e.message;
   } finally { room.brain.scanning = false; store.save(); }
 }
 
@@ -1038,12 +1071,16 @@ function publicState(room, role, area, pid) {
       config: isOwner ? room.storage.config : undefined,
       hasGithubToken: isOwner ? !!room._secrets.githubToken : undefined,
       hasGdriveToken: isOwner ? hasGdriveToken : undefined,
+      gdriveExpiraEm: isOwner && gdriveTok && !gdriveTok.refresh_token ? gdriveTok.expires_at || null : undefined,
+      gdriveRenovaSozinho: isOwner ? !!(gdriveTok && gdriveTok.refresh_token) : undefined,
+      pendentes: isOwner ? (room.storage.pendentes || []).length : undefined,
+      syncParadaDesde: isOwner ? room.storage.syncParadaDesde || null : undefined,
       gdriveRootId: isOwner ? ((room.storage.state && room.storage.state.rootId) || (room.storage.config && room.storage.config.rootId) || null) : undefined,
     },
     game: { status: room.game.status, stageIndex: room.game.stageIndex, remainingMs: remaining(room), stageMin: st ? st.min : null, spotlight: room.game.spotlight, spotlightAt: room.game.spotlightAt, planB: room.game.planB, telaoGrafo: !!room.game.telaoGrafo, delivered: Object.keys(room.game.delivered), stageBusy: stageLocks.has(room.id) },
     stages: list.map(s => ({ id: s.id, titulo: s.titulo, rodada: s.rodada, fase: s.fase, min: s.min, conceito: s.conceito, extra: s.extra || null })),
     stage: st ? { id: st.id, titulo: st.titulo, rodada: st.rodada, fase: st.fase, min: st.min, conceito: st.conceito, ceo: st.ceo, cartas: st.cartas || [], extra: st.extra || null } : null,
-    brain: { lastScan: room.brain.lastScan, error: room.brain.error, vazia: !!room.brain.vazia, restaurada: !!room._restaurada, scanning: room.brain.scanning, total: room.brain.files.length, porArea: Object.fromEntries([...C.AREA_KEYS, 'ceo'].map(k => [k, room.brain.files.filter(f => f.area === k && !['kit', 'carta', 'decisao'].includes(f.kind)).length])) },
+    brain: { lastScan: room.brain.lastScan, error: isOwner ? room.brain.error : undefined, syncParada: !!room.storage.syncParadaDesde, vazia: !!room.brain.vazia, restaurada: !!room._restaurada, scanning: room.brain.scanning, total: room.brain.files.length, porArea: Object.fromEntries([...C.AREA_KEYS, 'ceo'].map(k => [k, room.brain.files.filter(f => f.area === k && !['kit', 'carta', 'decisao'].includes(f.kind)).length])) },
     files: filesFor(room, role, area),
     checks: st ? room.derived.checks[st.id] : null,
     allChecks: room.derived.checks,

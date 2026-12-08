@@ -351,6 +351,7 @@ app.post('/api/rooms/:id/gdrive/refresh-token', async (req, res) => {
   room._secrets.gdrive = { access_token: token, expires_at: Date.now() + 55 * 60 * 1000, clientManaged: true };
   try {
     const info = await makeProvider(room).info();
+    room._ultimoErroSync = null;
     room.storage.connected = true;
     room.storage.error = null;
     room.storage.account = info.account;
@@ -421,12 +422,13 @@ app.post('/api/rooms/:id/gdrive/trash', async (req, res) => {
 // OAuth OneDrive (Microsoft Graph) — Google Drive usa OAuth client-side via Firebase Auth
 app.get('/auth/:kind/start', (req, res) => {
   const { kind } = req.params;
-  if (kind === 'gdrive') return res.status(400).send('Use o botão "Conectar com Google Drive" dentro da aba Preparação.');
-  if (kind !== 'onedrive' || !oauth.available().onedrive) return res.status(400).send('Conector não configurado no servidor (veja o README).');
+  // Google Drive pelo servidor só quando há credenciais: a sessão se renova sozinha (acesso offline), sem o limite de 1 hora do login no navegador.
+  if (!['gdrive', 'onedrive'].includes(kind) || !oauth.available()[kind]) return res.status(400).send(kind === 'gdrive' ? 'Use o botão "Conectar com Google Drive" dentro da aba Preparação.' : 'Conector não configurado no servidor (veja o README).');
   const room = store.findByOwner(String(req.query.room || ''), String(req.query.key || ''));
   if (!room) return res.status(403).send('Sala ou chave inválida');
   const nonce = crypto.randomBytes(16).toString('hex');
-  room._oauth = { nonce, kind, rootName: String(req.query.rootName || '').slice(0, 80) || `Company Brain AfroConnect - ${room.name}` };
+  const rootId = String(req.query.rootId || '').trim();
+  room._oauth = { nonce, kind, rootName: String(req.query.rootName || '').slice(0, 80) || `Company Brain AfroConnect - ${room.name}`, rootId: /^[a-zA-Z0-9_-]{8,160}$/.test(rootId) ? rootId : '' };
   res.redirect(oauth.authUrl(kind, `${room.id}.${nonce}`));
 });
 app.get('/auth/:kind/callback', async (req, res) => {
@@ -437,8 +439,9 @@ app.get('/auth/:kind/callback', async (req, res) => {
   if (req.query.error) return res.redirect(`/#/sala?erro=${encodeURIComponent(String(req.query.error_description || req.query.error))}`);
   try {
     room._secrets[kind] = await oauth.exchange(kind, String(req.query.code || ''));
-    const rootName = room._oauth.rootName; room._oauth = null;
-    await game.connectStorage(room, { provider: kind, config: { rootName } });
+    const rootName = room._oauth.rootName; const rootId = room._oauth.rootId; room._oauth = null;
+    await game.connectStorage(room, { provider: kind, config: rootId ? { rootName, rootId } : { rootName } });
+    if (room.storage.connected) await game.scan(room, true, { skipAi: true });
     broadcast(room);
     res.redirect('/#/sala');
   } catch (e) { res.redirect(`/#/sala?erro=${encodeURIComponent(e.message)}`); }

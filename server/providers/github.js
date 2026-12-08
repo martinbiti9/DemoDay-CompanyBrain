@@ -31,8 +31,18 @@ class GitHubProvider {
   async ensureFolder() { /* Git não guarda pastas vazias: as pastas nascem com os arquivos _Kit e LEIA-ME */ }
   async writeText(rel, text) {
     const p = this.full(rel).split('/').map(encodeURIComponent).join('/');
-    const cur = await this.req('GET', `/repos/${this.owner}/${this.repo}/contents/${p}?ref=${encodeURIComponent(this.branch)}`);
-    await this.req('PUT', `/repos/${this.owner}/${this.repo}/contents/${p}`, { message: `Company Brain: ${rel}`, content: Buffer.from(text, 'utf8').toString('base64'), branch: this.branch, sha: cur && cur.sha });
+    // Se uma IA da mesa grava o mesmo arquivo entre a leitura e a escrita, o GitHub recusa (409/422, sha
+    // diferente). Relê e tenta de novo, em vez de perder a gravação.
+    for (let tentativa = 0; ; tentativa++) {
+      const cur = await this.req('GET', `/repos/${this.owner}/${this.repo}/contents/${p}?ref=${encodeURIComponent(this.branch)}`);
+      try {
+        await this.req('PUT', `/repos/${this.owner}/${this.repo}/contents/${p}`, { message: `Company Brain: ${rel}`, content: Buffer.from(text, 'utf8').toString('base64'), branch: this.branch, sha: cur && cur.sha });
+        return;
+      } catch (e) {
+        if (tentativa < 2 && /GitHub (409|422)/.test(e.message) && /sha|does not match|conflict/i.test(e.message)) continue;
+        throw e;
+      }
+    }
   }
   detectPrefix(blobs) {
     const configured = this.base ? this.base + '/' : '';
