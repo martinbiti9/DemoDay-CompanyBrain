@@ -14,6 +14,14 @@ const store = require('./store');
 const { makeProvider } = require('./providers');
 const News = require('./news');
 const llm = require('./llm');
+const DB = require('./brainDb');
+const BancoProvider = require('./providers/banco');
+const ehBanco = room => !!(room && room.storage && room.storage.provider === 'banco');
+const EXPIRA_GRAVACAO_MS = Number(process.env.GRAVACAO_EXPIRA_MS || 30 * 60000);
+// Trilha do Company Brain em banco: falha de auditoria nunca derruba a ação do jogo.
+function auditarBanco(room, ev) { if (!ehBanco(room)) return; DB.auditar(BancoProvider.brainIdDe(room), ev).catch(() => {}); }
+const atorIA = pessoa => (pessoa && pessoa.ia ? { tipo: 'ia', nome: pessoa.ia.nome, pid: pessoa.id, ia: pessoa.ia.nome, funcao: pessoa.ia.funcao } : { tipo: 'ia', nome: 'endereço de teste' });
+
 
 const VALIDADE_MAX_MS = 24 * 3600000;
 const LIMITE_POR_MIN = Number(process.env.CONEXAO_LIMITE_MIN || 90);
@@ -178,12 +186,102 @@ function criarRascunho(room, mesa, pessoa, { nome, conteudo }, via) {
   room.inbox = Array.isArray(room.inbox) ? room.inbox : [];
   if (inboxDe(room, mesa).filter(d => d.status === 'rascunho').length >= 20) throw erro(429, 'A Inbox da mesa tem 20 rascunhos esperando revisão');
   const d = { id: crypto.randomBytes(5).toString('hex'), mesa, nome: nomeSeguro(nome, a), texto, pid: pessoa.id, autor: P.primeiroNome(pessoa.nome), ia: pessoa.ia.nome, funcao: pessoa.ia.funcao, via, status: 'rascunho', at: now() };
+  if (ehBanco(room)) {
+    // Company Brain em banco: a gravação espera só a confirmação do piloto (sem Auditor nem Guardião).
+    if (room.inbox.filter(x => x.pid === pessoa.id && x.status === 'aguarda_piloto').length >= 10) throw erro(429, 'Há 10 gravações esperando a sua confirmação no app');
+    d.status = 'aguarda_piloto'; d.expiraEm = now() + EXPIRA_GRAVACAO_MS; d.validacao = validarGravacao(room, mesa, d.nome, texto);
+  }
   room.inbox.push(d);
   News.marcarCitacoes(room, mesa, texto);
   if (room.inbox.length > 200) room.inbox.splice(0, room.inbox.length - 200);
-  P.registrarSelo(room, mesa, 'rascunho', `${d.ia} (${P.nomeFuncao(d.funcao)}) enviou "${d.nome}" para a Inbox`, { pid: pessoa.id });
+  if (d.status === 'aguarda_piloto') {
+    P.registrarSelo(room, mesa, 'gravacao-pendente', `${d.ia} (${P.nomeFuncao(d.funcao)}) pediu para gravar "${d.nome}"; aguarda a confirmação de ${d.autor}`, { pid: pessoa.id });
+    auditarBanco(room, { ator: atorIA(pessoa), acao: 'pendencia_criada', via: d.via === 'conector' ? 'mcp' : d.via, alvo: { path: `${a.pasta}/${d.nome}` }, hashConteudo: crypto.createHash('sha256').update(texto).digest('hex'), detalhes: { rascunhoId: d.id, avisos: d.validacao.avisos } });
+  } else P.registrarSelo(room, mesa, 'rascunho', `${d.ia} (${P.nomeFuncao(d.funcao)}) enviou "${d.nome}" para a Inbox`, { pid: pessoa.id });
   store.save();
   return d;
+}
+
+// Contrato de entrada (data contract): avisos sobre colunas do registro e possíveis dados pessoais.
+const RE_EMAIL = /[\w.+-]+@[\w-]+\.[\w.]+/;
+const RE_CPF = /\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/;
+const RE_FONE = /(?:\+?55\s?)?\(?\b\d{2}\)?\s?9?\d{4}[-\s]?\d{4}\b/;
+function validarGravacao(room, mesa, nome, texto) {
+  const a = C.AREAS[mesa]; const avisos = [];
+  const linhas = String(texto).split(/\r?\n/);
+  const cab = linhas.find(l => (l.match(/;/g) || []).length >= 2);
+  if (/registro/i.test(nome) || /```registro/.test(texto)) {
+    if (!cab) avisos.push('Registro sem linha de colunas separadas por ";"');
+    else {
+      const cols = cab.split(';').map(c => c.trim().toLowerCase());
+      const faltam = (a.colunas || []).filter(c => !cols.includes(String(c).toLowerCase()));
+      if (faltam.length) avisos.push(`Colunas esperadas que faltam: ${faltam.join(', ')}`);
+    }
+  }
+  const pii = [RE_EMAIL.test(texto) && 'e-mail', RE_CPF.test(texto) && 'CPF', RE_FONE.test(texto) && 'telefone'].filter(Boolean);
+  if (pii.length) avisos.push(`Possível dado pessoal no texto (${pii.join(', ')}). Confira antes de gravar.`);
+  return { avisos, pii: pii.length > 0 };
+}
+
+// Piloto confirma (grava direto no banco, com nova versão) ou recusa a gravação pedida pela própria IA.
+async function decidirGravacao(room, mesa, pid, id, confirmar, motivo, game) {
+  const d = inboxDe(room, mesa).find(x => x.id === id);
+  if (!d) throw erro(404, 'Gravação não encontrada');
+  expirarPendencias(room);
+  if (d.status === 'expirado') throw erro(410, 'Esta gravação expirou: peça para a IA enviar de novo');
+  if (d.status !== 'aguarda_piloto') throw erro(409, 'Esta gravação já foi decidida');
+  const pessoa = room.participants && room.participants[pid];
+  if (!pessoa || pessoa.mesa !== mesa) throw erro(403, 'Faça o check-in na mesa antes');
+  if (d.pid !== pid) throw erro(403, `Só ${d.autor}, piloto da ${d.ia}, confirma esta gravação`);
+  const a = C.AREAS[mesa]; const relPath = `${a.pasta}/${d.nome}`; const nome = P.primeiroNome(pessoa.nome);
+  if (!confirmar) {
+    d.status = 'recusado'; d.motivo = String(motivo || '').slice(0, 300); d.decididoEm = now();
+    P.registrarSelo(room, mesa, 'gravacao-recusada', `${nome} recusou a gravação de "${d.nome}" pedida pela ${d.ia}`, { pid });
+    auditarBanco(room, { ator: { tipo: 'pessoa', nome, pid }, acao: 'pendencia_recusada', via: 'app', alvo: { path: relPath }, detalhes: { rascunhoId: d.id, motivo: d.motivo } });
+    store.save();
+    return d;
+  }
+  if (!room.storage.connected) throw erro(409, 'O Company Brain não está conectado');
+  const origem = `\n\n---\nOrigem: IA ${d.ia} (${P.nomeFuncao(d.funcao)}, via ${d.via}), confirmado pelo piloto ${nome} em ${new Date().toISOString()}. Gravado direto no Company Brain em banco.\n`;
+  const wr = await makeProvider(room).writeText(relPath, d.texto.replace(/\s+$/, '') + origem, {
+    ator: atorIA({ id: d.pid, ia: { nome: d.ia, funcao: d.funcao } }), via: d.via === 'conector' ? 'mcp' : d.via, confirmadoPor: nome, origem: { rascunhoId: d.id, avisos: (d.validacao || {}).avisos || [] },
+  });
+  d.status = 'publicado'; d.confirmadoPor = nome; d.publicadoPor = nome; d.publicadoEm = now(); d.versao = wr && wr.versao ? wr.versao : null; d.pendenteSync = !!(wr && wr.pendente);
+  P.registrarSelo(room, mesa, 'gravacao-confirmada', `${nome} confirmou e a ${d.ia} gravou "${d.nome}"${d.versao ? ` (versão ${d.versao})` : ''}`, { pid });
+  game.log(room, 'brain', `${a.nome}: "${d.nome}" gravado no banco pela IA ${d.ia}, confirmado por ${nome}`, mesa);
+  await game.scan(room, true, { skipAi: true });
+  store.save();
+  return d;
+}
+function expirarPendencias(room) {
+  let mudou = false;
+  for (const d of room.inbox || []) {
+    if (d.status === 'aguarda_piloto' && d.expiraEm && now() > d.expiraEm) {
+      d.status = 'expirado'; mudou = true;
+      P.registrarSelo(room, d.mesa, 'gravacao-expirada', `A gravação de "${d.nome}" pedida pela ${d.ia} expirou sem confirmação`, { pid: d.pid });
+      auditarBanco(room, { ator: { tipo: 'sistema', nome: 'jogo' }, acao: 'pendencia_expirada', alvo: { path: `${C.AREAS[d.mesa].pasta}/${d.nome}` }, detalhes: { rascunhoId: d.id } });
+    }
+  }
+  if (mudou) store.save();
+  return mudou;
+}
+// Revisão posterior: o Guardião (ou a liderança, sem Guardião) volta o arquivo para a versão anterior.
+async function reverterArquivo(room, mesa, pid, nomeArquivo, motivo, game) {
+  if (!ehBanco(room)) throw erro(409, 'Reverter versão só existe no Company Brain em banco');
+  const pessoa = room.participants && room.participants[pid];
+  if (!pessoa || pessoa.mesa !== mesa) throw erro(403, 'Faça o check-in na mesa antes');
+  const guardioes = temPapel(room, mesa, 'guardiao'); const lider = P.liderDe(room, mesa);
+  const naoPode = guardioes ? !pessoa.papeis.includes('guardiao') : !(lider && lider.id === pid);
+  if (P.daMesa(room, mesa).length > 1 && naoPode) throw erro(403, guardioes ? 'Só o Guardião dos dados reverte versões' : 'Sem Guardião na mesa: a liderança reverte');
+  const a = C.AREAS[mesa]; const nome = String(nomeArquivo || '').split('/').pop();
+  const relPath = `${a.pasta}/${nome}`; const quem = P.primeiroNome(pessoa.nome);
+  const r = await DB.reverter(BancoProvider.brainIdDe(room), relPath, null, { ator: { tipo: 'pessoa', nome: quem, pid }, via: 'app', motivo: String(motivo || 'revisão posterior do Guardião').slice(0, 200) });
+  for (const d of inboxDe(room, mesa)) if (d.nome === nome && d.status === 'publicado' && !d.revertido) { d.revertido = true; d.revertidoPor = quem; d.revertidoEm = now(); }
+  P.registrarSelo(room, mesa, 'versao-revertida', `${quem} voltou "${nome}" para a versão anterior (agora versão ${r.versao})`, { pid });
+  game.log(room, 'brain', `${a.nome}: ${quem} reverteu "${nome}" (versão ${r.versao})`, mesa);
+  await game.scan(room, true, { skipAi: true });
+  store.save();
+  return { nome, versao: r.versao };
 }
 function temPapel(room, mesa, papel) { return P.daMesa(room, mesa).some(p => p.papeis.includes(papel)); }
 function revisar(room, mesa, pid, id, aprovar, motivo) {
@@ -229,8 +327,16 @@ async function publicar(room, mesa, pid, id, game) {
   store.save();
   return d;
 }
+function diffResumo(room, mesa, d) {
+  if (d.status !== 'aguarda_piloto') return null;
+  const atual = room._texts && room._texts[`${C.AREAS[mesa].pasta}/${d.nome}`];
+  if (!atual || !atual.text) return { novo: true };
+  const a = new Set(atual.text.split('\n')); const b = new Set(d.texto.split('\n'));
+  return { novo: false, mais: [...b].filter(l => !a.has(l)).length, menos: [...a].filter(l => !b.has(l) && !/^(---|Origem:)/.test(l)).length };
+}
 function inboxPublico(room, mesa) {
-  return inboxDe(room, mesa).slice(-30).map(d => ({ id: d.id, nome: d.nome, texto: d.texto.slice(0, 4000), autor: d.autor, pid: d.pid, ia: d.ia, funcao: d.funcao, via: d.via, status: d.status, at: d.at, revisadoPor: d.revisadoPor || null, autovalidado: !!d.autovalidado, motivo: d.motivo || null, publicadoPor: d.publicadoPor || null }));
+  expirarPendencias(room);
+  return inboxDe(room, mesa).slice(-30).map(d => ({ id: d.id, nome: d.nome, texto: d.texto.slice(0, 4000), autor: d.autor, pid: d.pid, ia: d.ia, funcao: d.funcao, via: d.via, status: d.status, at: d.at, revisadoPor: d.revisadoPor || null, autovalidado: !!d.autovalidado, motivo: d.motivo || null, publicadoPor: d.publicadoPor || null , expiraEm: d.expiraEm || null, validacao: d.validacao || null, confirmadoPor: d.confirmadoPor || null, versao: d.versao || null, revertido: !!d.revertido, revertidoPor: d.revertidoPor || null, diff: diffResumo(room, mesa, d), banco: ehBanco(room) }));
 }
 
 // ---------------- Decisão pelo link ----------------
@@ -251,6 +357,16 @@ const FERRAMENTAS = [
   { name: 'enviar_rascunho', description: 'Envia um rascunho de arquivo para a Inbox da mesa. O Auditor aprova e o Guardião publica; a IA nunca publica sozinha.', inputSchema: { type: 'object', properties: { nome_arquivo: { type: 'string', description: 'Ex.: "R1 - Registro Financeiro.md"' }, conteudo: { type: 'string' } }, required: ['nome_arquivo', 'conteudo'] } },
   { name: 'registrar_decisao', description: 'Propõe a decisão da mesa na etapa atual. A liderança confirma com um toque no app; nada é registrado sem essa confirmação.', inputSchema: { type: 'object', properties: { opcao: { type: 'string', description: 'Texto exato de uma das opções da etapa (ou a decisão escrita, se a etapa não tiver opções)' }, porque: { type: 'string' } }, required: ['opcao'] } },
 ];
+
+// No Company Brain em banco, a IA grava com a confirmação do piloto e acompanha pelo status_gravacao.
+function ferramentasPara(room) {
+  if (!ehBanco(room)) return FERRAMENTAS;
+  return [
+    ...FERRAMENTAS.map(f => f.name !== 'enviar_rascunho' ? f : { ...f, description: 'Grava um arquivo no Company Brain da mesa (banco de dados com versões). O piloto humano confirma no app antes de gravar; nada é gravado sem essa confirmação. Use status_gravacao para acompanhar.' }),
+    { name: 'status_gravacao', description: 'Mostra o andamento das gravações pedidas por esta IA: aguardando o piloto, gravada (com a versão), recusada ou expirada.', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
+  ];
+}
+const NOME_STATUS = { aguarda_piloto: 'aguardando a confirmação do piloto no app', publicado: 'gravada', recusado: 'recusada pelo piloto', expirado: 'expirada sem confirmação', rascunho: 'na Inbox', aprovado: 'aprovada', devolvido: 'devolvida' };
 
 const PROMPTS_MCP = [
   { name: 'checkin_ia', description: 'Gera e confirma o check-in da IA na mesa lendo o código de verificação do Manual no Company Brain.', arguments: [] },
@@ -340,6 +456,7 @@ async function chamarFerramenta(nome, args, ctx, deps) {
     case 'ler_contexto': {
       await garantirLeitura(room, game);
       marcarConexao(room, pessoa, 'conector');
+      auditarBanco(room, { ator: atorIA(pessoa), acao: 'leitura_mcp', via: 'mcp', detalhes: { ferramenta: 'ler_contexto', mesa } });
       if (pessoa) store.save();
       if (broadcast) broadcast(room);
       return pacote(room, mesa, pessoa, game, base);
@@ -347,19 +464,24 @@ async function chamarFerramenta(nome, args, ctx, deps) {
     case 'listar_arquivos': {
       await garantirLeitura(room, game);
       marcarConexao(room, pessoa, 'conector');
+      auditarBanco(room, { ator: atorIA(pessoa), acao: 'leitura_mcp', via: 'mcp', detalhes: { ferramenta: 'listar_arquivos', mesa } });
       return arquivosDaMesa(room, mesa).map(f => `${f.caminho} (${f.tipo})`).join('\n') || 'Nenhum arquivo ainda.';
     }
     case 'ler_arquivo': {
       marcarConexao(room, pessoa, 'conector');
       const r = await lerArquivoAsync(room, mesa, String(args.caminho || ''), game);
+      auditarBanco(room, { ator: atorIA(pessoa), acao: 'leitura_mcp', via: 'mcp', alvo: { path: r.caminho }, detalhes: { ferramenta: 'ler_arquivo', mesa } });
       return `--- ${r.caminho} ---\n${r.texto}`;
     }
     case 'buscar': {
       await garantirLeitura(room, game);
       marcarConexao(room, pessoa, 'conector');
-      const r = await game.ragQuery(room, String(args.pergunta || '').slice(0, 300), false);
+      const pergunta = String(args.pergunta || '').slice(0, 300);
       const permitidos = new Set(arquivosDaMesa(room, mesa).map(f => f.caminho));
+      // No banco, o escopo da mesa filtra a busca antes do corte (a IA nunca vê o que a mesa não lê).
+      const r = ehBanco(room) ? await DB.buscar(BancoProvider.brainIdDe(room), pergunta, { k: 6, permitidos }) : await game.ragQuery(room, pergunta, false);
       const hits = (r.hits || []).filter(h => permitidos.has(h.path)).slice(0, 6);
+      auditarBanco(room, { ator: atorIA(pessoa), acao: 'leitura_mcp', via: 'mcp', detalhes: { ferramenta: 'buscar', mesa, pergunta, modo: r.modo || 'texto', resultados: hits.map(h => h.path) } });
       return hits.length ? hits.map(h => `--- ${h.path} ---\n${String(h.text || '').slice(0, 900)}`).join('\n\n') : 'Nada encontrado no escopo da mesa.';
     }
     case 'confirmar_checkin': {
@@ -373,7 +495,15 @@ async function chamarFerramenta(nome, args, ctx, deps) {
       marcarConexao(room, pessoa, 'conector');
       const d = criarRascunho(room, mesa, pessoa, { nome: args.nome_arquivo, conteudo: args.conteudo }, 'conector');
       if (broadcast) broadcast(room);
+      if (d.status === 'aguarda_piloto') return `Gravação de "${d.nome}" aguardando a confirmação de ${d.autor} no app (vale por ${Math.round(EXPIRA_GRAVACAO_MS / 60000)} minutos). Avisos: ${(d.validacao.avisos || []).map(x => x.replace(/\.$/, '')).join(' | ') || 'nenhum'}. Acompanhe com status_gravacao.`;
       return `Rascunho "${d.nome}" na Inbox da Mesa ${C.AREAS[mesa].n}. O Auditor aprova e o Guardião publica.`;
+    }
+    case 'status_gravacao': {
+      if (!pessoa) throw erro(403, 'Link sem participante');
+      expirarPendencias(room);
+      const minhas = inboxDe(room, mesa).filter(d => d.pid === pessoa.id).slice(-10).reverse();
+      if (!minhas.length) return 'Nenhuma gravação pedida por esta IA ainda.';
+      return minhas.map(d => `- ${d.nome}: ${NOME_STATUS[d.status] || d.status}${d.versao ? ` (versão ${d.versao})` : ''}${d.revertido ? `, depois revertida por ${d.revertidoPor}` : ''}${d.motivo ? `. Motivo: ${d.motivo}` : ''}`).join('\n');
     }
     case 'registrar_decisao': {
       if (!pessoa) throw erro(403, 'Link sem participante');
@@ -432,7 +562,7 @@ async function processarJsonRpcMcp(msg, ctx, deps) {
       case 'logging/setLevel':
         return { jsonrpc: '2.0', id, result: {} };
       case 'tools/list':
-        return { jsonrpc: '2.0', id, result: { tools: FERRAMENTAS } };
+        return { jsonrpc: '2.0', id, result: { tools: ferramentasPara(ctx.room) } };
       case 'tools/call': {
         const p = msg.params || {};
         try {
@@ -709,7 +839,7 @@ async function testar(room, { local, base, game }) {
     const ini = await rpc(url, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'teste-mediador', version: '1' } }, 1);
     passos.push({ nome: 'Handshake MCP (initialize)', ok: true, msg: `${ini.serverInfo.title} · protocolo ${ini.protocolVersion}` });
     const lista = await rpc(url, 'tools/list', {}, 2);
-    passos.push({ nome: 'Ferramentas disponíveis', ok: lista.tools.length === FERRAMENTAS.length, msg: `${lista.tools.length}: ${lista.tools.map(f => f.name).join(', ')}` });
+    passos.push({ nome: 'Ferramentas disponíveis', ok: lista.tools.length === ferramentasPara(room).length, msg: `${lista.tools.length}: ${lista.tools.map(f => f.name).join(', ')}` });
     const ctx = await rpc(url, 'tools/call', { name: 'ler_contexto', arguments: {} }, 3);
     const txt = (ctx.content && ctx.content[0] && ctx.content[0].text) || '';
     passos.push({ nome: 'Leitura do contexto (ler_contexto)', ok: !ctx.isError && txt.length > 0, msg: ctx.isError ? txt : `${txt.length} caracteres da Mesa ${C.AREAS[mesa].n}` });
@@ -751,5 +881,5 @@ async function testar(room, { local, base, game }) {
 module.exports = {
   testar, tokenPara, abrir, linksDe, pacote, arquivosDaMesa, lerArquivo, lerArquivoAsync, garantirLeitura,
   criarRascunho, revisar, publicar, inboxPublico, inboxDe, infoDecisao, mcp, marcarConexao,
-  executarPonteMcp, FERRAMENTAS, PROMPTS_MCP,
+  executarPonteMcp, FERRAMENTAS, PROMPTS_MCP, decidirGravacao, expirarPendencias, reverterArquivo, validarGravacao, ferramentasPara, ehBanco
 };

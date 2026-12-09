@@ -28,6 +28,8 @@ const C = require('./content');
 const { allowAbsolute, LOCAL_BASE, makeProvider } = require('./providers');
 const adminConfig = require('./adminConfig');
 const adminAuth = require('./adminAuth');
+const BrainDB = require('./brainDb');
+BrainDB.carregarPolitica();
 
 const app = express();
 const server = http.createServer(app);
@@ -143,6 +145,7 @@ app.get('/api/config', (req, res) => res.json({
   publicUrl: (process.env.PUBLIC_URL && !/^https?:\/\/localhost(?::\d+)?\/?$/i.test(process.env.PUBLIC_URL)) ? oauth.baseUrl() : '',
   firebaseAuth: !!firebaseClientConfig,
   analytics: adminConfig.getAnalyticsConfig(),
+  companyBrainDb: (() => { const c = BrainDB.config(); return { backend: c.backend, persistente: c.persistente, vetorDisponivel: c.vetor.disponivel, modeloVetor: c.vetor.modelo }; })(),
 }));
 
 // ---------------- Conexão direta (Brain Link, pacote de contexto, conector MCP, decisão pelo link) ----------------
@@ -856,6 +859,59 @@ app.get('/api/admin/rooms/:id', adminAuth.requireAdmin, (req, res) => {
   });
 });
 
+// ---------------- Company Brain em banco: pipeline de dados e auditoria (administrador do ambiente) ----------------
+const atorAdmin = req => ({ tipo: 'admin', nome: (req.authUser && (req.authUser.name || req.authUser.email)) || 'admin', email: (req.authUser && req.authUser.email) || null });
+const cbRota = fn => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(e.status || 400).json({ ok: false, erro: e.message }); } };
+app.get('/api/admin/cb/status', adminAuth.requireAdmin, cbRota(async (req, res) => {
+  const c = BrainDB.config();
+  let brains = []; let erro = null;
+  try { brains = await BrainDB.listarBrains(); } catch (e) { erro = e.message; }
+  const salas = new Map([...store.rooms.values()].map(r => [r.id, r]));
+  brains = brains.map(b => ({ ...b, salaAtiva: !!(b.roomId && salas.has(b.roomId)), salaStatus: b.roomId && salas.has(b.roomId) ? salas.get(b.roomId).game.status : null }));
+  let retencao = []; try { retencao = (await BrainDB.candidatosRetencao()).map(b => b.brainId); } catch (_) {}
+  res.json({ ok: true, config: c, firestore: { projeto: adminAuth.getFirebaseProjectId(), banco: adminAuth.firestoreDatabaseId() }, brains, retencao, erro });
+}));
+app.post('/api/admin/cb/diagnostico', adminAuth.requireAdmin, cbRota(async (req, res) => res.json({ ok: true, ...(await BrainDB.diagnostico()) })));
+app.get('/api/admin/cb/brains/:id', adminAuth.requireAdmin, cbRota(async (req, res) => res.json({ ok: true, status: await BrainDB.status(req.params.id), documentos: await BrainDB.documentos(req.params.id) })));
+app.get('/api/admin/cb/brains/:id/versoes', adminAuth.requireAdmin, cbRota(async (req, res) => res.json({ ok: true, versoes: await BrainDB.versoes(req.params.id, String(req.query.caminho || '')) })));
+app.get('/api/admin/cb/brains/:id/auditoria', adminAuth.requireAdmin, cbRota(async (req, res) => {
+  const limite = Math.max(1, Math.min(500, Number(req.query.limite) || 100));
+  const antesDeSeq = req.query.antes ? Number(req.query.antes) : null;
+  let lista = await BrainDB.auditoria(req.params.id, { limite: req.query.acao || req.query.mesa || req.query.ator ? 500 : limite, antesDeSeq });
+  if (req.query.acao) lista = lista.filter(e => e.acao === req.query.acao);
+  if (req.query.ator) lista = lista.filter(e => e.ator && e.ator.tipo === req.query.ator);
+  if (req.query.mesa) lista = lista.filter(e => (e.alvo && String(e.alvo.path || '').startsWith(String(req.query.mesa))) || (e.detalhes && e.detalhes.mesa === req.query.mesa));
+  res.json({ ok: true, registros: lista.slice(0, limite) });
+}));
+app.get('/api/admin/cb/brains/:id/auditoria/verificar', adminAuth.requireAdmin, cbRota(async (req, res) => res.json({ ok: true, verificacao: await BrainDB.verificarAuditoria(req.params.id) })));
+app.get('/api/admin/cb/brains/:id/auditoria.:fmt', adminAuth.requireAdmin, cbRota(async (req, res) => {
+  const lista = (await BrainDB.auditoria(req.params.id, { limite: 100000 })).reverse();
+  if (req.params.fmt === 'jsonl') { res.set('Content-Type', 'application/x-ndjson; charset=utf-8'); res.set('Content-Disposition', `attachment; filename="auditoria-${req.params.id}.jsonl"`); return res.send(lista.map(e => JSON.stringify(e)).join('\n') + '\n'); }
+  const q = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+  const linhas = [['seq', 'em', 'acao', 'ator_tipo', 'ator', 'ia', 'via', 'caminho', 'versao', 'detalhes', 'hash_conteudo', 'hash_anterior', 'hash'].join(';')]
+    .concat(lista.map(e => [e.seq, e.em, e.acao, e.ator && e.ator.tipo, e.ator && e.ator.nome, e.ator && e.ator.ia, e.via, e.alvo && e.alvo.path, e.alvo && e.alvo.versao, JSON.stringify(e.detalhes || {}), e.hashConteudo, e.hashAnterior, e.hash].map(q).join(';')));
+  res.set('Content-Type', 'text/csv; charset=utf-8'); res.set('Content-Disposition', `attachment; filename="auditoria-${req.params.id}.csv"`);
+  res.send('﻿' + linhas.join('\n'));
+}));
+app.get('/api/admin/cb/brains/:id/exportar', adminAuth.requireAdmin, cbRota(async (req, res) => {
+  const buf = await BrainDB.exportar(req.params.id, atorAdmin(req));
+  res.set('Content-Type', 'application/zip'); res.set('Content-Disposition', `attachment; filename="company-brain-${req.params.id}.zip"`); res.send(buf);
+}));
+app.post('/api/admin/cb/brains/:id/reindexar', adminAuth.requireAdmin, cbRota(async (req, res) => res.json({ ok: true, status: await BrainDB.reindexar(req.params.id, atorAdmin(req)) })));
+app.post('/api/admin/cb/brains/:id/reprocessar', adminAuth.requireAdmin, cbRota(async (req, res) => res.json({ ok: true, status: await BrainDB.reprocessarFalhas(req.params.id, atorAdmin(req)) })));
+app.post('/api/admin/cb/brains/:id/pausar', adminAuth.requireAdmin, cbRota(async (req, res) => res.json({ ok: true, status: await BrainDB.pausar(req.params.id, !!(req.body && req.body.pausado), atorAdmin(req)) })));
+app.post('/api/admin/cb/brains/:id/modo', adminAuth.requireAdmin, cbRota(async (req, res) => res.json({ ok: true, status: await BrainDB.definirModo(req.params.id, req.body && req.body.modo, atorAdmin(req)) })));
+app.post('/api/admin/cb/brains/:id/teste-busca', adminAuth.requireAdmin, cbRota(async (req, res) => {
+  const pergunta = String((req.body && req.body.pergunta) || '').trim().slice(0, 300);
+  if (!pergunta) throw new Error('Escreva uma pergunta');
+  const r = await BrainDB.buscar(req.params.id, pergunta, { k: 8 });
+  await BrainDB.auditar(req.params.id, { ator: atorAdmin(req), acao: 'teste_busca', via: 'admin', detalhes: { pergunta, modo: r.modo, resultados: r.hits.map(h => h.path) } });
+  res.json({ ok: true, ...r });
+}));
+app.post('/api/admin/cb/brains/:id/expurgar', adminAuth.requireAdmin, cbRota(async (req, res) => res.json({ ok: true, status: await BrainDB.expurgar(req.params.id, { ator: atorAdmin(req), confirmacao: req.body && req.body.confirmacao, incluirAuditoria: !!(req.body && req.body.incluirAuditoria) }) })));
+app.get('/api/admin/cb/politica', adminAuth.requireAdmin, cbRota(async (req, res) => res.json({ ok: true, politica: BrainDB.getPolitica() })));
+app.put('/api/admin/cb/politica', adminAuth.requireAdmin, cbRota(async (req, res) => res.json({ ok: true, politica: BrainDB.setPolitica(req.body || {}) })));
+
 app.get('/api/admin/rooms/:id/inspect', adminAuth.requireAdmin, (req, res) => {
   const room = store.rooms.get(req.params.id);
   if (!room) return res.status(404).json({ ok: false, erro: 'Sala não encontrada em memória' });
@@ -1040,6 +1096,8 @@ io.on('connection', socket => {
   socket.on('mesa:rascunho', mesaOnly(async (room, p) => ({ rascunho: Cx.criarRascunho(room, socket.data.area, pessoaAtual(room), { nome: p.nome, conteudo: p.conteudo }, 'colado') })));
   socket.on('mesa:inbox-revisar', mesaOnly(async (room, p) => ({ rascunho: Cx.revisar(room, socket.data.area, socket.data.pid, p.id, !!p.aprovar, p.motivo) })));
   socket.on('mesa:inbox-publicar', mesaOnly(async (room, p) => ({ rascunho: await Cx.publicar(room, socket.data.area, socket.data.pid, p.id, game) })));
+  socket.on('mesa:gravacao-decidir', mesaOnly(async (room, p) => ({ rascunho: await Cx.decidirGravacao(room, socket.data.area, socket.data.pid, p.id, !!p.confirmar, p.motivo, game) })));
+  socket.on('mesa:versao-reverter', mesaOnly(async (room, p) => ({ reversao: await Cx.reverterArquivo(room, socket.data.area, socket.data.pid, p.nome, p.motivo, game) })));
   socket.on('mesa:checkin-pessoa', mesaOnly(async (room, p) => {
     const r = P.checkin(room, socket.data.area, p);
     socket.data.pid = r.participante.id;
@@ -1067,6 +1125,12 @@ io.on('connection', socket => {
   }));
 
   socket.on('admin:storage', ownerOnly(async (room, p) => {
+    if (p.provider === 'banco') {
+      const modo = p.config && p.config.modo === 'vetorizado' ? 'vetorizado' : 'texto';
+      const st = await game.connectStorage(room, { provider: 'banco', config: { modo, brainId: (room.storage && room.storage.provider === 'banco' && room.storage.config && room.storage.config.brainId) || `sala-${room.id}` } });
+      if (!st.connected) throw new Error(st.error || 'Falha ao abrir o Company Brain no banco');
+      return { modo, banco: BrainDB.config() };
+    }
     if (!['local', 'github'].includes(p.provider)) throw new Error('Use o botão de login para Google Drive e OneDrive');
     const st = await game.connectStorage(room, { provider: p.provider, config: p.config, token: p.token });
     if (!st.connected) throw new Error(st.error || 'Falha ao conectar');
@@ -1176,6 +1240,7 @@ setInterval(async () => {
       if (!['running', 'paused'].includes(room.game.status)) continue;
       try { if (await Cond.tick(room, game)) { store.save(); broadcast(room); } } catch (e) { game.log(room, 'erro', `Condução: ${e.message}`); }
       try { if (await News.tick(room, game)) broadcast(room); } catch (e) { game.log(room, 'erro', `Notícias: ${e.message}`); }
+      try { if (Cx.ehBanco(room) && Cx.expirarPendencias(room)) broadcast(room); } catch (_) {}
     }
   } finally { conduzindo = false; }
 }, 1000).unref();

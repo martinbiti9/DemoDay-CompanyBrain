@@ -889,7 +889,7 @@ function sanitizeGameData(snap, ownerKey) {
   const rawStorage = (snap && snap.storage && typeof snap.storage === 'object') ? snap.storage : {};
   const safeStorageConfig = {};
   if (rawStorage.config && typeof rawStorage.config === 'object') {
-    for (const ck of ['repo', 'branch', 'basePath', 'folder', 'rootName', 'rootId']) {
+    for (const ck of ['repo', 'branch', 'basePath', 'folder', 'rootName', 'rootId', 'modo', 'brainId']) {
       if (typeof rawStorage.config[ck] === 'string' && rawStorage.config[ck]) {
         safeStorageConfig[ck] = rawStorage.config[ck].slice(0, 160);
       }

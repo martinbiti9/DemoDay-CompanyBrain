@@ -68,7 +68,7 @@
     return 'outra';
   }
   function providerLabel(p) {
-    return ({ gdrive: 'Google Drive', onedrive: 'OneDrive', github: 'GitHub', local: 'Pasta local' })[p] || 'Company Brain';
+    return ({ gdrive: 'Google Drive', onedrive: 'OneDrive', github: 'GitHub', local: 'Pasta local', banco: 'Banco de dados' })[p] || 'Company Brain';
   }
   function prova1NoteKey(a) { return `cb_p1note_${S && S.room ? S.room.id : 'x'}_${a.key}`; }
   function getProva1Note(a) {
@@ -844,6 +844,7 @@
 
   // Preparação: o que o conector MCP oferece, teste real do endpoint e como cada mesa está conectada.
   const mcpTeste = { rodando: false, r: null, erro: '' };
+  const bancoUi = { modo: null };
   const CAMINHO_IA = [
     ['ChatGPT', 'Conector MCP', 'Modo desenvolvedor, na web; depende do plano'],
     ['Claude', 'Conector MCP', 'Conectores, Adicionar conector personalizado'],
@@ -866,6 +867,7 @@
         <div class="cx-op"><div><strong>Endereço de teste (só leitura, Mesa ${esc(String((S.areas[r.mesa] || {}).n || ''))})</strong><small>Cole numa IA sua para ver o conector funcionando antes do evento. Ele lê, mas não grava.</small></div><button type="button" class="btn mini" data-act="ck-copiar-link" data-v="${esc(r.enderecoTeste)}">Copiar</button></div>` : '';
     return `<div class="painel cx-prep"><h2>4. Conexão direta das IAs</h2>
       <p class="muted">Quem declara uma IA no check-in recebe três endereços só seus: <b>conector MCP</b> (a IA lê o Company Brain da mesa, envia rascunhos à Inbox e propõe decisões), <b>Brain Link</b> (página para colar na conversa) e <b>pacote de contexto</b> (arquivo para anexar). A tela do participante mostra o caminho recomendado para a IA escolhida, com o passo a passo.</p>
+      ${S.storage && S.storage.provider === 'banco' && S.storage.connected ? `<div class="ok-msg small" style="margin-bottom:.5rem"><b>Conector MCP ligado pelo banco.</b> Toda IA declarada recebe o endereço; ela lê o Company Brain da mesa, busca ${S.storage.config && S.storage.config.modo === 'vetorizado' ? 'por palavras e por significado' : 'por palavras'} e grava com a confirmação do piloto, sem passar pelo Guardião. Cada leitura e gravação entra na auditoria do administrador.</div>` : ''}
       ${local ? `<div class="ck-aviso">Este jogo está em <b>${esc(location.origin)}</b>, um endereço local. ChatGPT, Claude, Gemini e Grok conectam a partir dos servidores deles e não alcançam este computador: aqui só o pacote de contexto funciona. Para o conector MCP e o Brain Link, use o jogo publicado em HTTPS.</div>` : `<p class="small">Endereço público do jogo: <b>${esc(location.origin)}</b></p>`}
       <div class="linha-acoes" style="margin:.5rem 0"><button type="button" class="btn ${r && r.ok ? '' : 'escuro'}" data-act="mcp-testar" ${mcpTeste.rodando ? 'disabled' : ''}>${mcpTeste.rodando ? 'Testando o conector…' : r ? 'Testar de novo' : 'Testar o conector MCP'}</button>${r ? `<span class="selo ${r.ok ? 'ok' : 'atencao'}">${r.ok ? (r.publicoOk ? 'Conector funcionando' : 'Funciona no servidor; veja o acesso pela internet') : 'Conector com falha'}</span>` : ''}</div>
       ${mcpTeste.erro ? `<div class="aviso">${esc(mcpTeste.erro)}</div>` : ''}
@@ -931,6 +933,17 @@
       onedrive: `<div class="campo"><label for="root-onedrive">Nome da pasta no OneDrive</label><input id="root-onedrive" value="${esc('Company Brain AfroConnect - ' + S.room.name)}"></div>
         ${cfg.oauth.onedrive ? `<a class="btn escuro" data-oauth="onedrive" href="#">Entrar com Microsoft e conectar</a>` : `<div class="aviso">O servidor ainda não tem as credenciais da Microsoft (MS_CLIENT_ID e MS_CLIENT_SECRET). Veja o README.</div>`}
         <p class="dica">Compartilhe a pasta com as contas das mesas. O Copilot lê arquivos do OneDrive; as outras IAs leem por conector ou anexo.</p>`,
+      banco: (() => {
+        const cb = (cfg && cfg.companyBrainDb) || { backend: 'memoria', persistente: false, vetorDisponivel: false };
+        const modoAtual = (s.provider === 'banco' && s.config && s.config.modo) || bancoUi.modo || (cb.vetorDisponivel ? 'vetorizado' : 'texto');
+        return `<p class="small">O Company Brain fica no banco da plataforma (${cb.backend === 'firestore' ? 'Firestore' : 'memória do servidor'}), com versão de cada arquivo, trilha de auditoria e conector MCP ligado para as IAs das mesas. A IA grava depois que o piloto confirma no app; o Guardião revisa depois e pode voltar à versão anterior.</p>
+          ${cb.persistente ? '' : '<div class="aviso">Este servidor está sem o Firestore configurado: o banco funciona em memória e some quando o servidor reinicia. Use para teste; em produção siga o SETUP do banco.</div>'}
+          <div class="cb-modos" role="radiogroup" aria-label="Modo do banco">
+            <button type="button" class="ck-op ${modoAtual === 'vetorizado' ? 'sel' : ''}" data-act="banco-modo" data-v="vetorizado" aria-pressed="${modoAtual === 'vetorizado'}" ${cb.vetorDisponivel ? '' : 'disabled'}><span><strong>Vetorizado</strong><small>${cb.vetorDisponivel ? 'Busca por palavras e por significado (Gemini Embedding).' : 'Indisponível: o servidor está sem chave do Gemini.'}</small></span></button>
+            <button type="button" class="ck-op ${modoAtual === 'texto' ? 'sel' : ''}" data-act="banco-modo" data-v="texto" aria-pressed="${modoAtual === 'texto'}"><span><strong>Texto</strong><small>Busca por palavras em português, sem custo de IA.</small></span></button>
+          </div>
+          <button class="btn escuro" data-act="conn-banco" style="margin-top:.6rem">${s.provider === 'banco' && s.connected ? 'Atualizar o banco' : 'Usar o banco de dados'}</button>`;
+      })(),
       local: `<div class="campo"><label for="local-folder">${cfg.allowAbsolute ? 'Nome da pasta ou caminho completo (ex.: a pasta sincronizada do Google Drive no seu computador)' : 'Nome da pasta'}</label><input id="local-folder" value="${esc((s.config && s.config.folder) || 'afroconnect')}"></div>
         <button class="btn escuro" data-act="conn-local">Conectar pasta</button>
         <p class="dica">Ideal para jogar em casa ou testar. Se apontar para uma pasta sincronizada do Drive ou do OneDrive, as IAs escrevem na nuvem e o jogo lê no seu computador.${cfg.localBase ? ` Pasta base: ${esc(cfg.localBase)}` : ''}</p>`,
@@ -941,7 +954,7 @@
       <div>
         <div class="painel"><h2>1. Onde fica o Company Brain</h2>
           <p class="muted">Escolha o mesmo lugar que as IAs das mesas vão usar. O jogo não recebe arquivos: ele lê o que as IAs (ou as mesas) salvarem lá.</p>
-          <div class="provedores">${[['gdrive', 'Google Drive', 'pasta no Meu Drive'], ['github', 'GitHub', 'repositório privado'], ['onedrive', 'OneDrive', 'pasta da conta Microsoft'], ['local', 'Pasta local', 'neste computador']].map(([k, n, d]) => `<button class="provedor ${prov === k ? 'sel' : ''}" data-prov="${k}"><strong>${n}</strong><span class="small muted">${d}</span></button>`).join('')}</div>
+          <div class="provedores">${[['banco', 'Banco de dados', 'versões, auditoria e MCP automático'], ['gdrive', 'Google Drive', 'pasta no Meu Drive'], ['github', 'GitHub', 'repositório privado'], ['onedrive', 'OneDrive', 'pasta da conta Microsoft'], ['local', 'Pasta local', 'neste computador']].map(([k, n, d]) => `<button class="provedor ${prov === k ? 'sel' : ''}" data-prov="${k}"><strong>${n}</strong><span class="small muted">${d}</span></button>`).join('')}</div>
           ${forms[prov]}
           ${s.connected
             ? `<div class="ok-msg">
@@ -1469,7 +1482,8 @@
     </div>`;
   }
   const inboxDraft = { nome: '', conteudo: '' };
-  const STATUS_INBOX = { rascunho: 'Aguardando o Auditor', aprovado: 'Aprovado, aguardando o Guardião', devolvido: 'Devolvido', publicado: 'Publicado no Company Brain' };
+  const STATUS_INBOX = { rascunho: 'Aguardando o Auditor', aprovado: 'Aprovado, aguardando o Guardião', devolvido: 'Devolvido', publicado: 'Publicado no Company Brain', aguarda_piloto: 'Aguardando a confirmação do piloto', recusado: 'Recusado pelo piloto', expirado: 'Expirado sem confirmação' };
+  const minutosAte = ts => Math.max(0, Math.ceil((ts - Date.now()) / 60000));
   function mesaInboxPainel(a) {
     const m = S.mesa; const eu = m.eu; if (!eu) return '';
     const lista = (m.inbox || []).slice().reverse();
@@ -1477,15 +1491,16 @@
     const temAud = pes.some(p => p.papeis.includes('auditor')); const temGua = pes.some(p => p.papeis.includes('guardiao'));
     const souAud = eu.papeis.includes('auditor') || !temAud;
     const souGua = eu.papeis.includes('guardiao') || (!temGua && m.pessoas && m.pessoas.lider && m.pessoas.lider.id === eu.id);
-    const pend = lista.filter(d => d.status === 'rascunho' || d.status === 'aprovado').length;
+    const banco = S.storage && S.storage.provider === 'banco';
+    const pend = lista.filter(d => d.status === 'rascunho' || d.status === 'aprovado' || (d.status === 'aguarda_piloto' && d.pid === eu.id)).length;
     const envio = eu.ia && eu.ia.confirmada ? `<details class="inbox-envio"><summary>Enviar rascunho colado da ${esc(eu.ia.nome)}</summary>
         <div class="campo"><label for="ib-nome">Nome do arquivo</label><input id="ib-nome" maxlength="100" placeholder="R1 - Registro ${esc(a.nome)}.md" value="${esc(inboxDraft.nome)}"></div>
         <div class="campo"><label for="ib-conteudo">Conteúdo</label><textarea id="ib-conteudo" rows="5">${esc(inboxDraft.conteudo)}</textarea></div>
         <button type="button" class="btn mini primario" data-act="ib-enviar">Enviar para a Inbox</button></details>` : '';
     const sua = '';
     if (!lista.length && !envio && !sua) return '';
-    return `<div class="painel mesa-inbox"><h2>Inbox da mesa${pend ? ` <span class="selo atencao">${pend} para revisar</span>` : ''}</h2>
-      <p class="small muted">Rascunhos das IAs. Quem escreve não confere: o Auditor aprova e o Guardião publica no Company Brain.</p>
+    return `<div class="painel mesa-inbox"><h2>${banco ? 'Gravações das IAs' : 'Inbox da mesa'}${pend ? ` <span class="selo atencao">${pend} ${banco ? 'para confirmar' : 'para revisar'}</span>` : ''}</h2>
+      <p class="small muted">${banco ? 'O Company Brain desta sala está no banco de dados: a IA grava depois que o piloto dela confirma aqui. O Guardião revisa depois e pode voltar à versão anterior.' : 'Rascunhos das IAs. Quem escreve não confere: o Auditor aprova e o Guardião publica no Company Brain.'}</p>
       ${lista.length ? `<ul class="ib-lista">${lista.map(d => {
         const sozinha = pes.length === 1;
         const podeRev = d.status === 'rascunho' && (sozinha || (souAud && d.pid !== eu.id));
@@ -1497,9 +1512,23 @@
           ${podeRev ? `<div class="linha-acoes"><button type="button" class="btn mini primario" data-act="ib-aprovar" data-v="${d.id}">${sozinha && d.pid === eu.id ? 'Autovalidar (mesa com uma pessoa só)' : 'Aprovar'}</button><button type="button" class="btn mini" data-act="ib-devolver" data-v="${d.id}">Devolver</button></div>` : ''}
           ${d.status === 'rascunho' && d.pid === eu.id && !sozinha ? '<p class="small muted">Você pilotou esta IA: outra pessoa revisa.</p>' : ''}
           ${podePub ? `<div class="linha-acoes"><button type="button" class="btn mini primario" data-act="ib-publicar" data-v="${d.id}">Publicar no Company Brain</button></div>` : ''}
+          ${d.status === 'aguarda_piloto' ? gravacaoPendenteHtml(d, eu) : ''}
+          ${banco && d.status === 'publicado' ? `<div class="small">${d.versao ? `Versão ${d.versao}` : 'Gravado'}${d.confirmadoPor ? `, confirmada por ${esc(d.confirmadoPor)}` : ''}${d.revertido ? `. Revertido por ${esc(d.revertidoPor)}` : ''}</div>${souGua && !d.revertido ? `<div class="linha-acoes"><button type="button" class="btn mini fantasma" data-act="gr-reverter" data-v="${esc(d.nome)}">Voltar à versão anterior</button></div>` : ''}` : ''}
         </li>`;
       }).join('')}</ul>` : '<p class="small muted">Nenhum rascunho ainda.</p>'}
       ${envio}${sua}
+    </div>`;
+  }
+
+  // Gravação pedida pela IA no Company Brain em banco: só o piloto confirma, vendo avisos e diferenças.
+  function gravacaoPendenteHtml(d, eu) {
+    const v = d.validacao || { avisos: [] }; const df = d.diff;
+    const mudanca = !df ? '' : df.novo ? 'Arquivo novo no Company Brain.' : `Muda a versão atual: ${df.mais} linha(s) nova(s), ${df.menos} removida(s).`;
+    return `<div class="gr-pend">
+      <div class="small">${esc(mudanca)} ${d.expiraEm ? `Vale por mais ${minutosAte(d.expiraEm)} min.` : ''}</div>
+      ${(v.avisos || []).length ? `<ul class="gr-avisos">${v.avisos.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      ${d.pid === eu.id ? `<div class="linha-acoes"><button type="button" class="btn mini primario" data-act="gr-confirmar" data-v="${d.id}">Confirmar e gravar</button><button type="button" class="btn mini" data-act="gr-recusar" data-v="${d.id}">Recusar</button></div>`
+        : `<p class="small muted">Só ${esc(d.autor)}, piloto da ${esc(d.ia)}, confirma esta gravação.</p>`}
     </div>`;
   }
 
@@ -1587,7 +1616,9 @@
     patch('m-etapa', S.stage ? esc(S.stage.titulo) : S.game.status === 'ended' ? 'Jogo encerrado' : 'Aguardando o play');
     patch('m-trilha', S.game.stageIndex >= 0 ? trilha(false) : '');
     { const st = S.stage; iaNoMain = (!st && S.game.status !== 'ended') || (!!st && st.id === 'prova1') || (!!st && st.id === 'abertura' && !(wizPasso[stageAreaKey(a)] > 0)); }
-    patch('m-main', mesaPessoasBarra(a) + mesaDirecaoPainel(a) + mesaMain(a) + (usaAssistente() ? '' : mesaInboxPainel(a)));
+    // No banco, um pedido de gravação da IA aparece no topo para o piloto, em qualquer passo do assistente.
+    const minhaPendencia = S.mesa && S.mesa.eu && (S.mesa.inbox || []).some(d => d.status === 'aguarda_piloto' && d.pid === S.mesa.eu.id);
+    patch('m-main', mesaPessoasBarra(a) + (usaAssistente() && minhaPendencia ? mesaInboxPainel(a) : '') + mesaDirecaoPainel(a) + mesaMain(a) + (usaAssistente() ? '' : mesaInboxPainel(a)));
     popupNoticia();
     patch('m-lado', mesaLado(a));
   }
@@ -2085,7 +2116,7 @@
         ${S.brain && S.brain.syncParada ? '<div class="aviso small" role="status">A leitura do Company Brain está pausada. O que vocês salvaram continua lá e aparece aqui quando o mediador renovar o acesso.</div>' : ''}
         ${mesaPlanBBox(a, ins, ck)}
       </div>
-      ${mesaInboxPainel(a)}`;
+      ${S.mesa && S.mesa.eu && (S.mesa.inbox || []).some(d => d.status === 'aguarda_piloto' && d.pid === S.mesa.eu.id) ? '' : mesaInboxPainel(a)}`;
     const okEntregas = ck.filter(c => c.ok).length;
     const inboxPend = ((S.mesa.inbox) || []).filter(d => d.status === 'rascunho' || d.status === 'aprovado').length;
     const wkey = stageAreaKey(a);
@@ -3058,6 +3089,21 @@
         toast(r.ok ? (act === 'ib-aprovar' ? 'Rascunho aprovado. O Guardião publica.' : 'Rascunho devolvido') : (r.erro || 'Não foi possível'));
         return;
       }
+      case 'gr-confirmar':
+      case 'gr-recusar': {
+        t.disabled = true;
+        r = await emit('mesa:gravacao-decidir', { id: t.dataset.v, confirmar: act === 'gr-confirmar' });
+        t.disabled = false;
+        toast(r.ok ? (act === 'gr-confirmar' ? `Gravado no Company Brain${r.rascunho && r.rascunho.versao ? ` (versão ${r.rascunho.versao})` : ''}` : 'Gravação recusada') : (r.erro || 'Não foi possível'));
+        return;
+      }
+      case 'gr-reverter': {
+        const ok = await confirmDialog({ title: `Voltar "${t.dataset.v}" à versão anterior?`, message: 'O conteúdo atual continua no histórico e a volta fica registrada na auditoria.', confirmLabel: 'Voltar à versão anterior', cancelLabel: 'Cancelar' });
+        if (!ok) return;
+        r = await emit('mesa:versao-reverter', { nome: t.dataset.v });
+        toast(r.ok ? `Arquivo voltou à versão anterior (agora versão ${r.reversao.versao})` : (r.erro || 'Não foi possível'));
+        return;
+      }
       case 'ib-publicar': {
         t.disabled = true; r = await emit('mesa:inbox-publicar', { id: t.dataset.v }); t.disabled = false;
         toast(r.ok ? 'Publicado no Company Brain' : (r.erro || 'Não foi possível publicar'));
@@ -3205,6 +3251,8 @@
         return;
       }
       case 'conn-local': r = await emit('admin:storage', { provider: 'local', config: { folder: document.getElementById('local-folder').value } }); if (r.ok) toast('Pasta conectada'); break;
+      case 'banco-modo': bancoUi.modo = t.dataset.v; return render();
+      case 'conn-banco': { const cb = (config && config.companyBrainDb) || {}; const modo = bancoUi.modo || (S.storage.provider === 'banco' && S.storage.config && S.storage.config.modo) || (cb.vetorDisponivel ? 'vetorizado' : 'texto'); r = await emit('admin:storage', { provider: 'banco', config: { modo } }); if (r.ok) toast(`Company Brain no banco, modo ${modo === 'vetorizado' ? 'vetorizado' : 'texto'}`); break; }
       case 'conn-github': t.disabled = true; r = await emit('admin:storage', { provider: 'github', config: { repo: document.getElementById('gh-repo').value.trim(), branch: document.getElementById('gh-branch').value.trim(), basePath: document.getElementById('gh-base').value.trim() }, token: document.getElementById('gh-token').value.trim() || undefined }); t.disabled = false; if (r.ok) toast('GitHub conectado'); break;
       case 'decisions': {
         const rows = (S.orders || []).map(o => { const d = decisions[o.pedido] || {}; const cur = S.decisions[o.pedido] || {}; const sel = document.querySelector(`[data-dec="${o.pedido}"]`); const inp = document.querySelector(`[data-decm="${o.pedido}"]`); return { pedido: o.pedido, decisao: sel ? sel.value : (d.decisao || cur.decisao), margem: inp ? inp.value : d.margem }; }).filter(x => x.decisao);

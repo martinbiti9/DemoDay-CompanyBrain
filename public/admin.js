@@ -59,6 +59,7 @@
     { id: 'ai', label: 'IA & Modelos' },
     { id: 'prompts', label: 'Prompts da Aplicação' },
     { id: 'cenarios', label: 'Cenários' },
+    { id: 'cbanco', label: 'Company Brain em banco' },
     { id: 'roles', label: 'Permissões (RBAC)' },
     { id: 'accesses', label: 'Acessos & Relatórios' },
     { id: 'games', label: 'Gerenciar Games' },
@@ -98,6 +99,7 @@
     cenarioDet: null,
     cenarioImport: '',
     cenarioDescricao: '',
+    cb: { status: null, sel: null, det: null, aud: null, verif: null, diag: null, busca: null, versoes: {}, filtroAcao: '', filtroAtor: '', pergunta: '', carregando: false, erro: null },
     analyticsData: null,
     analyticsDraft: null,
     serverRoles: [],
@@ -833,6 +835,120 @@
       </div>`;
   }
 
+  // ---------------- Company Brain em banco: pipeline e auditoria ----------------
+  const NOME_ACAO = { criar_brain: 'Criou o Company Brain', conectar: 'Conectou', gravar: 'Gravou', reverter: 'Reverteu versão', excluir: 'Excluiu', leitura_mcp: 'Leitura pelo conector', pendencia_criada: 'IA pediu gravação', pendencia_recusada: 'Piloto recusou', pendencia_expirada: 'Pedido expirou', reindexar: 'Reindexou', reprocessar: 'Reprocessou falhas', pausar_vetorizacao: 'Pausou vetorização', retomar_vetorizacao: 'Retomou vetorização', mudar_modo: 'Mudou o modo', exportar: 'Exportou', expurgar: 'Expurgou', teste_busca: 'Teste de busca' };
+  const dh = iso => { if (!iso) return ''; const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
+  const kb = n => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} KB`);
+  async function cbCarregar() {
+    st.cb.carregando = true; st.cb.erro = null; render();
+    try { st.cb.status = await apiFetch('/api/admin/cb/status'); if (st.cb.sel) await cbAbrir(st.cb.sel, true); }
+    catch (err) { st.cb.erro = err.message; }
+    st.cb.carregando = false; render();
+  }
+  async function cbAbrir(id, silencioso) {
+    st.cb.sel = id; st.cb.verif = null; st.cb.busca = null; st.cb.versoes = {};
+    const [det, aud] = await Promise.all([apiFetch('/api/admin/cb/brains/' + encodeURIComponent(id)), cbAuditoria(id)]);
+    st.cb.det = det; st.cb.aud = aud;
+    if (!silencioso) { render(); const el = st.mountedEl && st.mountedEl.querySelector('.cb-det'); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+  }
+  async function cbAuditoria(id) {
+    const q = new URLSearchParams({ limite: '200' }); if (st.cb.filtroAcao) q.set('acao', st.cb.filtroAcao); if (st.cb.filtroAtor) q.set('ator', st.cb.filtroAtor);
+    return (await apiFetch(`/api/admin/cb/brains/${encodeURIComponent(id)}/auditoria?${q}`)).registros || [];
+  }
+  async function cbBaixar(url, nome) {
+    const authApi = window.CompanyBrainAuth; const token = authApi && authApi.getIdToken ? await authApi.getIdToken() : null;
+    const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.erro || `Falha no download (${r.status})`); }
+    const blob = await r.blob(); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  async function cbAcao(acao, v, btn) {
+    const id = st.cb.sel; const base = id ? `/api/admin/cb/brains/${encodeURIComponent(id)}` : '';
+    const post = (url, body) => apiFetch(url, { method: 'POST', body: JSON.stringify(body || {}) });
+    try {
+      if (btn) btn.disabled = true;
+      if (acao === 'atualizar') return cbCarregar();
+      if (acao === 'diagnostico') { st.cb.diag = await post('/api/admin/cb/diagnostico'); toast(st.cb.diag.ok ? 'Banco pronto para uso' : 'Diagnóstico com falhas: veja os passos'); }
+      else if (acao === 'abrir') await cbAbrir(v);
+      else if (acao === 'politica') { const d = Number(document.getElementById('cb-dias').value); const a = Number(document.getElementById('cb-dias-aud').value); const r = await apiFetch('/api/admin/cb/politica', { method: 'PUT', body: JSON.stringify({ diasSemUsoParaExpurgo: d, diasAuditoria: a }) }); st.cb.status.config.politica = r.politica; toast('Política de retenção salva'); }
+      else if (acao === 'reindexar') { if (!(await confirmBox({ title: 'Reindexar este Company Brain?', message: 'Os trechos e vetores são refeitos a partir dos documentos. O conteúdo não muda.', confirmLabel: 'Reindexar' }))) return; st.cb.det.status = (await post(base + '/reindexar')).status; toast('Reindexação iniciada'); }
+      else if (acao === 'reprocessar') { st.cb.det.status = (await post(base + '/reprocessar')).status; toast('Falhas voltaram para a fila'); }
+      else if (acao === 'pausar') { st.cb.det.status = (await post(base + '/pausar', { pausado: v === '1' })).status; toast(v === '1' ? 'Vetorização pausada' : 'Vetorização retomada'); }
+      else if (acao === 'modo') { if (!(await confirmBox({ title: v === 'vetorizado' ? 'Ligar a busca por significado?' : 'Usar só a busca por palavras?', message: v === 'vetorizado' ? 'Os trechos sem vetor entram na fila de vetorização (Gemini).' : 'Os vetores já gerados ficam guardados, mas a busca passa a usar só palavras.', confirmLabel: 'Mudar o modo' }))) return; st.cb.det.status = (await post(base + '/modo', { modo: v })).status; toast('Modo alterado'); }
+      else if (acao === 'verificar') { st.cb.verif = (await apiFetch(base + '/auditoria/verificar')).verificacao; toast(st.cb.verif.ok ? 'Trilha íntegra' : `Trilha quebrada no registro ${st.cb.verif.quebraEm}`); }
+      else if (acao === 'filtrar') { st.cb.filtroAcao = document.getElementById('cb-f-acao').value; st.cb.filtroAtor = document.getElementById('cb-f-ator').value; st.cb.aud = await cbAuditoria(id); }
+      else if (acao === 'csv' || acao === 'jsonl') { await cbBaixar(`${base}/auditoria.${acao}`, `auditoria-${id}.${acao}`); return; }
+      else if (acao === 'exportar') { await cbBaixar(`${base}/exportar`, `company-brain-${id}.zip`); toast('Exportação concluída'); st.cb.det.status.ultimaExportacao = new Date().toISOString(); }
+      else if (acao === 'versoes') { st.cb.versoes[v] = st.cb.versoes[v] ? null : (await apiFetch(`${base}/versoes?caminho=${encodeURIComponent(v)}`)).versoes; }
+      else if (acao === 'buscar') { st.cb.pergunta = document.getElementById('cb-pergunta').value; st.cb.busca = await post(base + '/teste-busca', { pergunta: st.cb.pergunta }); }
+      else if (acao === 'expurgar') {
+        const txt = (document.getElementById('cb-expurgo') || {}).value || '';
+        if (!(await confirmBox({ title: 'Expurgar o conteúdo deste Company Brain?', message: 'Documentos, versões e índice são apagados de vez. A trilha de auditoria continua. A exportação das últimas 24 horas é obrigatória.', confirmLabel: 'Expurgar', danger: true }))) return;
+        st.cb.det.status = (await post(base + '/expurgar', { confirmacao: txt.trim() })).status; toast('Conteúdo expurgado'); await cbCarregar(); return;
+      }
+      render();
+    } catch (err) { toast(err.message); }
+    finally { if (btn) btn.disabled = false; }
+  }
+  function renderCbSection() {
+    const cb = st.cb; const s = cb.status;
+    if (!s) return `<div class="painel"><h2>Company Brain em banco</h2><p class="muted">${cb.erro ? esc(cb.erro) : 'Carregando…'}</p>${cb.erro ? '<button type="button" class="btn mini" data-cb="atualizar">Tentar de novo</button>' : ''}</div>`;
+    const c = s.config; const pol = c.politica || {};
+    const diag = cb.diag ? `<ul class="cx-teste">${cb.diag.passos.map(p => `<li class="${p.ok ? 'ok' : 'falhou'}"><strong>${esc(p.nome)}</strong><span>${esc(p.msg)}</span></li>`).join('')}</ul>` : '';
+    const linha = b => `<tr class="${cb.sel === b.brainId ? 'sel' : ''}"><td><strong>${esc(b.salaNome || b.brainId)}</strong><div class="small muted">${esc(b.brainId)}${b.salaAtiva ? ` · sala ${esc(b.salaStatus)}` : ''}${(s.retencao || []).includes(b.brainId) ? ' · <span class="selo atencao">retenção vencida</span>' : ''}${b.status === 'expurgado' ? ' · expurgado' : ''}</div></td>
+      <td>${b.modo === 'vetorizado' ? 'Vetorizado' : 'Texto'}</td><td>${b.docs}</td><td>${b.versoes}</td>
+      <td>${b.vetor ? `${b.vetor.prontos == null ? '…' : `${b.vetor.prontos} prontos`}${b.vetor.pendentes ? `, ${b.vetor.pendentes} na fila` : ''}${b.vetor.falhas ? `, <span class="erro-txt">${b.vetor.falhas} falhas</span>` : ''}${b.vetor.deriva ? ' <span class="selo atencao">modelo mudou</span>' : ''}` : '—'}</td>
+      <td class="small">${esc(dh(b.pipeline.ultimaGravacao))}</td><td>${b.auditoria.registros}</td>
+      <td><button type="button" class="btn mini" data-cb="abrir" data-v="${esc(b.brainId)}">Abrir</button></td></tr>`;
+    const det = cb.det && cb.det.status && cb.sel ? cbDetalhe() : '';
+    return `<div class="painel"><div class="adm-cen-topo"><h2>Company Brain em banco</h2><button type="button" class="btn mini" data-cb="atualizar" ${cb.carregando ? 'disabled' : ''}>${cb.carregando ? 'Atualizando…' : 'Atualizar'}</button></div>
+        <p class="small muted">Salas que guardam o Company Brain no banco da plataforma. Cada arquivo tem versões; trechos e vetores são índice derivado, que pode ser refeito; toda gravação, leitura pelo conector e ação de gestão entra numa trilha encadeada por hash.</p>
+        <div class="grade-2" style="align-items:start">
+          <div><p class="small"><strong>Banco:</strong> ${c.backend === 'firestore' ? `Firestore · projeto ${esc(s.firestore.projeto)} · banco ${esc(s.firestore.banco)}` : '<span class="erro-txt">memória do servidor (sem persistência)</span>'}</p>
+            <p class="small"><strong>Vetores:</strong> ${c.vetor.disponivel ? `${esc(c.vetor.modelo)}, ${c.vetor.dim} dimensões` : 'sem chave do Gemini: só o modo Texto'}</p>
+            <div class="linha-acoes"><button type="button" class="btn mini escuro" data-cb="diagnostico">Rodar diagnóstico</button></div>${diag}</div>
+          <div><p class="small"><strong>Política de retenção.</strong> Nada é apagado sozinho: a lista marca os Company Brains sem gravação há mais dias que o limite, e o expurgo exige exportação antes.</p>
+            <div class="grade-2"><div class="campo"><label for="cb-dias">Dias sem uso até a revisão</label><input id="cb-dias" type="number" min="7" value="${esc(pol.diasSemUsoParaExpurgo)}"></div><div class="campo"><label for="cb-dias-aud">Guarda da auditoria (dias)</label><input id="cb-dias-aud" type="number" min="30" value="${esc(pol.diasAuditoria)}"></div></div>
+            <button type="button" class="btn mini" data-cb="politica">Salvar política</button></div>
+        </div>
+        ${s.erro ? `<div class="aviso">${esc(s.erro)}</div>` : ''}
+        <div class="tabela-rolagem" style="margin-top:.8rem"><table class="tabela"><thead><tr><th>Sala</th><th>Modo</th><th>Docs</th><th>Versões</th><th>Vetores</th><th>Última gravação</th><th>Auditoria</th><th></th></tr></thead>
+          <tbody>${(s.brains || []).map(linha).join('') || '<tr><td colspan="8" class="muted">Nenhuma sala usa o banco ainda.</td></tr>'}</tbody></table></div>
+      </div>${det}`;
+  }
+  function cbDetalhe() {
+    const cb = st.cb; const b = cb.det.status; const docs = cb.det.documentos || []; const p = b.pipeline; const v = b.vetor;
+    const sinais = [
+      ['Atualização', p.ultimaGravacao ? `última gravação ${dh(p.ultimaGravacao)}, último índice ${dh(p.ultimaIndexacao) || '—'}` : 'sem gravações'],
+      ['Volume', `${b.docs} documentos, ${b.versoes} versões, ${b.trechos} trechos, ${kb(b.tamanho)}`],
+      ['Vetorização', v ? `${v.prontos} prontos, ${v.pendentes} na fila, ${v.falhas} falhas · ${esc(v.modelo)} ${v.dim}d${v.deriva ? ' · o modelo configurado mudou: reindexe' : ''}${p.pausado ? ' · pausada' : ''}` : 'modo Texto (sem vetores)'],
+      ['Índice vetorial', v ? ({ ok: 'busca vetorial do banco respondendo', ausente: 'ausente: rode o passo 3 do setup (busca feita no servidor)', desconhecido: 'ainda não consultado' })[v.indice] || v.indice : '—'],
+      ['Busca', p.buscaP50 != null ? `p50 ${p.buscaP50} ms, p95 ${p.buscaP95} ms` : 'sem buscas ainda'],
+      ['Último erro', p.ultimoErro ? esc(p.ultimoErro) : 'nenhum'],
+    ];
+    const filtroAcao = `<select id="cb-f-acao"><option value="">Todas as ações</option>${Object.entries(NOME_ACAO).map(([k, n]) => `<option value="${k}" ${cb.filtroAcao === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+    const filtroAtor = `<select id="cb-f-ator"><option value="">Todos os autores</option>${['ia', 'pessoa', 'mediador', 'admin', 'sistema'].map(k => `<option value="${k}" ${cb.filtroAtor === k ? 'selected' : ''}>${({ ia: 'IAs', pessoa: 'Pessoas', mediador: 'Mediador', admin: 'Admin', sistema: 'Sistema' })[k]}</option>`).join('')}</select>`;
+    const det = e => { const d = e.detalhes || {}; return [d.confirmadoPor && `confirmado por ${d.confirmadoPor}`, d.ferramenta, d.pergunta && `"${String(d.pergunta).slice(0, 60)}"`, d.motivo, d.modo, Array.isArray(d.resultados) && `${d.resultados.length} resultado(s)`, Array.isArray(d.avisos) && d.avisos.length && `${d.avisos.length} aviso(s)`].filter(Boolean).join(' · '); };
+    return `<div class="painel cb-det"><div class="adm-cen-topo"><h3>${esc(b.salaNome || b.brainId)}</h3><span class="selo ${b.status === 'ativo' ? 'ok' : ''}">${esc(b.status)}</span></div>
+      <h4>Saúde do pipeline</h4><ul class="cx-teste">${sinais.map(([n, m]) => `<li class="${/falha|erro|ausente|mudou/.test(m) && !/nenhum|0 falhas/.test(m) ? 'atencao' : 'ok'}"><strong>${n}</strong><span>${m}</span></li>`).join('')}</ul>
+      <div class="linha-acoes"><button type="button" class="btn mini" data-cb="reindexar">Reindexar</button>${v && v.falhas ? '<button type="button" class="btn mini" data-cb="reprocessar">Reprocessar falhas</button>' : ''}${v ? `<button type="button" class="btn mini" data-cb="pausar" data-v="${p.pausado ? '0' : '1'}">${p.pausado ? 'Retomar vetorização' : 'Pausar vetorização'}</button>` : ''}<button type="button" class="btn mini" data-cb="modo" data-v="${b.modo === 'vetorizado' ? 'texto' : 'vetorizado'}">${b.modo === 'vetorizado' ? 'Usar só texto' : 'Ligar vetores'}</button><button type="button" class="btn mini escuro" data-cb="exportar">Exportar (Markdown, catálogo e auditoria)</button></div>
+      <h4>Teste de recuperação</h4><div class="linha-acoes"><input id="cb-pergunta" style="flex:1;min-width:200px" placeholder="Ex.: qual a margem mínima para aprovar um pedido?" value="${esc(cb.pergunta)}"><button type="button" class="btn mini" data-cb="buscar">Buscar</button></div>
+      ${cb.busca ? `<p class="small muted">Busca ${esc(cb.busca.modo)} em ${cb.busca.trechos} trechos, ${cb.busca.ms} ms.${cb.busca.aviso ? ` ${esc(cb.busca.aviso)}` : ''}</p><ol class="small">${cb.busca.hits.map(h => `<li><strong>${esc(h.path)}</strong> <span class="selo">${esc(h.fonte)}</span><div class="muted">${esc(String(h.text).slice(0, 220))}</div></li>`).join('') || '<li>Nada encontrado.</li>'}</ol>` : ''}
+      <h4>Documentos (${docs.filter(d => !d.excluido).length})</h4><div class="tabela-rolagem"><table class="tabela"><thead><tr><th>Arquivo</th><th>Versão</th><th>Último autor</th><th>Via</th><th>Quando</th><th></th></tr></thead><tbody>
+        ${docs.map(d => `<tr class="${d.excluido ? 'muted' : ''}"><td>${esc(d.path)}${d.excluido ? ' (excluído)' : ''}</td><td>${d.versao}</td><td>${esc(d.ator || '')}</td><td>${esc(d.via || '')}</td><td class="small">${esc(dh(d.em))}</td><td><button type="button" class="btn mini fantasma" data-cb="versoes" data-v="${esc(d.path)}">Versões</button></td></tr>${cb.versoes[d.path] ? `<tr><td colspan="6"><ol class="small">${cb.versoes[d.path].map(x => `<li>Versão ${x.versao} · ${esc(dh(x.em))} · ${esc((x.ator || {}).nome || '')} (${esc((x.ator || {}).tipo || '')})${x.confirmadoPor ? ` · confirmada por ${esc(x.confirmadoPor)}` : ''}${x.revertidaDe ? ` · volta da versão ${x.revertidaDe}` : ''}${x.excluido ? ' · exclusão' : ''}</li>`).join('')}</ol></td></tr>` : ''}`).join('')}
+      </tbody></table></div>
+      <h4>Auditoria (${b.auditoria.registros} registros)</h4>
+      <div class="linha-acoes">${filtroAcao}${filtroAtor}<button type="button" class="btn mini" data-cb="filtrar">Filtrar</button><button type="button" class="btn mini" data-cb="verificar">Verificar a cadeia</button><button type="button" class="btn mini" data-cb="csv">CSV</button><button type="button" class="btn mini" data-cb="jsonl">JSONL</button></div>
+      ${cb.verif ? `<div class="${cb.verif.ok ? 'ok-msg' : 'aviso'} small">${cb.verif.ok ? `Trilha íntegra: ${cb.verif.total} registros, último hash ${esc(String(cb.verif.ultimoHash).slice(0, 16))}…` : `Trilha quebrada no registro ${cb.verif.quebraEm}: ${esc(cb.verif.motivo)}`}</div>` : ''}
+      <div class="tabela-rolagem"><table class="tabela"><thead><tr><th>#</th><th>Quando</th><th>Ação</th><th>Quem</th><th>Via</th><th>Arquivo</th><th>Detalhes</th><th>Hash</th></tr></thead><tbody>
+        ${(cb.aud || []).map(e => `<tr><td>${e.seq}</td><td class="small">${esc(dh(e.em))}</td><td>${esc(NOME_ACAO[e.acao] || e.acao)}</td><td>${esc((e.ator || {}).nome || '')}<div class="small muted">${esc((e.ator || {}).tipo || '')}${e.ator && e.ator.ia && e.ator.ia !== e.ator.nome ? ` · ${esc(e.ator.ia)}` : ''}</div></td><td>${esc(e.via || '')}</td><td class="small">${esc((e.alvo && e.alvo.path) || '')}${e.alvo && e.alvo.versao ? ` v${e.alvo.versao}` : ''}</td><td class="small">${esc(det(e))}</td><td class="small"><code>${esc(String(e.hash).slice(0, 10))}</code></td></tr>`).join('') || '<tr><td colspan="8" class="muted">Sem registros.</td></tr>'}
+      </tbody></table></div>
+      <details class="cb-expurgo"><summary>Expurgar o conteúdo</summary>
+        <p class="small">Apaga documentos, versões e índice. A trilha de auditoria continua guardada. Exige exportação nas últimas 24 horas${b.ultimaExportacao ? ` (última: ${esc(dh(b.ultimaExportacao))})` : ' (ainda não exportado)'}.</p>
+        <div class="linha-acoes"><input id="cb-expurgo" placeholder="EXPURGAR ${esc(b.brainId)}" style="flex:1;min-width:220px"><button type="button" class="btn mini perigo" data-cb="expurgar">Expurgar</button></div>
+      </details>
+    </div>`;
+  }
+
   function renderRolesSection() {
     const q = st.filters.rolesQ.trim().toLowerCase();
     const users = getMergedUsers().filter(u => {
@@ -1461,6 +1577,8 @@
       sectionHtml = renderPromptsSection();
     } else if (st.section === 'cenarios') {
       sectionHtml = renderCenariosSection();
+    } else if (st.section === 'cbanco') {
+      sectionHtml = renderCbSection();
     } else if (st.section === 'roles') {
       sectionHtml = renderRolesSection();
     } else if (st.section === 'accesses') {
@@ -1514,8 +1632,11 @@
       if (navBtn) {
         st.section = navBtn.dataset.adminNav;
         render();
+        if (st.section === 'cbanco') cbCarregar();
         return;
       }
+      const cbBtn = e.target.closest('[data-cb]');
+      if (cbBtn) { await cbAcao(cbBtn.dataset.cb, cbBtn.dataset.v || '', cbBtn); return; }
 
       const cenAbrir = e.target.closest('[data-cen-abrir]');
       if (cenAbrir) {

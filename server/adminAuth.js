@@ -29,6 +29,16 @@ function ensureFirebaseAdmin() {
   return firebaseAdminApp;
 }
 
+// Banco Firestore nomeado do projeto (o AI Studio cria um banco próprio por app).
+function firestoreDatabaseId() {
+  if (process.env.FIRESTORE_DATABASE_ID) return process.env.FIRESTORE_DATABASE_ID.trim();
+  try {
+    const cfgPath = path.join(__dirname, '..', 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) { const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')); if (cfg && cfg.firestoreDatabaseId) return cfg.firestoreDatabaseId; }
+  } catch (_) {}
+  return '(default)';
+}
+
 function setTokenVerifierForTests(fn) {
   customTokenVerifier = typeof fn === 'function' ? fn : null;
 }
@@ -94,5 +104,8 @@ module.exports = {
   verifyBearerToken,
   requireAuth,
   requireAdmin,
-  setTokenVerifierForTests
+  setTokenVerifierForTests,
+  ensureFirebaseAdmin,
+  getFirebaseProjectId,
+  firestoreDatabaseId,
 };

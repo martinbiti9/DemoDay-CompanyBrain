@@ -120,9 +120,10 @@ function restoreRoom(snap) {
     telaoCode,
     mesas,
     storage: {
-      provider: ['local', 'github', 'gdrive', 'onedrive'].includes(st.provider) ? st.provider : null,
+      provider: ['local', 'github', 'gdrive', 'onedrive', 'banco'].includes(st.provider) ? st.provider : null,
       config: st.config && typeof st.config === 'object' ? { ...st.config } : {},
-      connected: false,
+      // O Company Brain em banco não depende de credencial do mediador: volta conectado.
+      connected: st.provider === 'banco',
       account: st.account || null,
       root: st.root || null,
       seeded: !!st.seeded,

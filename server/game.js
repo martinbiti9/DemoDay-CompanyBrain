@@ -7,6 +7,8 @@ const { parseRegistro, parseAnyTables, extractProseOrderFacts, extractLearning, 
 const { buildLedger, computeKpis } = require('./metrics');
 const { isReadable } = require('./extract');
 const rag = require('./rag');
+const BrainDB = require('./brainDb');
+const BancoProvider = require('./providers/banco');
 const llm = require('./llm');
 const infer = require('./infer');
 const planb = require('./planb');
@@ -696,7 +698,7 @@ async function recordDecisions(room, rows, opts = {}) {
   const subst = opts.mesa ? `Decisão por substituição: liderança da Mesa ${C.AREAS[opts.mesa].n} (${C.AREAS[opts.mesa].nome})${opts.autor ? `, ${opts.autor}` : ''}, no papel de ${dir.nome}.\n` : '';
   const text = `# Registro | CEO | ${rodada}\nAta de decisões de ${dir.nome} gravada pelo aplicativo do jogo.\n${subst}\n\`\`\`registro\n${C.CEO_AREA.colunas.join(';')}\n${clean.join('\n')}\n\`\`\`\n`;
   const p = makeProvider(room);
-  await p.writeText(`${C.CEO_AREA.pasta}/${rodada} - Registro CEO.md`, text);
+  await p.writeText(`${C.CEO_AREA.pasta}/${rodada} - Registro CEO.md`, text, { ator: { tipo: opts.mesa ? 'pessoa' : 'mediador', nome: opts.autor || dir.nome }, via: 'app', motivo: `decisões de ${dir.nome}` });
   Cond.marcarDecisaoDirecao(room, st && st.id);
   if (opts.mesa) P.registrarSelo(room, opts.mesa, 'decisao-substituicao', `Decisão por substituição: ${opts.autor || 'liderança'} registrou as decisões de ${dir.nome}`, { stageId: st && st.id });
   log(room, 'decisao', `${opts.mesa ? `${dir.nome} (por substituição, Mesa ${C.AREAS[opts.mesa].nome})` : dir.nome} registrou decisões: ${Object.entries(room.decisions).map(([k, v]) => `${k} ${v.decisao}`).join(', ')}`, 'ceo');
@@ -715,7 +717,7 @@ async function saveCheckin(room, area, text) {
   const fname = `00 - Check-in Mesa ${a.n}.md`;
   const relPath = `${a.pasta}/${fname}`;
   const p = makeProvider(room);
-  await p.writeText(relPath, clean.slice(0, 60000));
+  await p.writeText(relPath, clean.slice(0, 60000), { ator: { tipo: 'pessoa', nome: `Mesa ${a.n}` }, via: 'app', motivo: 'check-in colado na mesa' });
   log(room, 'arquivo', `${areaName(area)} salvou o check-in "${fname}" no Company Brain`, area);
   await scan(room, true);
   const ck = room.derived && room.derived.checks && room.derived.checks.prova1 && room.derived.checks.prova1[area];
@@ -729,7 +731,7 @@ async function confirmarCheckinIA(room, area, pid, texto, via = 'colado') {
     const fname = P.nomeArquivoCheckinIA(area, pessoa);
     const relPath = `${C.AREAS[area].pasta}/${fname}`;
     try {
-      await makeProvider(room).writeText(relPath, String(texto).replace(/\r/g, '').slice(0, 20000).trim() + `\n\norigem: check-in da IA ${pessoa.ia.nome} (${P.nomeFuncao(pessoa.ia.funcao)}), piloto ${P.primeiroNome(pessoa.nome)}, via ${via}\n`);
+      await makeProvider(room).writeText(relPath, String(texto).replace(/\r/g, '').slice(0, 20000).trim() + `\n\norigem: check-in da IA ${pessoa.ia.nome} (${P.nomeFuncao(pessoa.ia.funcao)}), piloto ${P.primeiroNome(pessoa.nome)}, via ${via}\n`, { ator: { tipo: 'ia', nome: pessoa.ia.nome, pid, ia: pessoa.ia.nome, funcao: pessoa.ia.funcao }, via: via === 'conector' ? 'mcp' : via, confirmadoPor: P.primeiroNome(pessoa.nome), motivo: 'check-in da IA' });
       log(room, 'arquivo', `${areaName(area)}: ${pessoa.ia.nome} gravou o check-in da IA "${fname}"`, area);
       await scan(room, true, { skipAi: true });
       r.arquivo = relPath;
@@ -918,8 +920,13 @@ function visaoAnalista(room) {
 
 async function ragQuery(room, q, useLlm, historico) {
   const docs = room.brain.files.filter(f => room._texts[f.path] && room._texts[f.path].text && f.kind !== 'kit').map(f => ({ path: f.path, area: f.area, text: room._texts[f.path].text }));
-  const index = rag.buildIndex(docs);
-  const hits = rag.search(index, q, 8);
+  let index = null; let hits; let busca = null;
+  if (room.storage && room.storage.provider === 'banco' && room.storage.connected) {
+    // Company Brain em banco: busca híbrida (palavras + significado) direto no índice do banco.
+    const permitidos = new Set(docs.map(d => d.path));
+    busca = await BrainDB.buscar(BancoProvider.brainIdDe(room), q, { k: 8, permitidos });
+    hits = busca.hits;
+  } else { index = rag.buildIndex(docs); hits = rag.search(index, q, 8); }
   const prompt = rag.augmentedPrompt(q, hits);
   const model = llm.info();
   let answer = null, error = null, dossie = null;
@@ -935,7 +942,7 @@ async function ragQuery(room, q, useLlm, historico) {
       }
     }
   }
-  return { q, chunks: index.n, docs: docs.length, hits, prompt, answer, model, error, dossie };
+  return { q, chunks: index ? index.n : (busca ? busca.trechos : 0), docs: docs.length, hits, prompt, answer, model, error, dossie, modoBusca: busca ? busca.modo : 'texto', avisoBusca: busca ? busca.aviso : null };
 }
 
 // ---------------- Exportação para banco de dados (Firestore) ----------------
@@ -954,7 +961,7 @@ function exportSnapshot(room) {
   const st = stage(room);
   const safeConfig = {};
   if (room.storage && room.storage.config) {
-    for (const k of ['repo', 'branch', 'basePath', 'folder', 'rootName', 'rootId']) {
+    for (const k of ['repo', 'branch', 'basePath', 'folder', 'rootName', 'rootId', 'modo', 'brainId']) {
       if (typeof room.storage.config[k] === 'string' && room.storage.config[k]) {
         safeConfig[k] = room.storage.config[k].slice(0, 160);
       }

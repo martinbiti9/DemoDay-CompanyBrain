@@ -65,6 +65,9 @@ service cloud.firestore {
     //   - detail: string (optional, <= 300 chars)
     //   - createdAt: timestamp (required, immutable)
     //
+    // Collection: /companyBrains/{brainId} (+ cbDocs, cbDocs/*/cbVersoes, cbTrechos, cbAuditoria)
+    // Company Brain em banco. Acesso exclusivo do servidor (Admin SDK); regras negam o navegador.
+    //
     // Collection: /appConfig/{docId}
     // Document ID: configuration section ('ai' | 'prompts' | 'analytics')
     // Fields:
@@ -373,6 +376,13 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow create, update: if isAdmin() && isValidAppConfigPayload(request.resource.data, docId);
       allow delete: if isAdmin();
+    }
+
+    // Company Brain em banco (companyBrains e subcoleções cbDocs, cbVersoes, cbTrechos, cbAuditoria):
+    // só o servidor do jogo acessa, pelo Admin SDK. O navegador nunca lê nem grava, nem o admin:
+    // a gestão e a auditoria passam pelas rotas /api/admin/cb, que registram cada ação na trilha.
+    match /companyBrains/{documento=**} {
+      allow read, write: if false;
     }
   }
 }
