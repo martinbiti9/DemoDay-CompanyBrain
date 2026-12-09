@@ -33,6 +33,7 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: false } });
 app.disable('x-powered-by');
+app.set('trust proxy', true);
 app.use(express.json({ limit: '1mb' }));
 app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'] }));
 store.load();
@@ -146,14 +147,19 @@ app.get('/api/config', (req, res) => res.json({
 
 // ---------------- Conexão direta (Brain Link, pacote de contexto, conector MCP, decisão pelo link) ----------------
 const baseDe = req => {
-  const host = req.get('x-forwarded-host') || req.get('host');
-  const proto = (req.get('x-forwarded-proto') || req.protocol || 'http').split(',')[0];
+  const pub = String(process.env.PUBLIC_URL || '').trim().replace(/\/$/, '');
+  if (pub && !/^https?:\/\/localhost(?::\d+)?$/i.test(pub)) return pub;
+  const host = String(req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+  let proto = String(req.get('x-forwarded-proto') || req.protocol || 'http').split(',')[0].trim();
+  if (host && /\.run\.app$/i.test(host)) proto = 'https';
   return host ? `${proto}://${host}` : oauth.baseUrl();
 };
-app.get('/b/:token', (req, res) => {
+app.get('/b/:token', async (req, res) => {
   try {
     const { room, mesa, pessoa } = Cx.abrir(req.params.token, 'b');
+    await Cx.garantirLeitura(room, game);
     Cx.marcarConexao(room, pessoa, req.query.download ? 'pacote' : 'brain-link');
+    store.save();
     const texto = Cx.pacote(room, mesa, pessoa, game, baseDe(req));
     res.set('Cache-Control', 'no-store'); res.set('X-Robots-Tag', 'noindex, nofollow'); res.set('Referrer-Policy', 'no-referrer');
     if (req.query.formato === 'json') return res.json({ mesa, arquivos: Cx.arquivosDaMesa(room, mesa), pacote: texto });
@@ -164,15 +170,27 @@ app.get('/b/:token', (req, res) => {
 });
 app.all('/mcp/:token', (req, res, nextFn) => {
   // Conectores remotos chamam do servidor; a liberação de origem atende inspetores no navegador. O acesso vem do token assinado, sem cookies.
-  res.set('Access-Control-Allow-Origin', '*'); res.set('Access-Control-Allow-Headers', 'content-type, accept, mcp-protocol-version, mcp-session-id'); res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.set('Access-Control-Allow-Origin', '*');
+  res.set('Access-Control-Allow-Headers', 'content-type, accept, mcp-protocol-version, mcp-session-id, last-event-id');
+  res.set('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+  res.set('Access-Control-Expose-Headers', 'mcp-session-id, mcp-protocol-version');
   if (req.method === 'OPTIONS') return res.status(204).end();
   nextFn();
 }, (req, res) => Cx.mcp(req, res, { game, broadcast, base: baseDe }).catch(e => res.status(500).json({ jsonrpc: '2.0', id: null, error: { code: -32603, message: e.message } })));
+// Ponte MCP integrada ao backend: executa as ferramentas do conector MCP no servidor para o participante.
+app.post('/api/mcp/:token/executar', async (req, res) => {
+  try {
+    const { room, mesa, pessoa } = Cx.abrir(req.params.token, 'b');
+    if (!pessoa) return res.status(403).json({ ok: false, erro: 'Token sem participante' });
+    const out = await Cx.executarPonteMcp(room, mesa, pessoa.id, req.body || {}, { game, broadcast, base: baseDe(req) });
+    res.json(out);
+  } catch (e) { res.status(e.status || 400).json({ ok: false, erro: e.message }); }
+});
 // Mediador testa o conector MCP e recebe um endereço de teste (só leitura) para experimentar na própria IA.
 app.post('/api/rooms/:id/mcp-teste', async (req, res) => {
   const room = ownerRoomFromReq(req);
   if (!room) return res.status(403).json({ ok: false, erro: 'Acesso negado' });
-  try { res.json(await Cx.testar(room, { local: `http://127.0.0.1:${server.address().port}`, base: baseDe(req) })); } catch (e) { res.status(500).json({ ok: false, erro: e.message }); }
+  try { res.json(await Cx.testar(room, { local: `http://127.0.0.1:${server.address().port}`, base: baseDe(req), game })); } catch (e) { res.status(500).json({ ok: false, erro: e.message }); }
 });
 app.get('/api/decisao-link/:token', (req, res) => {
   try { res.set('Cache-Control', 'no-store'); res.json({ ok: true, ...Cx.infoDecisao(req.params.token, game).publico }); } catch (e) { res.status(e.status || 400).json({ ok: false, erro: e.message }); }
@@ -521,7 +539,9 @@ function summarizeActiveRoomsForAdmin() {
     const st = game.stage(r);
     const k = (r.derived && r.derived.kpis) || {};
     const mesasOnline = C.AREA_KEYS.reduce((s, areaKey) => s + ((r._presence && r._presence[areaKey]) || 0), 0);
+    const onlineTotal = mesasOnline + ((r._presence && r._presence.telao) || 0) + ((r._presence && r._presence.owner) || 0);
     const agentesAtivos = C.AREA_KEYS.filter(areaKey => r.mesas && r.mesas[areaKey] && r.mesas[areaKey].agente).length;
+    const filesCount = (r.brain && r.brain.files && r.brain.files.length) || 0;
     list.push({
       id: r.id,
       name: r.name,
@@ -530,16 +550,23 @@ function summarizeActiveRoomsForAdmin() {
       status: r.game.status,
       stageIndex: r.game.stageIndex,
       stageId: st ? st.id : 'setup',
+      stageRodada: st ? st.rodada : (r.game.status === 'ended' ? 'Final' : 'Setup'),
       stageTitle: st ? `${st.rodada}: ${st.titulo}` : (r.game.status === 'ended' ? 'Encerrado' : 'Preparação'),
+      telaoCode: r.telaoCode || '',
+      provider: r.storage.provider || '',
+      connected: !!r.storage.connected,
+      root: r.storage.root || '',
       storage: {
         provider: r.storage.provider,
         connected: !!r.storage.connected,
         root: r.storage.root || '',
         seeded: !!r.storage.seeded,
       },
-      filesCount: (r.brain && r.brain.files && r.brain.files.length) || 0,
+      filesCount,
+      brainTotal: filesCount,
       ordersCount: (r.derived && r.derived.orders && r.derived.orders.length) || 0,
       mesasOnline,
+      onlineTotal,
       agentesAtivos,
       kpis: {
         carteira: k.carteira ?? null,
@@ -590,11 +617,12 @@ app.post('/api/admin/cenarios/gerar', adminAuth.requireAdmin, async (req, res) =
 function aiParaPainel() {
   const ov = adminConfig.getAiOverrides(); const c = llm.cfg();
   const perfil = (k, thinking) => ({ thinking, timeoutMs: ov.timeoutMs || llm.PERFIS[k].timeoutMs, maxOutputTokens: ov.maxOutputTokens || 0 });
+  const isEnabled = llm.enabled();
   return {
     ok: true,
     config: { model: ov.primaryModel || '', fallbackModel: ov.fallbackModel || '', autoInfer: ov.autoInfer !== false, agentAiText: ov.agentAiText !== false,
       profiles: { analista: perfil('analista', ov.thinkingBalanced || 'medium'), extracao: perfil('extracao', ov.thinkingFast || 'low'), arquivista: perfil('arquivista', ov.thinkingFast || 'low'), agente: perfil('agente', ov.thinkingFast || 'low') } },
-    effective: { model: llm.normalizeGeminiModel(c.model) || llm.DEFAULT_GEMINI_MODEL, fallbackModel: llm.normalizeGeminiModel(ov.fallbackModel) || llm.DEFAULT_FALLBACK_MODEL, provider: c.provider || null, enabled: llm.enabled() },
+    effective: { model: llm.normalizeGeminiModel(c.model) || llm.DEFAULT_GEMINI_MODEL, fallbackModel: llm.normalizeGeminiModel(ov.fallbackModel) || llm.DEFAULT_FALLBACK_MODEL, provider: c.provider || null, enabled: isEnabled, apiKeyConfigured: isEnabled },
     defaultProfiles: Object.fromEntries(Object.entries(llm.PERFIS).map(([k, v]) => [k, { thinking: v.thinking, timeoutMs: v.timeoutMs, maxOutputTokens: v.maxTokens }])),
     recommendedModels: adminConfig.RECOMMENDED_GEMINI_MODELS,
     secretStatus: llm.secretStatus(),
@@ -761,7 +789,8 @@ app.put('/api/admin/roles', adminAuth.requireAdmin, (req, res) => {
     const entry = adminConfig.setUserRole({
       targetEmail: b.email,
       role: b.role,
-      name: b.name,
+      name: b.name || b.displayName,
+      displayName: b.displayName || b.name,
       actorEmail: req.authUser.email,
     });
     adminConfig.logAccess({
@@ -827,11 +856,51 @@ app.get('/api/admin/rooms/:id', adminAuth.requireAdmin, (req, res) => {
   });
 });
 
+app.get('/api/admin/rooms/:id/inspect', adminAuth.requireAdmin, (req, res) => {
+  const room = store.rooms.get(req.params.id);
+  if (!room) return res.status(404).json({ ok: false, erro: 'Sala não encontrada em memória' });
+  const files = (room.brain && room.brain.files ? room.brain.files : []).map(f => ({
+    path: f.path,
+    name: f.name,
+    area: f.area,
+    kind: f.kind,
+    size: (room._texts && room._texts[f.path] && room._texts[f.path].text ? room._texts[f.path].text.length : (f.size || 0)),
+    preview: (room._texts && room._texts[f.path] && room._texts[f.path].text ? room._texts[f.path].text.slice(0, 600) : ''),
+  }));
+  const requestedFile = String(req.query.file || '').trim();
+  let fileText = null;
+  if (requestedFile && room._texts && room._texts[requestedFile] && typeof room._texts[requestedFile].text === 'string') {
+    fileText = room._texts[requestedFile].text;
+  }
+  res.json({
+    ok: true,
+    snapshot: game.exportSnapshot(room),
+    files,
+    fileText,
+  });
+});
+
 app.post('/api/admin/rooms/:id/action', adminAuth.requireAdmin, async (req, res) => {
   const room = store.rooms.get(req.params.id);
   if (!room) return res.status(404).json({ ok: false, erro: 'Sala não encontrada em memória' });
   const action = String((req.body && req.body.action) || '');
   try {
+    if (action === 'delete') {
+      const roomName = room.name;
+      store.rooms.delete(req.params.id);
+      store.save();
+      adminConfig.logAccess({
+        type: 'admin_game_delete',
+        email: req.authUser.email,
+        name: req.authUser.name,
+        role: 'admin',
+        route: '#/admin',
+        roomCode: req.params.id,
+        detail: `Sala "${roomName}" removida da memória do servidor`,
+        userAgent: req.headers['user-agent'] || '',
+      });
+      return res.json({ ok: true, rooms: summarizeActiveRoomsForAdmin() });
+    }
     if (action === 'pause') game.pause(room);
     else if (action === 'resume') game.resume(room);
     else if (action === 'next') await game.next(room);
@@ -884,7 +953,8 @@ app.delete('/api/admin/rooms/:id', adminAuth.requireAdmin, (req, res) => {
 app.get('/api/admin/storage', adminAuth.requireAdmin, (req, res) => {
   const name = String(req.query.file || '').trim();
   if (!name) {
-    return res.json({ ok: true, storage: adminConfig.getStorageDiagnostics(store) });
+    const diag = adminConfig.getStorageDiagnostics(store);
+    return res.json({ ok: true, ...diag, storage: diag });
   }
   const allowedFiles = {
     'data/rooms.json': path.join(__dirname, '..', 'data', 'rooms.json'),
@@ -986,6 +1056,7 @@ io.on('connection', socket => {
     return { motivo: r.motivo || null };
   }));
   socket.on('mesa:ia-confirmar', mesaOnly(async (room, p) => game.confirmarCheckinIA(room, socket.data.area, socket.data.pid, p.text, p.via || 'colado')));
+  socket.on('mesa:mcp-executar', mesaOnly(async (room, p) => Cx.executarPonteMcp(room, socket.data.area, socket.data.pid, p || {}, { game, broadcast, base: oauth.baseUrl() })));
   socket.on('mesa:confirmar-proposta', mesaOnly(async room => {
     const st = game.stage(room);
     const prop = st && P.propostaDe(room, socket.data.area, st.id);

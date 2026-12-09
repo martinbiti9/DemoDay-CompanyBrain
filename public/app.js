@@ -1318,7 +1318,9 @@
       <div class="ck-aviso"><b>Aguardando a IA.</b> Enquanto isso, você pode jogar com o seu papel humano. A IA só envia rascunhos depois de confirmada.</div>
       <div class="ck-acoes"><button type="button" class="btn fantasma grande" data-act="ck-pular">Jogar sem a IA por enquanto</button><button type="button" class="btn primario grande" data-act="ck-confirmar">Confirmar a IA</button></div>`;
   }
-  const absUrl = p => (p ? location.origin + p : '');
+  const basePublica = () => (config && config.publicUrl) || location.origin;
+  const absUrl = p => (p ? basePublica() + p : '');
+  const mcpExec = { rodando: '', msg: '', erro: '' };
   // Guia por IA: o caminho recomendado e os passos. As telas das IAs mudam; os passos citam o nome do menu.
   const PEDIDO_MCP = '"Use o Company Brain: ler_contexto e depois confirmar_checkin"';
   const GUIA_IA = {
@@ -1370,11 +1372,18 @@
   const guiaDe = nome => GUIA_IA[nome] || GUIA_IA.Outra;
   const NOME_VIA = { mcp: 'Conector MCP', link: 'Brain Link', pacote: 'Pacote de contexto' };
   // Endereço que as IAs na nuvem não alcançam (este computador, rede interna ou sem HTTPS).
-  const enderecoLocal = () => location.protocol !== 'https:' || /^(localhost|127\.|0\.0\.0\.0|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname);
+  const enderecoLocal = () => {
+    try {
+      const u = new URL(basePublica());
+      return u.protocol !== 'https:' || /^(localhost|127\.|0\.0\.0\.0|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(u.hostname);
+    } catch {
+      return location.protocol !== 'https:';
+    }
+  };
   function dicaCheckinIA(nome) {
     const g = guiaDe(nome);
-    if (enderecoLocal()) return 'Na próxima tela você recebe o pacote de contexto para anexar na conversa.';
-    if (g.via === 'mcp') return `${esc(nome)} aceita conector MCP: na próxima tela você recebe o endereço do conector e o passo a passo.`;
+    if (enderecoLocal()) return 'Na próxima tela você recebe o pacote de contexto e a conexão MCP integrada ao servidor.';
+    if (g.via === 'mcp') return `${esc(nome)} aceita conector MCP: na próxima tela você recebe o endereço do conector, o passo a passo e a confirmação direta pelo servidor.`;
     if (g.via === 'pacote') return `${esc(nome)} não aceita conector remoto: na próxima tela você recebe o pacote de contexto para anexar.`;
     return 'Na próxima tela você recebe o Brain Link para colar na conversa, com o passo a passo.';
   }
@@ -1389,6 +1398,9 @@
       link: `<button type="button" class="btn mini primario" data-act="ck-copiar-link" data-v="${esc(absUrl(cx.brainLink))}">Copiar Brain Link</button>`,
       pacote: `<a class="btn mini primario" href="${esc(cx.pacote)}" download>Baixar pacote</a>`,
     }[via];
+    const botaoPonte = completo
+      ? `<button type="button" class="btn mini escuro" data-act="mcp-exec-checkin" ${mcpExec.rodando ? 'disabled' : ''}>${mcpExec.rodando === 'checkin' ? 'Conectando via MCP…' : 'Conectar e confirmar pelo MCP do servidor'}</button>`
+      : '';
     const outros = [
       via !== 'mcp' ? `<div class="cx-op"><div><strong>Conector MCP</strong><small>Para IA que aceita conector remoto (ChatGPT, Claude, Gemini, Grok, Manus). A IA lê, envia rascunhos e propõe decisões; pessoas aprovam.</small></div><button type="button" class="btn mini" data-act="ck-copiar-link" data-v="${esc(absUrl(cx.mcp))}">Copiar endereço</button></div>` : '',
       via !== 'link' ? `<div class="cx-op"><div><strong>Brain Link</strong><small>Cole na conversa de uma IA que lê páginas da internet.</small></div><button type="button" class="btn mini" data-act="ck-copiar-link" data-v="${esc(absUrl(cx.brainLink))}">Copiar link</button></div>` : '',
@@ -1397,15 +1409,15 @@
     const H = opts.embutido ? 'h4' : 'h3';
     return `<div class="${opts.embutido ? '' : 'painel '}ck-conexoes${opts.embutido ? ' embutido' : ''}">
       ${opts.embutido ? '' : `<${H}>Conectar a ${esc(iaNome)} direto ao Company Brain</${H}>`}
-      ${local ? '<div class="ck-aviso">O jogo está aberto num endereço local (este computador ou a rede do evento). As IAs na nuvem não alcançam esse endereço, então o conector MCP e o Brain Link só funcionam no jogo publicado em HTTPS. Aqui, use o pacote.</div>' : ''}
+      ${local ? '<div class="ck-aviso">O jogo está aberto num endereço local (este computador ou a rede do evento). As IAs na nuvem não alcançam esse endereço por fora, mas você pode usar o pacote de contexto ou a ponte MCP integrada ao servidor abaixo.</div>' : ''}
       <div class="cx-rec">
         <div class="cx-rec-topo"><span class="cx-tag">Recomendado para ${esc(iaNome)}</span><strong>${NOME_VIA[via]}</strong></div>
-        <div class="linha-acoes">${botao}</div>
+        <div class="linha-acoes">${botao}${botaoPonte}</div>
         <ol class="cx-passos">${passos.map(t => `<li>${esc(t)}</li>`).join('')}</ol>
         ${g.obs && !local ? `<p class="dica">${esc(g.obs)}</p>` : ''}
       </div>
       <details class="cx-outros"><summary>Outros jeitos de conectar</summary>${outros}</details>
-      <p class="dica">Os endereços são só seus: identificam a sua IA, leem apenas o que a mesa pode ler e expiram no fim do jogo.${completo ? ' Pelo conector, a IA faz o próprio check-in (confirmar_checkin) e esta tela atualiza sozinha.' : ''}</p>
+      <p class="dica">Os endereços são só seus: identificam a sua IA, leem apenas o que a mesa pode ler e expiram no fim do jogo.${completo ? ' Pelo conector (externo ou integrado ao servidor), a IA faz o próprio check-in (confirmar_checkin) e esta tela atualiza sozinha.' : ''}</p>
     </div>`;
   }
 
@@ -1441,9 +1453,18 @@
     }
     const ia = eu.ia;
     const acesso = ia.conexao ? `já acessou ${NOME_ACESSO[ia.conexao] || ia.conexao}` : 'ainda não acessou o Company Brain';
+    const temPerguntaEtapa = !!(m.instr && m.instr.decisao && m.instr.decisao.pergunta);
+    const acoesMcp = ia.confirmada
+      ? `<div class="linha-acoes" style="margin-top:.45rem">
+          <button type="button" class="btn mini escuro" data-act="mcp-exec-rascunho" ${mcpExec.rodando ? 'disabled' : ''}>${mcpExec.rodando === 'rascunho' ? 'Enviando via MCP…' : 'Gerar rascunho na Inbox via MCP'}</button>
+          ${temPerguntaEtapa ? `<button type="button" class="btn mini" data-act="mcp-exec-decisao" ${mcpExec.rodando ? 'disabled' : ''}>${mcpExec.rodando === 'decisao' ? 'Propondo via MCP…' : 'Propor decisão via MCP'}</button>` : ''}
+        </div>`
+      : `<div class="linha-acoes" style="margin-top:.45rem"><button type="button" class="btn mini escuro" data-act="mcp-exec-checkin" ${mcpExec.rodando ? 'disabled' : ''}>${mcpExec.rodando === 'checkin' ? 'Confirmando via MCP…' : 'Conectar e confirmar pelo MCP do servidor'}</button></div>`;
     return `<div class="painel cx-mesa"><h3>Sua IA: ${esc(ia.nome)} ${esc(nomeFun(ia.funcao))}</h3>
       <p class="small"><span class="selo ${ia.confirmada ? 'ok' : 'atencao'}">${ia.confirmada ? 'confirmada' : 'aguardando check-in'}</span> ${esc(acesso)}</p>
       <details class="cx-como" ${ia.confirmada ? '' : 'open'}><summary>Como conectar a ${esc(ia.nome)}</summary>${conexoesHtml(m.conexao, ia.nome, false, { embutido: true })}</details>
+      ${acoesMcp}
+      ${mcpExec.erro ? `<div class="ck-erro" style="margin-top:.4rem">${esc(mcpExec.erro)}</div>` : ''}
       <div class="linha-acoes" style="margin-top:.5rem">${ia.confirmada ? '' : '<button type="button" class="btn mini primario" data-act="ck-reabrir">Confirmar a IA agora</button>'}<button type="button" class="btn mini fantasma" data-act="decl-abrir">Trocar a IA</button></div>
     </div>`;
   }
@@ -2916,6 +2937,29 @@
       }
     }
     switch (act) {
+      case 'mcp-exec-checkin':
+      case 'mcp-exec-rascunho':
+      case 'mcp-exec-decisao': {
+        const acaoMcp = act.replace('mcp-exec-', '');
+        mcpExec.rodando = acaoMcp; mcpExec.erro = ''; regions.clear(); render();
+        r = await emit('mesa:mcp-executar', { acao: acaoMcp });
+        mcpExec.rodando = '';
+        if (!r || !r.ok) {
+          mcpExec.erro = (r && r.erro) || 'Não foi possível executar via conector MCP';
+          toast(mcpExec.erro);
+        } else {
+          if (acaoMcp === 'checkin') {
+            ck.resultado = r;
+            ck.mostrarOk = true;
+            toast('Check-in da IA confirmado pelo conector MCP');
+          } else if (acaoMcp === 'rascunho') {
+            toast(`Rascunho "${r.nome}" enviado à Inbox pelo conector MCP`);
+          } else if (acaoMcp === 'decisao') {
+            toast(`Proposta enviada via conector MCP: "${r.opcao}"`);
+          }
+        }
+        regions.clear(); return render();
+      }
       case 'mcp-testar': {
         const o = owner.get(); if (!o) return toast('Sala não encontrada');
         mcpTeste.rodando = true; mcpTeste.erro = ''; render();
@@ -3008,8 +3052,8 @@
       }
       case 'ib-aprovar':
       case 'ib-devolver': {
-        let motivo = '';
-        if (act === 'ib-devolver') { motivo = (window.prompt('Por que devolver? (opcional)') || '').slice(0, 300); }
+        const motivoEl = document.getElementById('ib-motivo-' + t.dataset.v);
+        const motivo = act === 'ib-devolver' && motivoEl ? (motivoEl.value || '').slice(0, 300) : '';
         r = await emit('mesa:inbox-revisar', { id: t.dataset.v, aprovar: act === 'ib-aprovar', motivo });
         toast(r.ok ? (act === 'ib-aprovar' ? 'Rascunho aprovado. O Guardião publica.' : 'Rascunho devolvido') : (r.erro || 'Não foi possível'));
         return;
@@ -3187,7 +3231,15 @@
         const alvos = ativas.filter(k => extraForm.alvos[k] !== false);
         if (!extraForm.titulo.trim()) return toast('Dê um título à rodada extra');
         if (!alvos.length) return toast('Escolha ao menos uma mesa do alvo');
-        if (act === 'extra-agora' && !confirm(`Lançar agora "${extraForm.titulo}"? Todas as telas mudam para a rodada extra.`)) return;
+        if (act === 'extra-agora') {
+          const ok = await confirmDialog({
+            title: `Lançar agora "${extraForm.titulo}"?`,
+            message: 'Todas as telas conectadas mudarão imediatamente para esta rodada extra.',
+            confirmLabel: 'Lançar agora',
+            cancelLabel: 'Cancelar',
+          });
+          if (!ok) return;
+        }
         t.disabled = true;
         r = await emit('admin:extra', { modelo: extraForm.modelo, titulo: extraForm.titulo, geral: extraForm.geral, todas: extraForm.todas, pergunta: extraForm.pergunta, min: extraForm.min, registro: extraForm.registro, alvos: alvos.length === ativas.length ? [] : alvos, areas: extraForm.areas, quando: act === 'extra-agora' ? 'agora' : 'fila' });
         t.disabled = false;

@@ -882,6 +882,7 @@ function sanitizeGameData(snap, ownerKey) {
     mesas[k] = {
       code: String((m && m.code) || '').toUpperCase().slice(0, 16),
       active: m && typeof m.active === 'boolean' ? m.active : true,
+      agente: !!(m && m.agente),
     };
   }
 
@@ -1072,6 +1073,12 @@ async function saveGame(snap, ownerKey) {
         filesSummary: clean.filesSummary,
         brainTotal: clean.brainTotal,
         lastScan: clean.lastScan,
+        scenarioId: clean.scenarioId,
+        companyName: clean.companyName,
+        companyType: clean.companyType,
+        participantCount: clean.participantCount,
+        participants: clean.participants,
+        news: clean.news,
         updatedAt: serverTimestamp(),
       };
       try {

@@ -57,14 +57,46 @@ test('MCP visível: teste do conector pelo mediador e IA declarada depois do che
   assert.ok(sm.mesa.eu.papeis.includes('piloto'));
   assert.ok(sm.mesa.conexao && sm.mesa.conexao.mcp.startsWith('/mcp/'), 'depois de declarar, recebe os endereços');
   // O mediador vê a IA e, quando ela conecta, por qual caminho
-  const init = await (await fetch(url + sm.mesa.conexao.mcp, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }) })).json();
+  const initRes = await fetch(url + sm.mesa.conexao.mcp, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } }) });
+  assert.ok(initRes.headers.get('mcp-session-id'), 'retorna Mcp-Session-Id');
+  const init = await initRes.json();
   assert.equal(init.result.serverInfo.name, 'company-brain');
+  assert.ok(init.result.capabilities.tools && init.result.capabilities.resources && init.result.capabilities.prompts);
   await wait(250);
   const iaOps = so.ownerView.pessoas.ops.ias.find(x => x.nome === 'ChatGPT');
   assert.equal(iaOps.conexao, 'conector');
   assert.equal(so.ownerView.pessoas.ops.ias.find(x => x.nome === 'Claude').conexao, null);
+
+  // Resources, Prompts e transportes GET/DELETE do protocolo MCP
+  const rpcParticipante = async (method, params) => (await (await fetch(url + sm.mesa.conexao.mcp, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method, params }) })).json()).result;
+  const resList = await rpcParticipante('resources/list', {});
+  assert.ok(resList.resources.some(x => x.uri === 'brain://mesa/ops/contexto'));
+  const resRead = await rpcParticipante('resources/read', { uri: 'brain://mesa/ops/contexto' });
+  assert.match(resRead.contents[0].text, /Company Brain · Mesa/);
+  const prList = await rpcParticipante('prompts/list', {});
+  assert.equal(prList.prompts.length, 3);
+  const prGet = await rpcParticipante('prompts/get', { name: 'checkin_ia', arguments: {} });
+  assert.match(prGet.messages[0].content.text, /confirmar_checkin/);
+  const getDesc = await (await fetch(url + sm.mesa.conexao.mcp, { headers: { accept: 'application/json' } })).json();
+  assert.equal(getDesc.ok, true);
+  assert.equal(getDesc.serverInfo.name, 'company-brain');
+  const delRes = await fetch(url + sm.mesa.conexao.mcp, { method: 'DELETE' });
+  assert.equal(delRes.status, 204);
+
+  // Ponte direta MCP via infraestrutura de backend (checkin + rascunho)
+  const execCheckin = await emit(c, 'mesa:mcp-executar', { acao: 'checkin' });
+  assert.equal(execCheckin.ok, true, execCheckin.erro);
+  await wait(200);
+  assert.equal(sm.mesa.eu.ia.confirmada, true, 'ponte MCP no backend confirma check-in da IA');
+  const execRasc = await emit(c, 'mesa:mcp-executar', { acao: 'rascunho', instrucao: 'Priorizar mitigação operacional imediata.' });
+  assert.equal(execRasc.ok, true, execRasc.erro);
+  assert.ok(execRasc.nome.endsWith('.md'));
+  await wait(200);
+  assert.ok(sm.mesa.inbox.some(d => d.nome === execRasc.nome && d.via === 'conector'), 'rascunho enviado à Inbox da mesa via conector MCP');
+
   // Quem não está na sala não declara
   const intruso = client(url); t.after(() => intruso.close());
   await emit(intruso, 'hello', { code });
   assert.equal((await emit(intruso, 'mesa:declarar-ia', { ia: 'Grok', funcao: 'auditora' })).ok, false);
 });
+

@@ -324,7 +324,7 @@ function registerOrTouchUser({ email, name, uid, domain, photoURL } = {}) {
   return state.roles[clean];
 }
 
-function setUserRole({ targetEmail, role, name, actorEmail } = {}) {
+function setUserRole({ targetEmail, role, name, displayName, actorEmail } = {}) {
   const cleanTarget = normalizeEmail(targetEmail);
   if (!cleanTarget || !cleanTarget.includes('@')) {
     const err = new Error('E-mail inválido.');
@@ -349,11 +349,13 @@ function setUserRole({ targetEmail, role, name, actorEmail } = {}) {
   }
 
   const existing = state.roles[cleanTarget] || {};
+  const resolvedName = name || displayName || existing.name || existing.displayName || cleanTarget.split('@')[0];
   state.roles[cleanTarget] = {
     ...existing,
     email: cleanTarget,
     role,
-    name: name || existing.name || cleanTarget.split('@')[0],
+    name: resolvedName,
+    displayName: resolvedName,
     domain: existing.domain || cleanTarget.split('@')[1] || '',
     updatedAt: Date.now(),
     updatedBy: cleanActor || 'admin'
@@ -365,7 +367,10 @@ function setUserRole({ targetEmail, role, name, actorEmail } = {}) {
 }
 
 function listRoles() {
-  const entries = Object.values(state.roles || {});
+  const entries = Object.values(state.roles || {}).map(r => ({
+    ...r,
+    displayName: r.displayName || r.name || (r.email ? r.email.split('@')[0] : ''),
+  }));
   return entries.sort((a, b) => {
     if (a.role !== b.role) return a.role === 'admin' ? -1 : 1;
     return String(a.email || '').localeCompare(String(b.email || ''));
@@ -585,18 +590,32 @@ function updateAnalyticsConfig(patch = {}, actorEmail = 'admin') {
 }
 
 function logAccess(event = {}) {
+  const ts = Number(event.timestamp || event.at) || Date.now();
+  const evType = String(event.type || event.eventType || 'page_view').slice(0, 60);
+  const evEmail = normalizeEmail(event.email || event.corporateEmail || '');
+  const evName = String(event.name || event.fullName || '').slice(0, 120);
+  const evRole = String(event.role || event.userRole || (evEmail ? getRoleForEmail(evEmail) : 'visitante')).slice(0, 40);
+  const evRoom = String(event.roomCode || event.roomId || '').toUpperCase().slice(0, 40);
+  const evDetail = String(event.detail || event.details || '').slice(0, 300);
   const entry = {
-    id: `acc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    timestamp: Number(event.timestamp) || Date.now(),
-    type: String(event.type || 'page_view').slice(0, 60),
-    email: normalizeEmail(event.email || ''),
-    name: String(event.name || '').slice(0, 120),
+    id: `acc_${ts}_${Math.random().toString(36).slice(2, 7)}`,
+    timestamp: ts,
+    at: ts,
+    type: evType,
+    eventType: evType,
+    email: evEmail,
+    corporateEmail: evEmail,
+    name: evName,
+    fullName: evName,
     company: String(event.company || '').slice(0, 140),
-    domain: String(event.domain || (event.email && event.email.includes('@') ? event.email.split('@')[1] : '') || '').toLowerCase().slice(0, 120),
-    role: String(event.role || (event.email ? getRoleForEmail(event.email) : 'visitante')).slice(0, 40),
+    domain: String(event.domain || (evEmail && evEmail.includes('@') ? evEmail.split('@')[1] : '') || '').toLowerCase().slice(0, 120),
+    role: evRole,
+    userRole: evRole,
     route: String(event.route || '').slice(0, 160),
-    roomCode: String(event.roomCode || '').toUpperCase().slice(0, 20),
-    detail: String(event.detail || '').slice(0, 300),
+    roomCode: evRoom,
+    roomId: evRoom,
+    detail: evDetail,
+    details: evDetail,
     userAgent: String(event.userAgent || '').slice(0, 200)
   };
   accessLogs.push(entry);
@@ -608,9 +627,18 @@ function logAccess(event = {}) {
 }
 
 function queryAccessLogs({ type, email, domain, search, fromTs, toTs, limit = 500 } = {}) {
-  let list = accessLogs.slice().reverse();
+  let list = accessLogs.slice().reverse().map(item => ({
+    ...item,
+    at: item.at || item.timestamp || 0,
+    eventType: item.eventType || item.type || 'page_view',
+    userRole: item.userRole || item.role || 'visitante',
+    roomId: item.roomId || item.roomCode || '',
+    details: item.details || item.detail || '',
+    fullName: item.fullName || item.name || '',
+    corporateEmail: item.corporateEmail || item.email || '',
+  }));
   if (type && type !== 'all') {
-    list = list.filter((item) => item.type === type);
+    list = list.filter((item) => item.type === type || item.eventType === type);
   }
   if (email) {
     const qEmail = normalizeEmail(email);
@@ -648,36 +676,65 @@ function queryAccessLogs({ type, email, domain, search, fromTs, toTs, limit = 50
 function getStorageDiagnostics(store) {
   const roomsList = store && store.rooms ? Array.from(store.rooms.values()) : [];
   let totalFiles = 0;
+  let totalOrders = 0;
   let totalConnections = 0;
   let totalQuestions = 0;
   let totalParticipants = 0;
   for (const r of roomsList) {
-    totalFiles += (r.files || []).length;
+    const rFiles = (r.brain && Array.isArray(r.brain.files)) ? r.brain.files : (r.files || []);
+    const rOrders = (r.derived && Array.isArray(r.derived.orders)) ? r.derived.orders : (r.orders || []);
+    totalFiles += rFiles.length;
+    totalOrders += rOrders.length;
     totalConnections += (r.connections || []).length;
     totalQuestions += (r.questions || []).length;
     totalParticipants += (r.participants || []).length;
   }
 
-  let roomsFileBytes = 0;
-  let configFileBytes = 0;
-  let accessLogFileBytes = 0;
+  const statFile = (filePath) => {
+    try {
+      if (fs.existsSync(filePath)) {
+        const st = fs.statSync(filePath);
+        return { exists: true, bytes: st.size, updatedAt: st.mtimeMs ? Math.floor(st.mtimeMs) : null };
+      }
+    } catch (_) {}
+    return { exists: false, bytes: 0, updatedAt: null };
+  };
+
   const roomsFilePath = path.join(DATA_DIR, 'rooms.json');
-  try { if (fs.existsSync(roomsFilePath)) roomsFileBytes = fs.statSync(roomsFilePath).size; } catch (_) {}
-  try { if (fs.existsSync(CONFIG_FILE)) configFileBytes = fs.statSync(CONFIG_FILE).size; } catch (_) {}
-  try { if (fs.existsSync(ACCESS_LOG_FILE)) accessLogFileBytes = fs.statSync(ACCESS_LOG_FILE).size; } catch (_) {}
+  const roomsJson = statFile(roomsFilePath);
+  const adminConfigJson = statFile(CONFIG_FILE);
+  const accessLogsJson = statFile(ACCESS_LOG_FILE);
+
+  const promptsMeta = getPromptsWithMeta();
+  const promptOverrides = Object.values(promptsMeta).filter(p => p && p.isCustomized).length;
+  const rolesStored = Object.keys(state.roles || {}).length;
 
   return {
+    dataDir: DATA_DIR,
+    files: {
+      roomsJson,
+      adminConfigJson,
+      accessLogsJson,
+    },
+    counts: {
+      rolesStored,
+      roomsInMemory: roomsList.length,
+      brainFilesInMemory: totalFiles,
+      ordersInMemory: totalOrders,
+      promptOverrides,
+    },
     inMemory: {
       activeRoomsCount: roomsList.length,
       totalIndexedFiles: totalFiles,
+      totalOrders,
       totalConnections,
       totalQuestions,
       totalParticipants
     },
     diskFiles: [
-      { name: 'data/rooms.json', description: 'Snapshot de salas ativas em disco', sizeBytes: roomsFileBytes },
-      { name: 'data/admin-config.json', description: 'Configurações de IA, prompts, papéis e analytics', sizeBytes: configFileBytes },
-      { name: 'data/access-logs.json', description: 'Histórico de eventos de acesso e auditoria', sizeBytes: accessLogFileBytes }
+      { name: 'data/rooms.json', description: 'Snapshot de salas ativas em disco', sizeBytes: roomsJson.bytes },
+      { name: 'data/admin-config.json', description: 'Configurações de IA, prompts, papéis e analytics', sizeBytes: adminConfigJson.bytes },
+      { name: 'data/access-logs.json', description: 'Histórico de eventos de acesso e auditoria', sizeBytes: accessLogsJson.bytes }
     ],
     firestoreCollections: [
       { id: 'leads', path: '/leads/{uid}', description: 'Perfis corporativos e contatos capturados no onboarding' },

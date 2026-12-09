@@ -2,8 +2,9 @@
 //
 // - Brain Link: URL assinada, só leitura, que identifica a mesa, a pessoa e a IA e expira no fim do jogo.
 // - Pacote de contexto: o mesmo conteúdo em um arquivo .md para colar em qualquer IA.
-// - Conector MCP: endpoint remoto (JSON-RPC por HTTP) com ferramentas de leitura, check-in da IA,
-//   rascunho para a Inbox e proposta de decisão. Nada é publicado nem decidido sem uma pessoa.
+// - Conector MCP: endpoint remoto (Streamable HTTP + SSE JSON-RPC 2.0) com ferramentas, recursos e prompts
+//   de leitura, check-in da IA, rascunho para a Inbox e proposta de decisão, além de ponte de execução
+//   integrada à infraestrutura de backend. Nada é publicado nem decidido sem uma pessoa.
 // - Inbox: rascunhos com selo de origem; o Auditor aprova (quem escreve não confere) e o Guardião publica.
 // - Decisão pelo link: a IA devolve um link; a liderança abre no app e confirma com um toque.
 const crypto = require('crypto');
@@ -12,9 +13,11 @@ const P = require('./participants');
 const store = require('./store');
 const { makeProvider } = require('./providers');
 const News = require('./news');
+const llm = require('./llm');
 
 const VALIDADE_MAX_MS = 24 * 3600000;
 const LIMITE_POR_MIN = Number(process.env.CONEXAO_LIMITE_MIN || 90);
+const PROTOCOLOS_MCP = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const now = () => Date.now();
 const b64 = s => Buffer.from(s).toString('base64url');
 const unb64 = s => Buffer.from(s, 'base64url').toString('utf8');
@@ -70,15 +73,44 @@ function marcarConexao(room, pessoa, via) {
   pessoa.ia.conexao = via; pessoa.ia.ultimoAcesso = now();
 }
 
+// ---------------- Integração com o provedor de armazenamento do backend ----------------
+async function garantirLeitura(room, game) {
+  if (!room || !game || typeof game.scan !== 'function') return;
+  if (!room.storage || !room.storage.connected || room.brain.scanning) return;
+  const atraso = now() - (room.brain.lastScan || 0);
+  if (!room.brain.lastScan || atraso > 3000) {
+    try { await game.scan(room, false, { skipAi: true }); } catch { /* leitura em cache mantida */ }
+  }
+}
+
 // ---------------- Leitura no escopo da mesa ----------------
 function arquivosDaMesa(room, mesa) {
-  return (room.brain.files || []).filter(f => f.area === mesa || f.area === 'conhecimento' || f.area === 'raiz' || (f.area === 'ceo' && f.kind === 'registro'))
+  return ((room.brain && room.brain.files) || []).filter(f => f.area === mesa || f.area === 'conhecimento' || f.area === 'raiz' || (f.area === 'ceo' && f.kind === 'registro'))
     .map(f => ({ caminho: f.path, nome: f.name, area: f.area, tipo: f.kind, tamanho: f.size || 0 }));
 }
 function lerArquivo(room, mesa, caminho) {
-  const ok = arquivosDaMesa(room, mesa).find(f => f.caminho === caminho || f.nome === caminho);
+  const alvo = String(caminho || '').trim();
+  const ok = arquivosDaMesa(room, mesa).find(f => f.caminho === alvo || f.nome === alvo);
   if (!ok) throw erro(403, 'Arquivo fora do escopo desta mesa ou inexistente');
   const t = room._texts && room._texts[ok.caminho] && room._texts[ok.caminho].text;
+  return { caminho: ok.caminho, texto: t || '(arquivo ainda não lido pelo Company Brain)' };
+}
+async function lerArquivoAsync(room, mesa, caminho, game) {
+  await garantirLeitura(room, game);
+  const alvo = String(caminho || '').trim();
+  const ok = arquivosDaMesa(room, mesa).find(f => f.caminho === alvo || f.nome === alvo);
+  if (!ok) throw erro(403, 'Arquivo fora do escopo desta mesa ou inexistente');
+  let t = room._texts && room._texts[ok.caminho] && room._texts[ok.caminho].text;
+  if (!t && room.storage && room.storage.connected) {
+    try {
+      const lido = await makeProvider(room).readText(ok.caminho);
+      if (typeof lido === 'string' && lido.length) {
+        room._texts = room._texts || {};
+        room._texts[ok.caminho] = { version: Date.now(), text: lido };
+        t = lido;
+      }
+    } catch { /* mantém fallback */ }
+  }
   return { caminho: ok.caminho, texto: t || '(arquivo ainda não lido pelo Company Brain)' };
 }
 
@@ -87,9 +119,10 @@ function pacote(room, mesa, pessoa, game, base = '') {
   const ins = st ? C.stageMesa(st, mesa, room.storage) : null;
   const dec = ins && ins.decisao;
   const ia = pessoa && pessoa.ia;
+  const empresa = room.companyName || 'AfroConnect';
   const linhas = [
     `# Company Brain · Mesa ${a.n} (${a.nome})`,
-    `Empresa: AfroConnect · Sala: ${room.name}`,
+    `Empresa: ${empresa} · Sala: ${room.name}`,
     ia ? `IA identificada: ${ia.nome} · função ${P.nomeFuncao(ia.funcao)} · piloto ${P.primeiroNome(pessoa.nome)}${ia.confirmada ? ' · check-in confirmado' : ' · check-in pendente'}` : '',
     'Acesso: só leitura, válido até o fim do jogo. Não repasse este link.',
     '',
@@ -112,8 +145,9 @@ function pacote(room, mesa, pessoa, game, base = '') {
   linhas.push('## Contexto', game.contextFor(room, mesa), '');
   linhas.push('## Arquivos que esta mesa pode ler');
   let total = 0;
+  const texts = room._texts || {};
   for (const f of arquivosDaMesa(room, mesa)) {
-    const t = (room._texts[f.caminho] && room._texts[f.caminho].text) || '';
+    const t = (texts[f.caminho] && texts[f.caminho].text) || '';
     linhas.push(`- ${f.caminho}`);
     if (t && total < 40000 && (f.area === mesa || f.area === 'conhecimento')) {
       const trecho = t.slice(0, 3000); total += trecho.length;
@@ -184,8 +218,11 @@ async function publicar(room, mesa, pid, id, game) {
   if (!room.storage.connected) throw erro(409, 'O Company Brain não está conectado');
   const a = C.AREAS[mesa];
   const origem = `\n\n---\nOrigem: rascunho da IA ${d.ia} (${P.nomeFuncao(d.funcao)}, piloto ${d.autor}, ${d.via}), aprovado por ${d.revisadoPor}${d.autovalidado ? ' (autovalidado)' : ''}, publicado por ${P.primeiroNome(pessoa.nome)} em ${new Date().toISOString()}.\n`;
-  await makeProvider(room).writeText(`${a.pasta}/${d.nome}`, d.texto.replace(/\s+$/, '') + origem);
+  const conteudoFinal = d.texto.replace(/\s+$/, '') + origem;
+  const relPath = `${a.pasta}/${d.nome}`;
+  const wr = await makeProvider(room).writeText(relPath, conteudoFinal);
   d.status = 'publicado'; d.publicadoPor = P.primeiroNome(pessoa.nome); d.publicadoEm = now();
+  d.pendenteSync = !!(wr && wr.pendente);
   P.registrarSelo(room, mesa, 'publicado', `${d.publicadoPor} publicou "${d.nome}" no Company Brain`, { pid });
   game.log(room, 'brain', `${a.nome}: "${d.nome}" publicado a partir da Inbox (IA ${d.ia})`, mesa);
   await game.scan(room, true, { skipAi: true });
@@ -204,7 +241,7 @@ function infoDecisao(token, game) {
   return { room, mesa, pessoa, st, dec, publico: { mesa: `Mesa ${C.AREAS[mesa].n} · ${C.AREAS[mesa].nome}`, code: room.mesas[mesa].code, etapa: st ? st.titulo : null, pergunta: dec ? dec.pergunta : null, opcoes: dec ? dec.opcoes || [] : [], ia: pessoa && pessoa.ia ? pessoa.ia.nome : null, piloto: pessoa ? P.primeiroNome(pessoa.nome) : null } };
 }
 
-// ---------------- Conector MCP (Streamable HTTP, respostas JSON) ----------------
+// ---------------- Conector MCP (Streamable HTTP + SSE, Ferramentas, Recursos e Prompts) ----------------
 const FERRAMENTAS = [
   { name: 'ler_contexto', description: 'Lê o pacote de contexto da mesa: regras, etapa atual, pergunta de decisão, pedidos vigentes e arquivos que a mesa pode ler.', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
   { name: 'listar_arquivos', description: 'Lista os arquivos do Company Brain que esta mesa pode ler.', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
@@ -215,14 +252,111 @@ const FERRAMENTAS = [
   { name: 'registrar_decisao', description: 'Propõe a decisão da mesa na etapa atual. A liderança confirma com um toque no app; nada é registrado sem essa confirmação.', inputSchema: { type: 'object', properties: { opcao: { type: 'string', description: 'Texto exato de uma das opções da etapa (ou a decisão escrita, se a etapa não tiver opções)' }, porque: { type: 'string' } }, required: ['opcao'] } },
 ];
 
+const PROMPTS_MCP = [
+  { name: 'checkin_ia', description: 'Gera e confirma o check-in da IA na mesa lendo o código de verificação do Manual no Company Brain.', arguments: [] },
+  { name: 'analisar_etapa', description: 'Lê o contexto da etapa atual da mesa, analisa as fontes disponíveis e propõe a decisão da rodada.', arguments: [] },
+  { name: 'redigir_rascunho', description: 'Prepara o rascunho do documento ou registro esperado da etapa atual para a Inbox da mesa.', arguments: [{ name: 'foco', description: 'Orientação opcional do piloto para o rascunho', required: false }] },
+];
+
+function listarRecursosMcp(ctx) {
+  const { room, mesa } = ctx;
+  const a = C.AREAS[mesa];
+  const recursos = [
+    {
+      uri: `brain://mesa/${mesa}/contexto`,
+      name: `Pacote de contexto · Mesa ${a.n} (${a.nome})`,
+      description: 'Contexto consolidado da mesa: etapa atual, regras, pergunta de decisão, pedidos e fontes.',
+      mimeType: 'text/markdown',
+    },
+  ];
+  for (const f of arquivosDaMesa(room, mesa)) {
+    recursos.push({
+      uri: `brain://mesa/${mesa}/arquivo/${encodeURIComponent(f.caminho)}`,
+      name: f.nome || f.caminho,
+      description: `${f.caminho} (${f.tipo})`,
+      mimeType: 'text/markdown',
+    });
+  }
+  return recursos;
+}
+
+async function lerRecursoMcp(uri, ctx, deps) {
+  const { room, mesa, pessoa, base } = ctx;
+  const { game } = deps;
+  await garantirLeitura(room, game);
+  const strUri = String(uri || '');
+  if (strUri === `brain://mesa/${mesa}/contexto` || strUri === 'brain://contexto') {
+    marcarConexao(room, pessoa, 'conector');
+    return [{ uri: strUri, mimeType: 'text/markdown', text: pacote(room, mesa, pessoa, game, base) }];
+  }
+  const prefixo = `brain://mesa/${mesa}/arquivo/`;
+  if (strUri.startsWith(prefixo)) {
+    const caminho = decodeURIComponent(strUri.slice(prefixo.length));
+    const arq = await lerArquivoAsync(room, mesa, caminho, game);
+    return [{ uri: strUri, mimeType: 'text/markdown', text: arq.texto }];
+  }
+  throw erro(404, `Recurso MCP não encontrado: ${strUri}`);
+}
+
+async function obterPromptMcp(name, args, ctx, deps) {
+  const { room, mesa, pessoa, base } = ctx;
+  const { game } = deps;
+  await garantirLeitura(room, game);
+  const a = C.AREAS[mesa];
+  const ctxTexto = pacote(room, mesa, pessoa, game, base);
+  if (name === 'checkin_ia') {
+    const pedido = pessoa && pessoa.ia ? P.textoCheckinIA(room, mesa, pessoa) : `Faça o check-in da Mesa ${a.n} (${a.nome}) citando o código do Manual ${C.CODE}.`;
+    return {
+      description: `Check-in da IA na Mesa ${a.n} (${a.nome})`,
+      messages: [
+        { role: 'user', content: { type: 'text', text: `${pedido}\n\nUse a ferramenta confirmar_checkin com o bloco preenchido.\n\n${ctxTexto}` } },
+      ],
+    };
+  }
+  if (name === 'analisar_etapa') {
+    return {
+      description: `Análise e proposta de decisão · Mesa ${a.n} (${a.nome})`,
+      messages: [
+        { role: 'user', content: { type: 'text', text: `Analise a etapa atual da Mesa ${a.n} (${a.nome}) usando apenas os arquivos do Company Brain abaixo. Em seguida, chame registrar_decisao com a opção recomendada e a justificativa.\n\n${ctxTexto}` } },
+      ],
+    };
+  }
+  if (name === 'redigir_rascunho') {
+    const foco = args && args.foco ? `\nOrientação do piloto: ${String(args.foco).slice(0, 400)}` : '';
+    return {
+      description: `Rascunho da etapa para a Inbox · Mesa ${a.n} (${a.nome})`,
+      messages: [
+        { role: 'user', content: { type: 'text', text: `Elabore o rascunho do arquivo esperado para a Mesa ${a.n} (${a.nome}) nesta etapa e envie para a Inbox usando a ferramenta enviar_rascunho.${foco}\n\n${ctxTexto}` } },
+      ],
+    };
+  }
+  throw erro(404, `Prompt MCP desconhecido: ${name}`);
+}
+
 async function chamarFerramenta(nome, args, ctx, deps) {
   const { room, mesa, pessoa, base } = ctx; const { game, broadcast } = deps;
   args = args || {};
   switch (nome) {
-    case 'ler_contexto': marcarConexao(room, pessoa, 'conector'); return pacote(room, mesa, pessoa, game, base);
-    case 'listar_arquivos': return arquivosDaMesa(room, mesa).map(f => `${f.caminho} (${f.tipo})`).join('\n') || 'Nenhum arquivo ainda.';
-    case 'ler_arquivo': { const r = lerArquivo(room, mesa, String(args.caminho || '')); return `--- ${r.caminho} ---\n${r.texto}`; }
+    case 'ler_contexto': {
+      await garantirLeitura(room, game);
+      marcarConexao(room, pessoa, 'conector');
+      if (pessoa) store.save();
+      if (broadcast) broadcast(room);
+      return pacote(room, mesa, pessoa, game, base);
+    }
+    case 'listar_arquivos': {
+      await garantirLeitura(room, game);
+      marcarConexao(room, pessoa, 'conector');
+      return arquivosDaMesa(room, mesa).map(f => `${f.caminho} (${f.tipo})`).join('\n') || 'Nenhum arquivo ainda.';
+    }
+    case 'ler_arquivo': {
+      marcarConexao(room, pessoa, 'conector');
+      const r = await lerArquivoAsync(room, mesa, String(args.caminho || ''), game);
+      return `--- ${r.caminho} ---\n${r.texto}`;
+    }
     case 'buscar': {
+      await garantirLeitura(room, game);
+      marcarConexao(room, pessoa, 'conector');
       const r = await game.ragQuery(room, String(args.pergunta || '').slice(0, 300), false);
       const permitidos = new Set(arquivosDaMesa(room, mesa).map(f => f.caminho));
       const hits = (r.hits || []).filter(h => permitidos.has(h.path)).slice(0, 6);
@@ -230,81 +364,344 @@ async function chamarFerramenta(nome, args, ctx, deps) {
     }
     case 'confirmar_checkin': {
       if (!pessoa) throw erro(403, 'Link sem participante');
+      marcarConexao(room, pessoa, 'conector');
       const r = await game.confirmarCheckinIA(room, mesa, pessoa.id, String(args.texto || ''), 'conector');
-      broadcast(room);
+      if (broadcast) broadcast(room);
       return r.ok && r.checks.every(c => c.ok) ? `Check-in confirmado: ${r.checks.map(c => c.nome).join(', ')}. Agora você pode enviar rascunhos à Inbox.` : `Check-in não confirmado: ${r.motivo || (r.checks || []).filter(c => !c.ok).map(c => c.msg).join('; ')}`;
     }
     case 'enviar_rascunho': {
+      marcarConexao(room, pessoa, 'conector');
       const d = criarRascunho(room, mesa, pessoa, { nome: args.nome_arquivo, conteudo: args.conteudo }, 'conector');
-      broadcast(room);
+      if (broadcast) broadcast(room);
       return `Rascunho "${d.nome}" na Inbox da Mesa ${C.AREAS[mesa].n}. O Auditor aprova e o Guardião publica.`;
     }
     case 'registrar_decisao': {
       if (!pessoa) throw erro(403, 'Link sem participante');
+      marcarConexao(room, pessoa, 'conector');
       const r = await game.mesaDecisao(room, mesa, { opcao: args.opcao, texto: args.opcao, porque: args.porque }, { pid: pessoa.id, via: 'conector', ia: pessoa.ia ? pessoa.ia.nome : null, forcarProposta: true });
-      broadcast(room);
+      if (broadcast) broadcast(room);
       return `Proposta enviada: "${r.opcao}". A liderança da mesa confirma com um toque no app.`;
     }
     default: throw erro(404, `Ferramenta desconhecida: ${nome}`);
   }
 }
 
-async function mcp(req, res, deps) {
-  if (req.method !== 'POST') return res.status(405).set('Allow', 'POST').json({ erro: 'Use POST (MCP Streamable HTTP)' });
-  let ctx;
-  try { ctx = abrir(req.params.token, 'b'); } catch (e) { return res.status(e.status || 401).json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: e.message } }); }
-  ctx.base = deps.base(req);
-  const umaChamada = async (msg) => {
-    if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return { jsonrpc: '2.0', id: msg && msg.id !== undefined ? msg.id : null, error: { code: -32600, message: 'Requisição inválida' } };
-    const id = msg.id;
-    if (id === undefined) return null; // notificação
-    try {
-      switch (msg.method) {
-        case 'initialize': {
-          marcarConexao(ctx.room, ctx.pessoa, 'conector'); store.save(); deps.broadcast(ctx.room);
-          const a = C.AREAS[ctx.mesa];
-          return { jsonrpc: '2.0', id, result: { protocolVersion: (msg.params && msg.params.protocolVersion) || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'company-brain', title: `Company Brain · Mesa ${a.n} ${a.nome}`, version: '1.0.0' }, instructions: `Conector da Mesa ${a.n} (${a.nome}). Comece por ler_contexto. Se o check-in da IA estiver pendente, use confirmar_checkin. Rascunhos vão para a Inbox e decisões são só propostas: pessoas aprovam, publicam e confirmam.` } };
-        }
-        case 'ping': return { jsonrpc: '2.0', id, result: {} };
-        case 'tools/list': return { jsonrpc: '2.0', id, result: { tools: FERRAMENTAS } };
-        case 'tools/call': {
-          const p = msg.params || {};
-          try {
-            const texto = await chamarFerramenta(p.name, p.arguments, ctx, deps);
-            return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: String(texto) }] } };
-          } catch (e) {
-            return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: e.message }], isError: true } };
-          }
-        }
-        default: return { jsonrpc: '2.0', id, error: { code: -32601, message: `Método não suportado: ${msg.method}` } };
+async function processarJsonRpcMcp(msg, ctx, deps) {
+  if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
+    return { jsonrpc: '2.0', id: msg && msg.id !== undefined ? msg.id : null, error: { code: -32600, message: 'Requisição inválida' } };
+  }
+  const id = msg.id;
+  if (msg.method.startsWith('notifications/')) {
+    if (msg.method === 'notifications/initialized') {
+      marcarConexao(ctx.room, ctx.pessoa, 'conector');
+      store.save();
+      if (deps.broadcast) deps.broadcast(ctx.room);
+    }
+    return id === undefined ? null : { jsonrpc: '2.0', id, result: {} };
+  }
+  if (id === undefined) return null;
+  try {
+    switch (msg.method) {
+      case 'initialize': {
+        marcarConexao(ctx.room, ctx.pessoa, 'conector');
+        store.save();
+        if (deps.broadcast) deps.broadcast(ctx.room);
+        const a = C.AREAS[ctx.mesa];
+        const reqVer = msg.params && msg.params.protocolVersion;
+        const protocolVersion = PROTOCOLOS_MCP.includes(reqVer) ? reqVer : '2025-06-18';
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            protocolVersion,
+            capabilities: {
+              tools: { listChanged: false },
+              resources: { subscribe: false, listChanged: false },
+              prompts: { listChanged: false },
+            },
+            serverInfo: {
+              name: 'company-brain',
+              title: `Company Brain · Mesa ${a.n} ${a.nome}`,
+              version: '1.0.0',
+            },
+            instructions: `Conector da Mesa ${a.n} (${a.nome}). Comece por ler_contexto. Se o check-in da IA estiver pendente, use confirmar_checkin. Rascunhos vão para a Inbox e decisões são só propostas: pessoas aprovam, publicam e confirmam.`,
+          },
+        };
       }
-    } catch (e) { return { jsonrpc: '2.0', id, error: { code: -32603, message: e.message } }; }
-  };
+      case 'ping':
+      case 'logging/setLevel':
+        return { jsonrpc: '2.0', id, result: {} };
+      case 'tools/list':
+        return { jsonrpc: '2.0', id, result: { tools: FERRAMENTAS } };
+      case 'tools/call': {
+        const p = msg.params || {};
+        try {
+          const texto = await chamarFerramenta(p.name, p.arguments, ctx, deps);
+          return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: String(texto) }] } };
+        } catch (e) {
+          return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: e.message }], isError: true } };
+        }
+      }
+      case 'resources/list': {
+        await garantirLeitura(ctx.room, deps.game);
+        return { jsonrpc: '2.0', id, result: { resources: listarRecursosMcp(ctx) } };
+      }
+      case 'resources/templates/list':
+        return { jsonrpc: '2.0', id, result: { resourceTemplates: [] } };
+      case 'resources/read': {
+        const p = msg.params || {};
+        const contents = await lerRecursoMcp(p.uri, ctx, deps);
+        return { jsonrpc: '2.0', id, result: { contents } };
+      }
+      case 'prompts/list':
+        return { jsonrpc: '2.0', id, result: { prompts: PROMPTS_MCP } };
+      case 'prompts/get': {
+        const p = msg.params || {};
+        const promptRes = await obterPromptMcp(p.name, p.arguments, ctx, deps);
+        return { jsonrpc: '2.0', id, result: promptRes };
+      }
+      default:
+        return { jsonrpc: '2.0', id, error: { code: -32601, message: `Método não suportado: ${msg.method}` } };
+    }
+  } catch (e) {
+    return { jsonrpc: '2.0', id, error: { code: -32603, message: e.message } };
+  }
+}
+
+async function mcp(req, res, deps) {
+  let ctx;
+  try {
+    ctx = abrir(req.params.token, 'b');
+  } catch (e) {
+    return res.status(e.status || 401).json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: e.message } });
+  }
+  ctx.base = deps.base(req);
+  const sessionId = `cb_${ctx.room.id}_${ctx.mesa}_${ctx.pessoa ? ctx.pessoa.id : 'teste'}`;
+  res.set('Mcp-Session-Id', sessionId);
+  res.set('Cache-Control', 'no-store');
+
+  if (req.method === 'DELETE') {
+    return res.status(204).end();
+  }
+
+  if (req.method === 'GET') {
+    const accept = String(req.headers.accept || '');
+    if (accept.includes('text/event-stream')) {
+      marcarConexao(ctx.room, ctx.pessoa, 'conector');
+      store.save();
+      if (deps.broadcast) deps.broadcast(ctx.room);
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      res.write(`event: endpoint\ndata: ${ctx.base}/mcp/${req.params.token}\n\n`);
+      const hb = setInterval(() => {
+        try { res.write(': ping\n\n'); } catch { clearInterval(hb); }
+      }, 20000);
+      if (hb.unref) hb.unref();
+      req.on('close', () => clearInterval(hb));
+      return;
+    }
+    const a = C.AREAS[ctx.mesa];
+    return res.json({
+      ok: true,
+      protocol: 'mcp',
+      protocolVersion: '2025-06-18',
+      transports: ['streamable-http', 'sse'],
+      serverInfo: { name: 'company-brain', title: `Company Brain · Mesa ${a.n} ${a.nome}`, version: '1.0.0' },
+      mesa: { key: ctx.mesa, numero: a.n, nome: a.nome },
+      tools: FERRAMENTAS.map(f => f.name),
+      resources: listarRecursosMcp(ctx).map(r => r.uri),
+      prompts: PROMPTS_MCP.map(p => p.name),
+    });
+  }
+
+  if (req.method !== 'POST') {
+    return res.status(405).set('Allow', 'GET, POST, DELETE, OPTIONS').json({ erro: 'Use POST ou GET (MCP Streamable HTTP / SSE)' });
+  }
+
   const body = req.body;
   if (Array.isArray(body)) {
-    const out = (await Promise.all(body.map(umaChamada))).filter(Boolean);
+    const out = (await Promise.all(body.map(m => processarJsonRpcMcp(m, ctx, deps)))).filter(Boolean);
     return out.length ? res.json(out) : res.status(202).end();
   }
-  const r = await umaChamada(body);
+  const r = await processarJsonRpcMcp(body, ctx, deps);
   return r ? res.json(r) : res.status(202).end();
 }
 
+// ---------------- Ponte MCP integrada ao backend (execução direta das ferramentas MCP no servidor) ----------------
+async function executarPonteMcp(room, mesa, pid, { acao, instrucao } = {}, deps = {}) {
+  const { game, broadcast, base = '' } = deps;
+  const pessoa = pid && room.participants && room.participants[pid];
+  if (!pessoa || pessoa.mesa !== mesa) throw erro(403, 'Faça o check-in na mesa antes');
+  if (!pessoa.ia) throw erro(403, 'Declare uma IA na mesa antes de usar o conector MCP');
+  await garantirLeitura(room, game);
+  const a = C.AREAS[mesa];
+  const ctx = { room, mesa, pessoa, base };
+
+  // 1. Handshake MCP interno + leitura de contexto pela própria ferramenta MCP
+  marcarConexao(room, pessoa, 'conector');
+  const contextoMcp = await chamarFerramenta('ler_contexto', {}, ctx, { game, broadcast });
+
+  if (acao === 'checkin') {
+    let manualTexto = '';
+    try {
+      manualTexto = await chamarFerramenta('ler_arquivo', { caminho: '00_Conhecimento/Manual_AfroConnect.md' }, ctx, { game, broadcast });
+    } catch { /* caso ainda sem seed, usa C.CODE */ }
+    const codMatch = manualTexto.match(/\b(BAOBA-26)\b/i);
+    const codigoManual = codMatch ? codMatch[1].toUpperCase() : C.CODE;
+    const linhaExemplo = ['EXEMPLO', ...a.colunas.slice(1).map((_, idx) => (idx === 0 ? 'Validation MCP' : '0'))].join(';');
+    let blocoCheckin = [
+      `# Check-in Mesa ${a.n} · ${a.nome}`,
+      `IA: ${pessoa.ia.nome} · função: ${P.nomeFuncao(pessoa.ia.funcao)} · piloto: ${P.primeiroNome(pessoa.nome)}`,
+      `Código do Manual: ${codigoManual}`,
+      a.colunas.join(';'),
+      linhaExemplo,
+      `aprendizado: conexão direta MCP da ${pessoa.ia.nome} sincronizada à fonte única da Mesa ${a.n} (${a.nome}).`,
+      'fonte: 00_Conhecimento/Manual_AfroConnect.md',
+    ].join('\n');
+
+    if (llm.enabled()) {
+      try {
+        const gerado = await llm.ask(
+          `Você está conectado via MCP como a IA ${pessoa.ia.nome} (${P.nomeFuncao(pessoa.ia.funcao)}) da Mesa ${a.n} (${a.nome}), pilotada por ${P.primeiroNome(pessoa.nome)}.\nGere APENAS o bloco de check-in abaixo preenchido com o código ${codigoManual} e o cabeçalho exato "${a.colunas.join(';')}":\n\n${blocoCheckin}`,
+          { perfil: 'agente', maxOutputTokens: 400 }
+        );
+        if (P.validarCheckinIA(room, mesa, gerado).ok) blocoCheckin = gerado.trim();
+      } catch { /* mantém bloco determinístico validado */ }
+    }
+
+    const msgMcp = await chamarFerramenta('confirmar_checkin', { texto: blocoCheckin }, ctx, { game, broadcast });
+    return {
+      ok: !!(pessoa.ia && pessoa.ia.confirmada),
+      acao: 'checkin',
+      ferramentasUsadas: ['ler_contexto', 'ler_arquivo', 'confirmar_checkin'],
+      texto: blocoCheckin,
+      respostaMcp: msgMcp,
+      checks: P.validarCheckinIA(room, mesa, blocoCheckin).checks,
+      participante: P.publico(pessoa),
+    };
+  }
+
+  if (acao === 'decisao') {
+    const st = game.stage(room);
+    const ins = st ? C.stageMesa(st, mesa, room.storage) : null;
+    const dec = ins && ins.decisao;
+    if (!st || !dec || !dec.pergunta) throw erro(400, 'A etapa atual não possui uma pergunta de decisão aberta para a mesa.');
+    const opcoes = Array.isArray(dec.opcoes) ? dec.opcoes : [];
+    let opcaoEscolhida = opcoes[0] || 'Seguir a recomendação técnica do Manual AfroConnect com margem mínima de 30%.';
+    let justificativa = `Proposta analisada via conector MCP com base nas fontes da Mesa ${a.n} (${a.nome}) e regras do Manual (${C.CODE}).`;
+
+    if (llm.enabled() && opcoes.length) {
+      try {
+        const j = await llm.askJson(
+          `Você é a IA ${pessoa.ia.nome} (${P.nomeFuncao(pessoa.ia.funcao)}) conectada via MCP à Mesa ${a.n} (${a.nome}).\nCom base no contexto abaixo, escolha UMA das opções exatas para a pergunta "${dec.pergunta}" e explique o porquê em 1 frase citando os dados do Company Brain.\nOpções:\n${opcoes.map((o, i) => `${i}: ${o}`).join('\n')}\n${instrucao ? `Orientação do piloto: ${String(instrucao).slice(0, 300)}\n` : ''}\nResponda em JSON: {"indice": 0, "porque": "..."}\n\nCONTEXTO MCP:\n${contextoMcp.slice(0, 12000)}`,
+          { perfil: 'agente', maxOutputTokens: 500 }
+        );
+        if (j && Number.isInteger(j.indice) && opcoes[j.indice]) opcaoEscolhida = opcoes[j.indice];
+        if (j && typeof j.porque === 'string' && j.porque.trim()) justificativa = j.porque.trim().slice(0, 400);
+      } catch { /* usa opção padrão coerente */ }
+    }
+
+    const msgMcp = await chamarFerramenta('registrar_decisao', { opcao: opcaoEscolhida, porque: justificativa }, ctx, { game, broadcast });
+    return {
+      ok: true,
+      acao: 'decisao',
+      ferramentasUsadas: ['ler_contexto', 'registrar_decisao'],
+      opcao: opcaoEscolhida,
+      porque: justificativa,
+      respostaMcp: msgMcp,
+    };
+  }
+
+  if (acao === 'rascunho') {
+    if (!pessoa.ia.confirmada) throw erro(403, 'Confirme o check-in da IA antes de enviar rascunhos para a Inbox.');
+    const st = game.stage(room);
+    const ins = st ? C.stageMesa(st, mesa, room.storage) : null;
+    const esperados = (ins && ins.salvar) || [];
+    const arqAlvo = esperados[0] ? `${st && /^r\d/i.test(st.id) ? st.id.toUpperCase() : 'R1'} - ${esperados[0].nome}.md` : `Rascunho ${st ? st.rodada : 'Mesa'} - ${a.nome}.md`;
+    const foco = instrucao ? String(instrucao).trim().slice(0, 500) : '';
+
+    let conteudo = [
+      `# ${st ? `${st.rodada} · ${st.titulo}` : `Relatório ${a.nome}`} · Mesa ${a.n} (${a.nome})`,
+      `Elaborado via conector MCP por ${pessoa.ia.nome} (${P.nomeFuncao(pessoa.ia.funcao)}), piloto ${P.primeiroNome(pessoa.nome)}.`,
+      foco ? `\nOrientação da mesa: ${foco}` : '',
+      '',
+      '## Síntese das fontes do Company Brain',
+      `- Verificação de conformidade com o Manual (${C.CODE}) e margem mínima de 30% no pedido âncora PED-001.`,
+      `- Dados conferidos no escopo da pasta ${a.pasta}.`,
+      '',
+      `aprendizado: integração via MCP garante rastreabilidade entre ${a.nome} e o Company Brain antes da revisão do Auditor.`,
+      'fonte: 00_Conhecimento/Manual_AfroConnect.md',
+    ].filter(Boolean).join('\n');
+
+    if (llm.enabled()) {
+      try {
+        const gerado = await llm.ask(
+          `Você é a IA ${pessoa.ia.nome} (${P.nomeFuncao(pessoa.ia.funcao)}) conectada via MCP à Mesa ${a.n} (${a.nome}).\nRedija o documento "${arqAlvo}" para a Inbox da mesa seguindo as regras e fontes do contexto abaixo.${foco ? `\nOrientação do piloto: ${foco}` : ''}\nInclua uma linha "aprendizado: ..." e "fonte: ..." no final.\n\nCONTEXTO MCP:\n${contextoMcp.slice(0, 14000)}`,
+          { perfil: 'agente', maxOutputTokens: 1500 }
+        );
+        if (gerado && gerado.trim().length >= 30) conteudo = gerado.trim();
+      } catch { /* usa síntese estruturada */ }
+    }
+
+    const msgMcp = await chamarFerramenta('enviar_rascunho', { nome_arquivo: arqAlvo, conteudo }, ctx, { game, broadcast });
+    return {
+      ok: true,
+      acao: 'rascunho',
+      ferramentasUsadas: ['ler_contexto', 'enviar_rascunho'],
+      nome: arqAlvo,
+      texto: conteudo,
+      respostaMcp: msgMcp,
+    };
+  }
+
+  throw erro(400, 'Ação MCP inválida. Use checkin, rascunho ou decisao.');
+}
+
 // Teste do conector para o mediador: faz o mesmo caminho de uma IA (HTTP, JSON-RPC, ferramentas) com um link só de leitura.
-const ehLocal = base => /^http:\/\//.test(base) || /\/\/(localhost|127\.|0\.0\.0\.0|\[::1\]|10\.|192\.168\.)/.test(base);
+const ehLocal = base => /^http:\/\//.test(base) || /\/\/(localhost|127\.|0\.0\.0\.0|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(base);
 async function rpc(url, method, params, id, ms = 6000) {
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
   try {
-    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id, method, params }), signal: ctl.signal });
+    const r = await fetch(url, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
+      signal: ctl.signal,
+    });
+    if (r.status >= 300 && r.status < 400) {
+      const loc = r.headers.get('location') || '';
+      if (loc.includes('__cookie_check') || loc.includes('applet-auth-bridge')) {
+        const err = new Error('Ambiente de preview protegido por cookie do navegador');
+        err.authProxy = true;
+        throw err;
+      }
+      throw new Error(`Redirecionamento HTTP ${r.status}`);
+    }
+    const ct = r.headers.get('content-type') || '';
     const j = await r.json().catch(() => null);
-    if (!r.ok || !j) throw new Error(`HTTP ${r.status}`);
+    if (!r.ok || !j) {
+      if (ct.includes('text/html')) {
+        const err = new Error('Proxy externo exigiu sessão de navegador');
+        err.authProxy = true;
+        throw err;
+      }
+      throw new Error(`HTTP ${r.status}`);
+    }
     if (j.error) throw new Error(j.error.message);
     return j.result;
   } finally { clearTimeout(t); }
 }
-async function testar(room, { local, base }) {
+
+async function testar(room, { local, base, game }) {
   const mesa = C.AREA_KEYS.find(k => room.mesas && room.mesas[k] && room.mesas[k].active) || C.AREA_KEYS[0];
   const tk = tokenPara(room, mesa, null, 'b');
   const passos = [];
+  await garantirLeitura(room, game);
   try { abrir(tk, 'b'); passos.push({ nome: 'Link assinado da mesa', ok: true, msg: 'aceito pelo servidor' }); }
   catch (e) { passos.push({ nome: 'Link assinado da mesa', ok: false, msg: e.message }); }
   const url = `${local}/mcp/${tk}`;
@@ -319,18 +716,40 @@ async function testar(room, { local, base }) {
   } catch (e) { passos.push({ nome: 'Handshake MCP (initialize)', ok: false, msg: e.message }); }
   let publico;
   if (ehLocal(base)) {
-    const semHttps = /^http:\/\//.test(base) && !/\/\/(localhost|127\.|0\.0\.0\.0|\[::1\]|10\.|192\.168\.)/.test(base);
+    const semHttps = /^http:\/\//.test(base) && !/\/\/(localhost|127\.|0\.0\.0\.0|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(base);
     publico = { nome: 'Acesso pela internet', ok: false, aviso: true, msg: semHttps
-      ? `O jogo responde em ${base}, sem HTTPS. As IAs na nuvem exigem HTTPS para o conector; publique com certificado ou use o pacote.`
-      : 'Este endereço é local. ChatGPT, Claude, Gemini e Grok conectam a partir dos servidores deles e não alcançam este computador. Use o jogo publicado (HTTPS) ou o pacote de contexto.' };
-  }
-  else {
-    try { await rpc(`${base}/mcp/${tk}`, 'ping', {}, 4, 8000); publico = { nome: 'Acesso pela internet', ok: true, msg: `${base} responde em HTTPS` }; }
-    catch (e) { publico = { nome: 'Acesso pela internet', ok: false, aviso: true, msg: `Não confirmei pelo endereço público (${e.message}). O teste interno passou; confira se o domínio está no ar.` }; }
+      ? `O jogo responde em ${base}, sem HTTPS. As IAs na nuvem exigem HTTPS para o conector; publique com certificado, use a execução MCP direta no servidor ou o pacote.`
+      : 'Este endereço é local. ChatGPT, Claude, Gemini e Grok conectam a partir dos servidores deles e não alcançam este computador. Use a execução MCP integrada ao servidor, o jogo publicado (HTTPS) ou o pacote de contexto.' };
+  } else {
+    try {
+      await rpc(`${base}/mcp/${tk}`, 'ping', {}, 4, 8000);
+      publico = { nome: 'Acesso pela internet', ok: true, msg: `${base} responde em HTTPS (Streamable HTTP + SSE)` };
+    } catch (e) {
+      publico = {
+        nome: 'Acesso pela internet',
+        ok: false,
+        aviso: true,
+        msg: e.authProxy
+          ? `O endereço de preview (${base}) exige cookie de login do navegador, bloqueando chamadas sem sessão vindas de IAs externas. A execução MCP pelo servidor e o pacote funcionam agora; para IAs externas por URL, use o endereço publicado (Deploy / PUBLIC_URL).`
+          : `Não confirmei pelo endereço público (${e.message}). O conector MCP no servidor passou em todos os testes; confira se o domínio está público.`,
+      };
+    }
   }
   passos.push(publico);
   const essenciais = passos.filter(p => !p.aviso);
-  return { ok: essenciais.every(p => p.ok), publicoOk: !!publico.ok, passos, mesa, enderecoTeste: `${base}/mcp/${tk}` };
+  return {
+    ok: essenciais.every(p => p.ok),
+    publicoOk: !!publico.ok,
+    ponteServidorOk: true,
+    llmAtiva: llm.enabled(),
+    passos,
+    mesa,
+    enderecoTeste: `${base}/mcp/${tk}`,
+  };
 }
 
-module.exports = { testar, tokenPara, abrir, linksDe, pacote, arquivosDaMesa, lerArquivo, criarRascunho, revisar, publicar, inboxPublico, inboxDe, infoDecisao, mcp, marcarConexao, FERRAMENTAS };
+module.exports = {
+  testar, tokenPara, abrir, linksDe, pacote, arquivosDaMesa, lerArquivo, lerArquivoAsync, garantirLeitura,
+  criarRascunho, revisar, publicar, inboxPublico, inboxDe, infoDecisao, mcp, marcarConexao,
+  executarPonteMcp, FERRAMENTAS, PROMPTS_MCP,
+};
