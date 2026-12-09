@@ -139,6 +139,17 @@ O jogo pede o escopo `drive` porque precisa ler arquivos criados pelas IAs e pel
 ### E as IAs das mesas?
 Cada mesa conecta a sua IA ao **mesmo** lugar, com a conta que recebeu acesso à pasta, usando o conector ou app de Google Drive, OneDrive ou GitHub disponível no plano. Menus, planos e permissões de escrita variam entre ChatGPT, Gemini, Claude e Copilot: teste na véspera. Quando a IA só consegue ler, a mesa anexa o arquivo ou usa o botão **Copiar contexto** e, para salvar, o Guardião cria o arquivo na pasta. O mediador ainda pode ligar o **Plano B**, que deixa a mesa colar o texto no app para o jogo gravar na pasta.
 
+### Conexão direta das IAs (conector MCP, Brain Link e pacote)
+Quem declara uma IA no check-in (ou depois, no card **Conectar uma IA à mesa**) recebe três endereços próprios, que só leem o escopo da mesa e expiram no fim do jogo:
+
+- **Conector MCP** (`/mcp/<token>`, Streamable HTTP, sem autenticação): 7 ferramentas (`ler_contexto`, `listar_arquivos`, `ler_arquivo`, `buscar`, `confirmar_checkin`, `enviar_rascunho`, `registrar_decisao`). Rascunhos vão para a Inbox e decisões são propostas: pessoas aprovam.
+- **Brain Link** (`/b/<token>`): página para colar na conversa de uma IA que lê a internet.
+- **Pacote de contexto** (`/b/<token>?download=1`): arquivo para anexar, funciona em qualquer IA.
+
+A tela do participante mostra o caminho recomendado para a IA escolhida, com o passo a passo: ChatGPT (modo desenvolvedor), Claude, Gemini, Grok, Manus e Muse pelo conector; Copilot pelo Brain Link; DeepSeek pelo pacote. Na Preparação, o painel **4. Conexão direta das IAs** testa o conector de verdade (handshake, ferramentas, leitura e acesso pela internet), entrega um endereço de teste só de leitura e mostra quais IAs de cada mesa já acessaram e por qual caminho.
+
+As IAs na nuvem conectam a partir dos servidores delas, então o conector e o Brain Link exigem o jogo publicado em **HTTPS**. Rodando em `localhost` ou na rede do evento, só o pacote funciona, e as telas avisam isso.
+
 ## Formato dos registros
 
 Arquivos com "Registro" no nome alimentam os números. O jogo aceita ponto e vírgula, barra vertical, tabulação, vírgula ou tabela Markdown, valores com `R$`, `%` e vírgula decimal.

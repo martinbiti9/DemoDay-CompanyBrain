@@ -168,6 +168,12 @@ app.all('/mcp/:token', (req, res, nextFn) => {
   if (req.method === 'OPTIONS') return res.status(204).end();
   nextFn();
 }, (req, res) => Cx.mcp(req, res, { game, broadcast, base: baseDe }).catch(e => res.status(500).json({ jsonrpc: '2.0', id: null, error: { code: -32603, message: e.message } })));
+// Mediador testa o conector MCP e recebe um endereço de teste (só leitura) para experimentar na própria IA.
+app.post('/api/rooms/:id/mcp-teste', async (req, res) => {
+  const room = ownerRoomFromReq(req);
+  if (!room) return res.status(403).json({ ok: false, erro: 'Acesso negado' });
+  try { res.json(await Cx.testar(room, { local: `http://127.0.0.1:${server.address().port}`, base: baseDe(req) })); } catch (e) { res.status(500).json({ ok: false, erro: e.message }); }
+});
 app.get('/api/decisao-link/:token', (req, res) => {
   try { res.set('Cache-Control', 'no-store'); res.json({ ok: true, ...Cx.infoDecisao(req.params.token, game).publico }); } catch (e) { res.status(e.status || 400).json({ ok: false, erro: e.message }); }
 });
@@ -959,6 +965,7 @@ io.on('connection', socket => {
     return {};
   }));
   const pessoaAtual = room => socket.data.pid && room.participants && room.participants[socket.data.pid];
+  socket.on('mesa:declarar-ia', mesaOnly(async (room, p) => { const pe = P.declararIA(room, socket.data.area, socket.data.pid, { ia: p.ia, funcao: p.funcao }); store.save(); return { eu: P.publico(pe) }; }));
   socket.on('mesa:noticia-aberta', mesaOnly(async (room, p) => { const pe = pessoaAtual(room); News.marcarAberta(room, String(p.id || ''), socket.data.area, pe ? P.primeiroNome(pe.nome) : 'mesa'); return {}; }));
   socket.on('mesa:rascunho', mesaOnly(async (room, p) => ({ rascunho: Cx.criarRascunho(room, socket.data.area, pessoaAtual(room), { nome: p.nome, conteudo: p.conteudo }, 'colado') })));
   socket.on('mesa:inbox-revisar', mesaOnly(async (room, p) => ({ rascunho: Cx.revisar(room, socket.data.area, socket.data.pid, p.id, !!p.aprovar, p.motivo) })));

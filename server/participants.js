@@ -126,6 +126,25 @@ function checkin(room, mesa, p = {}) {
   return { participante: pessoa, retomado: !!anterior };
 }
 
+// Declarar (ou trocar) a IA depois do check-in: quem entrou só com papel também pode conectar uma IA.
+function declararIA(room, mesa, pid, { ia, funcao } = {}) {
+  ensure(room);
+  const pessoa = room.participants[pid];
+  if (!pessoa || pessoa.mesa !== mesa) throw new Error('Faça o check-in na mesa antes');
+  if (!ia) throw new Error('Escolha a IA');
+  const nomeIa = IAS.includes(ia) ? ia : limpa(ia, 30) || 'Outra';
+  if (!FUNCOES_IA.some(f => f.id === funcao)) throw new Error('Escolha a função da IA na mesa');
+  const outros = daMesa(room, mesa).filter(x => x.id !== pid);
+  const ocupada = outros.find(x => x.ia && x.ia.funcao === funcao);
+  if (ocupada) throw new Error(`A função ${nomeFuncao(funcao)} já é exercida por ${ocupada.ia.nome}, pilotada por ${primeiroNome(ocupada.nome)}`);
+  if (!pessoa.ia && outros.filter(x => x.ia).length >= LIMITES.iasPorMesa) throw new Error(`A mesa já tem ${LIMITES.iasPorMesa} IAs conectadas`);
+  const mesma = pessoa.ia && pessoa.ia.nome === nomeIa && pessoa.ia.funcao === funcao;
+  if (!mesma) pessoa.ia = { nome: nomeIa, funcao, confirmada: false, confirmadaEm: null, conexao: null, motivo: null, declaradaEm: now() };
+  if (!pessoa.papeis.includes('piloto')) pessoa.papeis.push('piloto');
+  registrarSelo(room, mesa, 'checkin', `${primeiroNome(pessoa.nome)} declarou ${nomeIa} ${nomeFuncao(funcao)}`);
+  return pessoa;
+}
+
 function porToken(room, pid, token) {
   ensure(room);
   const p = room.participants[pid];
@@ -258,7 +277,7 @@ function resumoMesa(room, mesa) {
     pessoas: lista.map(publico),
     online: lista.filter(online).length,
     lider: lider ? { id: lider.id, primeiroNome: primeiroNome(lider.nome), online: online(lider), offlineDesde: lider.offlineDesde || null, substituta: !!room.lideranca[mesa] } : null,
-    ias: lista.filter(p => p.ia).map(p => ({ pid: p.id, piloto: primeiroNome(p.nome), nome: p.ia.nome, funcao: p.ia.funcao, confirmada: !!p.ia.confirmada, motivo: p.ia.motivo || null })),
+    ias: lista.filter(p => p.ia).map(p => ({ pid: p.id, piloto: primeiroNome(p.nome), nome: p.ia.nome, funcao: p.ia.funcao, confirmada: !!p.ia.confirmada, motivo: p.ia.motivo || null, conexao: p.ia.conexao || null })),
   };
 }
 
@@ -284,6 +303,6 @@ function aplicarRetencao(room, agora = Date.now()) {
 
 module.exports = {
   PAPEIS, FUNCOES_IA, IAS, LIMITES, ensure, checkin, porToken, marcarPresenca, liderDe, podeDecidir, motivoParaAssumir, assumirLideranca,
-  textoCheckinIA, validarCheckinIA, confirmarIA, nomeArquivoCheckinIA, proporDecisao, propostaDe, limparProposta, podeValidar,
+  declararIA, textoCheckinIA, validarCheckinIA, confirmarIA, nomeArquivoCheckinIA, proporDecisao, propostaDe, limparProposta, podeValidar,
   resumoMesa, publico, primeiroNome, nomeFuncao, nomePapel, registrarSelo, temCheckin, daMesa, paraPersistir, toleranciaLider, aplicarRetencao,
 };

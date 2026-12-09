@@ -606,3 +606,27 @@ h3 { font-family: var(--font-sans); font-size: 18px; line-height: 24px; font-wei
 .sync-aviso .btn { flex: 0 0 auto; }
 }
 
+
+/* Conexão direta das IAs: guia por IA, card "Sua IA" e painel da Preparação */
+.cx-rec { display: grid; gap: 8px; padding: 12px; border-radius: 14px; background: var(--bg-weak-100); border: 1px solid var(--stroke-soft-200, #e5e7eb); }
+.cx-rec-topo { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cx-rec-topo strong { font-size: 15px; }
+.cx-tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #e0f5e9; color: #0f5530; }
+.cx-passos { margin: 0; padding-left: 1.2rem; display: grid; gap: 4px; font-size: 13.5px; line-height: 19px; }
+.cx-outros { border-radius: 12px; }
+.cx-outros > summary { cursor: pointer; font-size: 13.5px; font-weight: 600; padding: 6px 0; }
+.cx-outros[open] > summary { margin-bottom: 6px; }
+.cx-outros .cx-op + .cx-op { margin-top: 6px; }
+.ck-conexoes.embutido { margin-top: 8px; }
+.cx-mesa h3 { margin: 0 0 .3rem; }
+.cx-como > summary { cursor: pointer; font-weight: 600; font-size: 13.5px; margin-top: .3rem; }
+.cx-teste { list-style: none; margin: .4rem 0 .6rem; padding: 0; display: grid; gap: 4px; }
+.cx-teste li { display: grid; grid-template-columns: minmax(150px, 230px) 1fr; gap: 8px; padding: 6px 10px; border-radius: 10px; font-size: 13px; line-height: 18px; background: var(--bg-weak-100); }
+.cx-teste li strong::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--state-success, #1f8a4c); }
+.cx-teste li.falhou strong::before { background: var(--alerta); }
+.cx-teste li.atencao strong::before { background: #d99a00; }
+.cx-teste li span { color: var(--text-sub-500); overflow-wrap: anywhere; }
+.cx-mesas { list-style: none; padding: 0; margin: .3rem 0 0; display: grid; gap: 4px; font-size: 13px; }
+.cx-mesas li { padding-left: 10px; border-left: 3px solid var(--c, #999); }
+.cx-tabela td, .cx-tabela th { vertical-align: top; }
+@media (max-width: 520px) { .cx-teste li { grid-template-columns: 1fr; gap: 2px; } }

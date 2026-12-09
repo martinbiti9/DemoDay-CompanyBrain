@@ -842,6 +842,50 @@
 
   function joinUrl(code) { return `${(config && config.publicUrl) || location.origin}/#/entrar?c=${code}`; }
 
+  // Preparação: o que o conector MCP oferece, teste real do endpoint e como cada mesa está conectada.
+  const mcpTeste = { rodando: false, r: null, erro: '' };
+  const CAMINHO_IA = [
+    ['ChatGPT', 'Conector MCP', 'Modo desenvolvedor, na web; depende do plano'],
+    ['Claude', 'Conector MCP', 'Conectores, Adicionar conector personalizado'],
+    ['Gemini', 'Conector MCP', 'Apps conectados, Apps personalizados (recente)'],
+    ['Grok', 'Conector MCP', 'grok.com/connectors, Custom; planos pagos'],
+    ['Manus', 'Conector MCP', 'Conectores, Adicionar MCP por URL'],
+    ['Muse', 'Conector MCP', 'Pedido na conversa: o Muse monta a ligação'],
+    ['Copilot', 'Brain Link', 'MCP só no Copilot Studio, com administrador'],
+    ['DeepSeek', 'Pacote de contexto', 'Não aceita conector remoto'],
+    ['Outra', 'Brain Link ou MCP', 'Conector, se a IA aceitar; senão, link ou pacote'],
+  ];
+  function painelConexaoIAs() {
+    const local = enderecoLocal();
+    const pes = (S.ownerView || {}).pessoas || {};
+    const ativas = AREAS.filter(k => S.mesas[k] && S.mesas[k].active);
+    const nIas = ativas.reduce((n, k) => n + (((pes[k] || {}).ias) || []).length, 0);
+    const nMcp = ativas.reduce((n, k) => n + (((pes[k] || {}).ias) || []).filter(x => x.conexao === 'conector').length, 0);
+    const r = mcpTeste.r;
+    const teste = r ? `<ul class="cx-teste">${r.passos.map(p => `<li class="${p.ok ? 'ok' : p.aviso ? 'atencao' : 'falhou'}"><strong>${esc(p.nome)}</strong><span>${esc(p.msg)}</span></li>`).join('')}</ul>
+        <div class="cx-op"><div><strong>Endereço de teste (só leitura, Mesa ${esc(String((S.areas[r.mesa] || {}).n || ''))})</strong><small>Cole numa IA sua para ver o conector funcionando antes do evento. Ele lê, mas não grava.</small></div><button type="button" class="btn mini" data-act="ck-copiar-link" data-v="${esc(r.enderecoTeste)}">Copiar</button></div>` : '';
+    return `<div class="painel cx-prep"><h2>4. Conexão direta das IAs</h2>
+      <p class="muted">Quem declara uma IA no check-in recebe três endereços só seus: <b>conector MCP</b> (a IA lê o Company Brain da mesa, envia rascunhos à Inbox e propõe decisões), <b>Brain Link</b> (página para colar na conversa) e <b>pacote de contexto</b> (arquivo para anexar). A tela do participante mostra o caminho recomendado para a IA escolhida, com o passo a passo.</p>
+      ${local ? `<div class="ck-aviso">Este jogo está em <b>${esc(location.origin)}</b>, um endereço local. ChatGPT, Claude, Gemini e Grok conectam a partir dos servidores deles e não alcançam este computador: aqui só o pacote de contexto funciona. Para o conector MCP e o Brain Link, use o jogo publicado em HTTPS.</div>` : `<p class="small">Endereço público do jogo: <b>${esc(location.origin)}</b></p>`}
+      <div class="linha-acoes" style="margin:.5rem 0"><button type="button" class="btn ${r && r.ok ? '' : 'escuro'}" data-act="mcp-testar" ${mcpTeste.rodando ? 'disabled' : ''}>${mcpTeste.rodando ? 'Testando o conector…' : r ? 'Testar de novo' : 'Testar o conector MCP'}</button>${r ? `<span class="selo ${r.ok ? 'ok' : 'atencao'}">${r.ok ? (r.publicoOk ? 'Conector funcionando' : 'Funciona no servidor; veja o acesso pela internet') : 'Conector com falha'}</span>` : ''}</div>
+      ${mcpTeste.erro ? `<div class="aviso">${esc(mcpTeste.erro)}</div>` : ''}
+      ${teste}
+      <details class="cx-outros"><summary>Qual caminho cada IA usa</summary>
+        <div class="tabela-rolagem"><table class="tabela cx-tabela"><thead><tr><th>IA</th><th>Caminho</th><th>Onde fica</th></tr></thead><tbody>${CAMINHO_IA.map(([n, c, o]) => `<tr><td><b>${n}</b></td><td>${c}</td><td class="small muted">${o}</td></tr>`).join('')}</tbody></table></div>
+        <p class="dica">As telas das IAs mudam com frequência. Se um menu não aparecer para alguém, o Brain Link ou o pacote resolvem na hora.</p>
+      </details>
+      <details class="cx-outros"><summary>Como orientar os jogadores</summary>
+        <ol class="cx-passos">
+          <li>No check-in, quem vai usar IA escolhe a IA e a função dela na mesa.</li>
+          <li>A tela seguinte mostra o caminho recomendado para aquela IA, com o endereço e os passos.</li>
+          <li>Pelo conector, a IA faz o próprio check-in (confirmar_checkin). Pelo link ou pelo pacote, o participante cola a resposta da IA.</li>
+          <li>Quem entrou sem IA declara depois, no card "Conectar uma IA à mesa"; o guia fica sempre no card "Sua IA".</li>
+        </ol>
+      </details>
+      <p class="small" style="margin-top:.6rem"><b>${nIas}</b> IA(s) declaradas${nIas ? `, <b>${nMcp}</b> pelo conector MCP` : ''}.</p>
+      ${nIas ? `<ul class="cx-mesas">${ativas.map(k => { const ias = ((pes[k] || {}).ias) || []; return `<li style="--c:${COR[k]}"><b>Mesa ${esc(String(S.areas[k].n || ''))} ${esc(S.areas[k].nome)}</b> <span class="muted">${ias.length ? ias.map(x => `${esc(x.nome)} (${esc(x.piloto)})${x.conexao ? ` · ${esc(NOME_ACESSO[x.conexao] || x.conexao)}` : ' · sem acesso ainda'}${x.confirmada ? ' ✓' : ''}`).join('; ') : 'nenhuma IA'}</span></li>`; }).join('')}</ul>` : ''}
+    </div>`;
+  }
   function salaSetup() {
     const s = S.storage; const cfg = config || { oauth: {} };
     const prov = provSel || s.provider || 'local';
@@ -926,7 +970,8 @@
           </div>`; }).join('')}</div>
           <p style="margin-top:1rem">Código do telão (só leitura): <strong class="wide">${esc(S.telaoCode)}</strong></p>
         </div>
-        <div class="painel"><h2>4. Começar</h2>
+        ${painelConexaoIAs()}
+        <div class="painel"><h2>5. Começar</h2>
           <p class="muted">Ao dar play, todas as telas mudam juntas a cada etapa. Você avança quando quiser; o cronômetro é só uma referência.</p>
           <label class="small" style="display:flex;gap:.45rem;align-items:flex-start;margin:.6rem 0 .8rem;cursor:pointer">
             <input type="checkbox" data-act-check="planB" ${S.game.planB ? 'checked' : ''} style="margin-top:.15rem">
@@ -1238,6 +1283,7 @@
         ${erro}<div class="ck-acoes"><button type="button" class="btn fantasma grande" data-act="ck-voltar">Voltar</button><button type="button" class="btn primario grande" data-act="ck-avancar">Continuar</button></div>`;
     }
     const funcoes = ck.querIA ? `<p class="ck-rot">Qual IA</p><div class="ck-ias">${cfg.ias.map(n => `<button type="button" class="${ck.ia === n ? 'sel' : ''}" data-act="ck-ia" data-v="${esc(n)}" aria-pressed="${ck.ia === n}">${esc(n)}</button>`).join('')}</div>
+      ${ck.ia ? `<p class="dica">${dicaCheckinIA(ck.ia)}</p>` : ''}
       <p class="ck-rot">Função da IA na mesa</p><div class="ck-ops">${cfg.funcoes.map(f => {
         const oc = ckFuncaoOcupada(f.id); const sel = ck.funcao === f.id;
         return `<button type="button" class="ck-op ${sel ? 'sel' : ''}" data-act="ck-funcao" data-v="${f.id}" ${oc ? 'disabled' : ''} aria-pressed="${sel}"><span><strong>${esc(f.nome)}</strong><small>${oc ? `${esc(oc.nome)} · pilotada por ${esc(oc.piloto)}` : esc(f.resumo)}</small></span><span class="ck-chip ${oc ? '' : 'livre'}">${oc ? 'ocupada' : 'livre'}</span></button>`;
@@ -1273,14 +1319,132 @@
       <div class="ck-acoes"><button type="button" class="btn fantasma grande" data-act="ck-pular">Jogar sem a IA por enquanto</button><button type="button" class="btn primario grande" data-act="ck-confirmar">Confirmar a IA</button></div>`;
   }
   const absUrl = p => (p ? location.origin + p : '');
-  function conexoesHtml(cx, iaNome, completo) {
+  // Guia por IA: o caminho recomendado e os passos. As telas das IAs mudam; os passos citam o nome do menu.
+  const PEDIDO_MCP = '"Use o Company Brain: ler_contexto e depois confirmar_checkin"';
+  const GUIA_IA = {
+    ChatGPT: { via: 'mcp', passos: [
+      'No computador, abra chatgpt.com e vá em Configurações, Apps e conectores, Avançado. Ligue o Modo desenvolvedor.',
+      'Ainda em Apps e conectores, clique em Criar. Dê o nome "{conector}", cole o endereço copiado e escolha Sem autenticação.',
+      `Abra uma conversa nova, ative o conector no botão + e peça: ${PEDIDO_MCP}.`],
+      obs: 'O modo desenvolvedor só existe na versão web e depende do plano. Se a escrita estiver bloqueada no seu plano, a IA ainda lê pelo conector e você cola o check-in na tela de confirmação. Se o modo não aparecer, use o Brain Link.' },
+    Claude: { via: 'mcp', passos: [
+      'No claude.ai, abra Configurações, Conectores e clique em Adicionar conector personalizado.',
+      'Dê o nome "{conector}", cole o endereço copiado e clique em Adicionar.',
+      `Numa conversa nova, ligue o conector no menu de ferramentas e peça: ${PEDIDO_MCP}.`],
+      obs: 'O plano gratuito permite um conector personalizado. Em contas Team ou Enterprise, quem adiciona é a pessoa dona da conta.' },
+    Gemini: { via: 'mcp', passos: [
+      'No computador, abra gemini.google.com e vá em Configurações, Apps conectados, Apps personalizados.',
+      'Clique em Adicionar app personalizado, cole o endereço copiado, clique em Avançar e conclua.',
+      `Numa conversa nova, peça: ${PEDIDO_MCP}.`],
+      obs: 'Recurso recente: pode aparecer em inglês (Connected Apps, Custom apps) e pede a Atividade no Gemini ligada. Se não aparecer, use o Brain Link.' },
+    Grok: { via: 'mcp', passos: [
+      'Abra grok.com/connectors (no app: Configurações, Conectores) e clique em New Connector, Custom.',
+      'Dê o nome "{conector}", cole o endereço copiado em Server URL e clique em Add Connector.',
+      `Numa conversa nova, peça: ${PEDIDO_MCP}.`],
+      obs: 'Conectores personalizados ficam nos planos pagos do Grok. Sem eles, use o Brain Link.' },
+    Manus: { via: 'mcp', passos: [
+      'No Manus, abra Conectores, Criar e escolha Adicionar MCP por URL (ou Custom MCP, Direct configuration, transporte HTTP).',
+      'Dê o nome "{conector}" e cole o endereço copiado.',
+      `Numa tarefa nova, peça: ${PEDIDO_MCP}.`] },
+    Muse: { via: 'mcp', passos: [
+      'O Muse não tem menu de conector MCP: ele monta a ligação quando você pede na conversa.',
+      'Escreva: "Crie uma integração com o servidor MCP remoto em (cole o endereço). É streamable HTTP, sem autenticação."',
+      `Quando ele confirmar, peça: ${PEDIDO_MCP}.`],
+      obs: 'O Muse pode pedir para você aprovar o endereço. Se não conseguir, use o Brain Link.' },
+    Copilot: { via: 'link', passos: [
+      'Copie o Brain Link e cole numa conversa do Copilot pedindo: "Leia esta página e siga as instruções".',
+      'A página traz o contexto da mesa e o pedido de check-in; a IA responde com o registro.',
+      'Copie a resposta e cole na tela Confirmar a IA.'],
+      obs: 'No Copilot, conector MCP só existe no Copilot Studio ou no Microsoft 365 com administrador. Na mesa, o Brain Link é o caminho mais rápido.' },
+    DeepSeek: { via: 'pacote', passos: [
+      'Baixe o pacote de contexto.',
+      'Anexe o arquivo numa conversa do DeepSeek e peça: "Leia o pacote e faça o check-in pedido".',
+      'Copie a resposta e cole na tela Confirmar a IA.'],
+      obs: 'O DeepSeek não aceita conector remoto. O pacote funciona em qualquer IA, até sem internet.' },
+    Outra: { via: 'link', passos: [
+      'Se a sua IA aceita conector MCP remoto, use o endereço do conector em Outros jeitos de conectar.',
+      'Se não aceita, cole o Brain Link na conversa e peça para ler a página.',
+      'Copie a resposta de check-in e cole na tela Confirmar a IA. Sem internet, baixe o pacote e anexe.'] },
+  };
+  const GUIA_LOCAL = ['Baixe o pacote de contexto.', 'Anexe o arquivo numa conversa da IA e peça: "Leia o pacote e faça o check-in pedido".', 'Copie a resposta e cole na tela Confirmar a IA.'];
+  const guiaDe = nome => GUIA_IA[nome] || GUIA_IA.Outra;
+  const NOME_VIA = { mcp: 'Conector MCP', link: 'Brain Link', pacote: 'Pacote de contexto' };
+  // Endereço que as IAs na nuvem não alcançam (este computador, rede interna ou sem HTTPS).
+  const enderecoLocal = () => location.protocol !== 'https:' || /^(localhost|127\.|0\.0\.0\.0|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname);
+  function dicaCheckinIA(nome) {
+    const g = guiaDe(nome);
+    if (enderecoLocal()) return 'Na próxima tela você recebe o pacote de contexto para anexar na conversa.';
+    if (g.via === 'mcp') return `${esc(nome)} aceita conector MCP: na próxima tela você recebe o endereço do conector e o passo a passo.`;
+    if (g.via === 'pacote') return `${esc(nome)} não aceita conector remoto: na próxima tela você recebe o pacote de contexto para anexar.`;
+    return 'Na próxima tela você recebe o Brain Link para colar na conversa, com o passo a passo.';
+  }
+  function conexoesHtml(cx, iaNome, completo, opts = {}) {
     if (!cx) return '';
-    return `<div class="painel ck-conexoes"><h3>Conectar a ${esc(iaNome)} direto ao Company Brain</h3>
-      <p class="dica">Escolha um jeito. Todos identificam a sua IA, só leem o que a mesa pode ler e expiram no fim do jogo. GitHub, Drive, OneDrive e pasta local continuam valendo.</p>
-      <div class="cx-op"><div><strong>Brain Link</strong><small>Cole na conversa de uma IA que lê páginas (ChatGPT, Gemini, Claude, Grok, Copilot e outras).</small></div><button type="button" class="btn mini" data-act="ck-copiar-link" data-v="${esc(absUrl(cx.brainLink))}">Copiar link</button></div>
-      <div class="cx-op"><div><strong>Pacote de contexto</strong><small>Para IA sem acesso à internet: baixe o arquivo e anexe na conversa.</small></div><a class="btn mini" href="${esc(cx.pacote)}" download>Baixar pacote</a></div>
-      <div class="cx-op"><div><strong>Conector MCP</strong><small>Para IA que aceita conector remoto (Claude, ChatGPT no modo desenvolvedor, Copilot Studio e outras). A IA lê, envia rascunhos e propõe decisões; pessoas aprovam.</small></div><button type="button" class="btn mini" data-act="ck-copiar-link" data-v="${esc(absUrl(cx.mcp))}">Copiar endereço</button></div>
-      ${completo ? '<p class="dica">Pelo conector, a IA faz o próprio check-in com a ferramenta confirmar_checkin e esta tela atualiza sozinha.</p>' : ''}
+    const g = guiaDe(iaNome); const local = enderecoLocal();
+    const via = local ? 'pacote' : g.via;
+    const conector = `Company Brain Mesa ${(S.mesa && S.mesa.n) || ''}`.trim();
+    const passos = (local ? GUIA_LOCAL : g.passos).map(t => t.replace('{conector}', conector));
+    const botao = {
+      mcp: `<button type="button" class="btn mini primario" data-act="ck-copiar-link" data-v="${esc(absUrl(cx.mcp))}">Copiar endereço do conector</button>`,
+      link: `<button type="button" class="btn mini primario" data-act="ck-copiar-link" data-v="${esc(absUrl(cx.brainLink))}">Copiar Brain Link</button>`,
+      pacote: `<a class="btn mini primario" href="${esc(cx.pacote)}" download>Baixar pacote</a>`,
+    }[via];
+    const outros = [
+      via !== 'mcp' ? `<div class="cx-op"><div><strong>Conector MCP</strong><small>Para IA que aceita conector remoto (ChatGPT, Claude, Gemini, Grok, Manus). A IA lê, envia rascunhos e propõe decisões; pessoas aprovam.</small></div><button type="button" class="btn mini" data-act="ck-copiar-link" data-v="${esc(absUrl(cx.mcp))}">Copiar endereço</button></div>` : '',
+      via !== 'link' ? `<div class="cx-op"><div><strong>Brain Link</strong><small>Cole na conversa de uma IA que lê páginas da internet.</small></div><button type="button" class="btn mini" data-act="ck-copiar-link" data-v="${esc(absUrl(cx.brainLink))}">Copiar link</button></div>` : '',
+      via !== 'pacote' ? `<div class="cx-op"><div><strong>Pacote de contexto</strong><small>Para IA sem acesso à internet: baixe o arquivo e anexe na conversa.</small></div><a class="btn mini" href="${esc(cx.pacote)}" download>Baixar pacote</a></div>` : '',
+    ].join('');
+    const H = opts.embutido ? 'h4' : 'h3';
+    return `<div class="${opts.embutido ? '' : 'painel '}ck-conexoes${opts.embutido ? ' embutido' : ''}">
+      ${opts.embutido ? '' : `<${H}>Conectar a ${esc(iaNome)} direto ao Company Brain</${H}>`}
+      ${local ? '<div class="ck-aviso">O jogo está aberto num endereço local (este computador ou a rede do evento). As IAs na nuvem não alcançam esse endereço, então o conector MCP e o Brain Link só funcionam no jogo publicado em HTTPS. Aqui, use o pacote.</div>' : ''}
+      <div class="cx-rec">
+        <div class="cx-rec-topo"><span class="cx-tag">Recomendado para ${esc(iaNome)}</span><strong>${NOME_VIA[via]}</strong></div>
+        <div class="linha-acoes">${botao}</div>
+        <ol class="cx-passos">${passos.map(t => `<li>${esc(t)}</li>`).join('')}</ol>
+        ${g.obs && !local ? `<p class="dica">${esc(g.obs)}</p>` : ''}
+      </div>
+      <details class="cx-outros"><summary>Outros jeitos de conectar</summary>${outros}</details>
+      <p class="dica">Os endereços são só seus: identificam a sua IA, leem apenas o que a mesa pode ler e expiram no fim do jogo.${completo ? ' Pelo conector, a IA faz o próprio check-in (confirmar_checkin) e esta tela atualiza sozinha.' : ''}</p>
+    </div>`;
+  }
+
+  // "Sua IA" na mesa: status, guia de conexão e, para quem entrou sem IA, a opção de declarar uma.
+  const iaDecl = { aberto: false, ia: null, funcao: null, enviando: false, erro: '' };
+  let iaNoMain = false;
+  const NOME_ACESSO = { conector: 'pelo conector MCP', 'brain-link': 'pelo Brain Link', pacote: 'pelo pacote de contexto' };
+  function mesaIAPainel(a) {
+    const m = S.mesa; const eu = m && m.eu;
+    if (!eu || (S.mesas[a.key] && S.mesas[a.key].agente) || S.game.status === 'ended') return '';
+    const cfg = m.checkinConfig || { ias: [], funcoes: [], limites: {} };
+    const ias = (m.pessoas && m.pessoas.ias) || [];
+    const nomeFun = id => ((cfg.funcoes || []).find(f => f.id === id) || { nome: id }).nome;
+    if (iaDecl.aberto || !eu.ia) {
+      const outras = ias.filter(x => x.pid !== eu.id);
+      const lotada = !eu.ia && outras.length >= (cfg.limites.iasPorMesa || 4);
+      if (!iaDecl.aberto) {
+        return `<div class="painel cx-mesa"><h3>Conectar uma IA à mesa</h3>
+          <p class="small">Você entrou sem IA. Se for usar uma, declare aqui: ela ganha um endereço só seu para ler o Company Brain da mesa. ChatGPT, Claude, Gemini, Grok, Manus e Muse usam o conector MCP; as outras, o Brain Link ou o pacote.</p>
+          ${lotada ? `<p class="small muted">A mesa já tem ${cfg.limites.iasPorMesa || 4} IAs declaradas.</p>` : '<button type="button" class="btn mini primario" data-act="decl-abrir">Declarar uma IA</button>'}
+        </div>`;
+      }
+      return `<div class="painel cx-mesa"><h3>${eu.ia ? 'Trocar a IA' : 'Declarar uma IA'}</h3>
+        <p class="ck-rot">Qual IA</p><div class="ck-ias">${(cfg.ias || []).map(n => `<button type="button" class="${iaDecl.ia === n ? 'sel' : ''}" data-act="decl-ia" data-v="${esc(n)}" aria-pressed="${iaDecl.ia === n}">${esc(n)}</button>`).join('')}</div>
+        ${iaDecl.ia ? `<p class="dica">${dicaCheckinIA(iaDecl.ia)}</p>` : ''}
+        <p class="ck-rot">Função da IA na mesa</p><div class="ck-ops">${(cfg.funcoes || []).map(f => {
+          const oc = outras.find(x => x.funcao === f.id); const sel = iaDecl.funcao === f.id;
+          return `<button type="button" class="ck-op ${sel ? 'sel' : ''}" data-act="decl-funcao" data-v="${f.id}" ${oc ? 'disabled' : ''} aria-pressed="${sel}"><span><strong>${esc(f.nome)}</strong><small>${oc ? `${esc(oc.nome)} · pilotada por ${esc(oc.piloto)}` : esc(f.resumo)}</small></span><span class="ck-chip ${oc ? '' : 'livre'}">${oc ? 'ocupada' : 'livre'}</span></button>`;
+        }).join('')}</div>
+        ${iaDecl.erro ? `<div class="ck-erro">${esc(iaDecl.erro)}</div>` : ''}
+        <div class="linha-acoes" style="margin-top:.6rem"><button type="button" class="btn mini fantasma" data-act="decl-cancelar">Cancelar</button><button type="button" class="btn mini primario" data-act="decl-enviar" ${iaDecl.enviando ? 'disabled' : ''}>${iaDecl.enviando ? 'Salvando…' : 'Salvar e ver como conectar'}</button></div>
+      </div>`;
+    }
+    const ia = eu.ia;
+    const acesso = ia.conexao ? `já acessou ${NOME_ACESSO[ia.conexao] || ia.conexao}` : 'ainda não acessou o Company Brain';
+    return `<div class="painel cx-mesa"><h3>Sua IA: ${esc(ia.nome)} ${esc(nomeFun(ia.funcao))}</h3>
+      <p class="small"><span class="selo ${ia.confirmada ? 'ok' : 'atencao'}">${ia.confirmada ? 'confirmada' : 'aguardando check-in'}</span> ${esc(acesso)}</p>
+      <details class="cx-como" ${ia.confirmada ? '' : 'open'}><summary>Como conectar a ${esc(ia.nome)}</summary>${conexoesHtml(m.conexao, ia.nome, false, { embutido: true })}</details>
+      <div class="linha-acoes" style="margin-top:.5rem">${ia.confirmada ? '' : '<button type="button" class="btn mini primario" data-act="ck-reabrir">Confirmar a IA agora</button>'}<button type="button" class="btn mini fantasma" data-act="decl-abrir">Trocar a IA</button></div>
     </div>`;
   }
   const inboxDraft = { nome: '', conteudo: '' };
@@ -1297,7 +1461,7 @@
         <div class="campo"><label for="ib-nome">Nome do arquivo</label><input id="ib-nome" maxlength="100" placeholder="R1 - Registro ${esc(a.nome)}.md" value="${esc(inboxDraft.nome)}"></div>
         <div class="campo"><label for="ib-conteudo">Conteúdo</label><textarea id="ib-conteudo" rows="5">${esc(inboxDraft.conteudo)}</textarea></div>
         <button type="button" class="btn mini primario" data-act="ib-enviar">Enviar para a Inbox</button></details>` : '';
-    const sua = eu.ia ? `<details class="inbox-envio"><summary>Conexão da sua IA (${esc(eu.ia.nome)} ${eu.ia.confirmada ? 'confirmada' : 'aguardando check-in'})</summary>${conexoesHtml(m.conexao, eu.ia.nome, false)}${eu.ia.confirmada ? '' : '<button type="button" class="btn mini" data-act="ck-reabrir">Confirmar a IA agora</button>'}</details>` : '';
+    const sua = '';
     if (!lista.length && !envio && !sua) return '';
     return `<div class="painel mesa-inbox"><h2>Inbox da mesa${pend ? ` <span class="selo atencao">${pend} para revisar</span>` : ''}</h2>
       <p class="small muted">Rascunhos das IAs. Quem escreve não confere: o Auditor aprova e o Guardião publica no Company Brain.</p>
@@ -1401,6 +1565,7 @@
     { const ias = ((a.pessoas && a.pessoas.ias) || []).map(x => x.nome); patch('m-ia', `${ias.length ? `IA: ${esc([...new Set(ias)].join(', '))}` : 'IA definida no check-in'} · pasta ${esc(a.pasta)} · ${S.mesas[a.key].online} aparelho(s) conectado(s)`); }
     patch('m-etapa', S.stage ? esc(S.stage.titulo) : S.game.status === 'ended' ? 'Jogo encerrado' : 'Aguardando o play');
     patch('m-trilha', S.game.stageIndex >= 0 ? trilha(false) : '');
+    { const st = S.stage; iaNoMain = (!st && S.game.status !== 'ended') || (!!st && st.id === 'prova1') || (!!st && st.id === 'abertura' && !(wizPasso[stageAreaKey(a)] > 0)); }
     patch('m-main', mesaPessoasBarra(a) + mesaDirecaoPainel(a) + mesaMain(a) + (usaAssistente() ? '' : mesaInboxPainel(a)));
     popupNoticia();
     patch('m-lado', mesaLado(a));
@@ -1842,6 +2007,7 @@
           <div class="setup-meta-line">Mesa ${a.n} · ${esc(a.nome)} · Pasta ${esc(a.pasta)}</div>
           <p style="margin:.35rem 0 0;font-size:1.03rem"><strong>Missão:</strong> ${esc(a.missao)}</p>
         </div>
+        ${mesaIAPainel(a)}
         ${mesaSetupGuide(a, { alwaysOpen: true })}`;
     }
     const ins = a.instr || { passos: [], prompts: [], salvar: [] };
@@ -1865,6 +2031,7 @@
         ${mesaProva1Lab(a)}
         ${mesaCheckinLab(a)}
         <div class="painel">${mesaPlanBBox(a, ins, ck)}</div>
+        ${mesaIAPainel(a)}
         ${mesaSetupGuide(a, { defaultOpen: false })}
         <div class="conceito" style="margin-top:1rem"><h3>Aprendizado da etapa: ${esc(st.conceito.nome)}</h3><p>${esc(st.conceito.texto)}</p><p class="pergunta">Para apresentar: ${esc(st.conceito.pergunta)}</p></div>`;
     }
@@ -1876,7 +2043,7 @@
     const isAbertura = st.id === 'abertura';
     const noticiasEtapa = ((S.noticias && S.noticias.itens) || []).filter(n => n.stageId === st.id);
     const entender = `
-      ${isAbertura ? `<div class="painel setup-missao"><div class="setup-meta-line">Missão da Mesa ${a.n} · ${esc(a.nome)}</div><p style="margin:.25rem 0 0">${esc(a.missao)}</p></div>${mesaSetupGuide(a, { defaultOpen: true })}` : ''}
+      ${isAbertura ? `<div class="painel setup-missao"><div class="setup-meta-line">Missão da Mesa ${a.n} · ${esc(a.nome)}</div><p style="margin:.25rem 0 0">${esc(a.missao)}</p></div>${mesaIAPainel(a)}${mesaSetupGuide(a, { defaultOpen: true })}` : ''}
       ${cartasEtapa.length || (a.fontes && a.fontes.length) ? `<div class="painel"><h3>Carta e fontes da etapa</h3>
         ${cartasEtapa.map(c => `<article class="carta nova"><div class="cab"><h3>Carta ${c.id}: ${esc(c.titulo)}</h3><span class="letra" aria-hidden="true">${c.id}</span></div>${c.fala ? `<p class="muted">${esc(c.fala)}</p>` : ''}<p>${esc(c.texto)}</p></article>`).join('')}
         ${mesaFontesBox(a)}</div>` : ''}
@@ -1956,7 +2123,7 @@
     const meus = S.files.filter(f => f.area === a.key && f.kind !== 'kit');
     const outras = AREAS.filter(k => k !== a.key && S.mesas[k].active).map(k => { const c = (S.checks && S.checks[k]) || []; const ok = c.filter(x => x.ok).length; return `<div class="m" style="--c:${COR[k]}"><strong>${esc(S.areas[k].nome)}</strong>${S.mesas[k].agente ? ' <span class="small muted">· agente IA</span>' : ''}<br><span class="small">${c.length ? `${ok} de ${c.length} entregas` : 'sem entregas'}${(S.decididas || {})[k] ? ' · decidiu' : ''}</span></div>`; }).join('');
     const code = codeStore.get();
-    return `<div class="painel"><h3>Entregas no Second Brain</h3>
+    return `${iaNoMain ? '' : mesaIAPainel(a)}<div class="painel"><h3>Entregas no Second Brain</h3>
         <p class="small">Pasta da mesa: <strong>${esc(a.pasta)}</strong>. Peça à IA para salvar lá ou cole a resposta no <strong>Plano B</strong> no final da etapa.</p>
         ${st && st.id !== 'cockpit' ? checksHtml(ck) : '<p class="small muted">Nada pendente.</p>'}
         ${S.game.planB && st ? `<div style="margin-top:.65rem"><button type="button" class="btn mini primario" data-act="scroll-planb">Abrir Plano B (IA do app)</button></div>` : ''}
@@ -2677,6 +2844,27 @@
     if (t.dataset.modelo !== undefined) { loadModelo(t.dataset.modelo); regions.delete('s-corpo'); return render(); }
     if (t.dataset.operador) { const r = await emit('admin:operador', { area: t.dataset.operador, agente: t.dataset.agente === '1' }); if (!r.ok) toast(r.erro); else toast(t.dataset.agente === '1' ? 'O agente de IA assumiu a mesa' : 'A mesa voltou para as pessoas'); return; }
     const act = t.dataset.act; let r;
+    if (act && act.startsWith('decl-')) {
+      const code = codeStore.get(); iaDecl.erro = '';
+      const eu = S && S.mesa && S.mesa.eu;
+      switch (act) {
+        case 'decl-abrir': iaDecl.aberto = true; iaDecl.ia = eu && eu.ia ? eu.ia.nome : null; iaDecl.funcao = eu && eu.ia ? eu.ia.funcao : null; return render();
+        case 'decl-cancelar': iaDecl.aberto = false; return render();
+        case 'decl-ia': iaDecl.ia = t.dataset.v; return render();
+        case 'decl-funcao': iaDecl.funcao = t.dataset.v; return render();
+        case 'decl-enviar': {
+          if (!iaDecl.ia || !iaDecl.funcao) { iaDecl.erro = 'Escolha a IA e a função dela na mesa'; return render(); }
+          iaDecl.enviando = true; render();
+          r = await emit('mesa:declarar-ia', { ia: iaDecl.ia, funcao: iaDecl.funcao });
+          iaDecl.enviando = false;
+          if (!r.ok) { iaDecl.erro = r.erro || 'Não foi possível salvar a IA'; return render(); }
+          iaDecl.aberto = false; delete ck.pular[code]; ck.resultado = null;
+          toast(`${iaDecl.ia} declarada. Siga o passo a passo para conectar.`);
+          regions.clear(); shell = ''; return render();
+        }
+        default: return;
+      }
+    }
     if (act && act.startsWith('ck-')) {
       const code = codeStore.get();
       const reRender = () => { regions.delete('ck-corpo'); render(); };
@@ -2728,6 +2916,17 @@
       }
     }
     switch (act) {
+      case 'mcp-testar': {
+        const o = owner.get(); if (!o) return toast('Sala não encontrada');
+        mcpTeste.rodando = true; mcpTeste.erro = ''; render();
+        try {
+          const resp = await fetch(`/api/rooms/${encodeURIComponent(o.id)}/mcp-teste`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-owner-key': o.key }, body: '{}' });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || !data.passos) throw new Error(data.erro || `Teste indisponível (HTTP ${resp.status})`);
+          mcpTeste.r = data;
+        } catch (e) { mcpTeste.erro = e.message; mcpTeste.r = null; }
+        mcpTeste.rodando = false; return render();
+      }
       case 'not-auto': { r = await emit('admin:noticia', { acao: 'auto', valor: !!t.checked }); if (!r.ok) toast(r.erro || 'Não foi possível'); return; }
       case 'not-pub': case 'not-pular': case 'not-segurar': {
         r = await emit('admin:noticia', { acao: { 'not-pub': 'publicar', 'not-pular': 'pular', 'not-segurar': 'segurar' }[act], id: t.dataset.v });

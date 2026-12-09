@@ -289,4 +289,48 @@ async function mcp(req, res, deps) {
   return r ? res.json(r) : res.status(202).end();
 }
 
-module.exports = { tokenPara, abrir, linksDe, pacote, arquivosDaMesa, lerArquivo, criarRascunho, revisar, publicar, inboxPublico, inboxDe, infoDecisao, mcp, marcarConexao, FERRAMENTAS };
+// Teste do conector para o mediador: faz o mesmo caminho de uma IA (HTTP, JSON-RPC, ferramentas) com um link só de leitura.
+const ehLocal = base => /^http:\/\//.test(base) || /\/\/(localhost|127\.|0\.0\.0\.0|\[::1\]|10\.|192\.168\.)/.test(base);
+async function rpc(url, method, params, id, ms = 6000) {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id, method, params }), signal: ctl.signal });
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j) throw new Error(`HTTP ${r.status}`);
+    if (j.error) throw new Error(j.error.message);
+    return j.result;
+  } finally { clearTimeout(t); }
+}
+async function testar(room, { local, base }) {
+  const mesa = C.AREA_KEYS.find(k => room.mesas && room.mesas[k] && room.mesas[k].active) || C.AREA_KEYS[0];
+  const tk = tokenPara(room, mesa, null, 'b');
+  const passos = [];
+  try { abrir(tk, 'b'); passos.push({ nome: 'Link assinado da mesa', ok: true, msg: 'aceito pelo servidor' }); }
+  catch (e) { passos.push({ nome: 'Link assinado da mesa', ok: false, msg: e.message }); }
+  const url = `${local}/mcp/${tk}`;
+  try {
+    const ini = await rpc(url, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'teste-mediador', version: '1' } }, 1);
+    passos.push({ nome: 'Handshake MCP (initialize)', ok: true, msg: `${ini.serverInfo.title} · protocolo ${ini.protocolVersion}` });
+    const lista = await rpc(url, 'tools/list', {}, 2);
+    passos.push({ nome: 'Ferramentas disponíveis', ok: lista.tools.length === FERRAMENTAS.length, msg: `${lista.tools.length}: ${lista.tools.map(f => f.name).join(', ')}` });
+    const ctx = await rpc(url, 'tools/call', { name: 'ler_contexto', arguments: {} }, 3);
+    const txt = (ctx.content && ctx.content[0] && ctx.content[0].text) || '';
+    passos.push({ nome: 'Leitura do contexto (ler_contexto)', ok: !ctx.isError && txt.length > 0, msg: ctx.isError ? txt : `${txt.length} caracteres da Mesa ${C.AREAS[mesa].n}` });
+  } catch (e) { passos.push({ nome: 'Handshake MCP (initialize)', ok: false, msg: e.message }); }
+  let publico;
+  if (ehLocal(base)) {
+    const semHttps = /^http:\/\//.test(base) && !/\/\/(localhost|127\.|0\.0\.0\.0|\[::1\]|10\.|192\.168\.)/.test(base);
+    publico = { nome: 'Acesso pela internet', ok: false, aviso: true, msg: semHttps
+      ? `O jogo responde em ${base}, sem HTTPS. As IAs na nuvem exigem HTTPS para o conector; publique com certificado ou use o pacote.`
+      : 'Este endereço é local. ChatGPT, Claude, Gemini e Grok conectam a partir dos servidores deles e não alcançam este computador. Use o jogo publicado (HTTPS) ou o pacote de contexto.' };
+  }
+  else {
+    try { await rpc(`${base}/mcp/${tk}`, 'ping', {}, 4, 8000); publico = { nome: 'Acesso pela internet', ok: true, msg: `${base} responde em HTTPS` }; }
+    catch (e) { publico = { nome: 'Acesso pela internet', ok: false, aviso: true, msg: `Não confirmei pelo endereço público (${e.message}). O teste interno passou; confira se o domínio está no ar.` }; }
+  }
+  passos.push(publico);
+  const essenciais = passos.filter(p => !p.aviso);
+  return { ok: essenciais.every(p => p.ok), publicoOk: !!publico.ok, passos, mesa, enderecoTeste: `${base}/mcp/${tk}` };
+}
+
+module.exports = { testar, tokenPara, abrir, linksDe, pacote, arquivosDaMesa, lerArquivo, criarRascunho, revisar, publicar, inboxPublico, inboxDe, infoDecisao, mcp, marcarConexao, FERRAMENTAS };
