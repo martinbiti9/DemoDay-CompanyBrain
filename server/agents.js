@@ -8,6 +8,9 @@ const crypto = require('crypto');
 const C = require('./content');
 const llm = require('./llm');
 const store = require('./store');
+const Motor = require('./cenarioMotor');
+const Mo = { de: room => require('./modelo').de(room) }; // sob demanda: evita ciclo de módulos
+const AR = (room, k) => Mo.de(room).AREAS[k];
 
 const P = C.PARAMS;
 let game = null;
@@ -72,6 +75,8 @@ const LIVRE = {
 
 // ---------------- plano de cada etapa (análise, decisão e arquivos) ----------------
 function planejar(room, st, k, ins) {
+  // Cenários (Fábrica de software, Área em foco...): o agente segue o gabarito do cenário.
+  if (Mo.de(room).tipo === 'cenario') return Motor.planoAgente(room, Mo.de(room), st, k, ins);
   const a = A(k);
   const os = pedidosBase(room);
   const fonte = ['00_Conhecimento/Manual_AfroConnect.md', ...(ins.ler || []).map(l => `${(k === l.area ? a : (C.AREAS[l.area] || C.CEO_AREA)).pasta}/${l.nome}`)].join('; ');
@@ -307,7 +312,7 @@ function planejar(room, st, k, ins) {
 
 // Texto do documento pela IA configurada (opcional). O registro de pedidos nunca vem da IA: é calculado.
 const SISTEMA_AGENTE = [
-  'Você é o agente de IA que opera uma mesa do business game The AI First Company (empresa fictícia AfroConnect) quando a mesa não tem pessoas.',
+  'Você é o agente de IA que opera uma mesa do business game The AI First Company (empresa fictícia {{empresa}}) quando a mesa não tem pessoas.',
   'Você escreve o documento de trabalho que a mesa salvaria no Company Brain: claro, específico e útil para a próxima rodada, como faria um profissional experiente da área.',
   'Use os números das fontes e do Manual; quando precisar de um dado que não existe, crie um dado sintético plausível e coerente com o que já está registrado, sem contradizer nenhuma fonte.',
   'Responda só com o conteúdo do arquivo pedido, em português do Brasil e markdown simples, até 20 linhas, sem travessão (—).',
@@ -317,16 +322,16 @@ async function textoPorIA(room, k, st, ins, decisaoTxt, arq) {
   if (adminConfig.getAiOverrides().agentAiText === false) return null;
   if (!llm.enabled() || /registro/i.test(arq.nome)) return null;
   const prompts = ins.prompts.map(p => p.texto.split(C.DEC_TAG).join(decisaoTxt)).join('\n\n');
-  const pedido = `${prompts}\n\nCONTEXTO DO COMPANY BRAIN:\n${game.contextFor(room, k).slice(0, 9000)}\n\nVocê é o agente de IA que opera a mesa ${A(k).nome}, sem pessoas. Escreva somente o conteúdo do arquivo "${arq.nome}" em markdown, em português, até 20 linhas, com dados sintéticos coerentes com as fontes. Sem travessão longo. Termine com as linhas "aprendizado:" e "fonte:".`;
+  const pedido = `${prompts}\n\nCONTEXTO DO COMPANY BRAIN:\n${game.contextFor(room, k).slice(0, 9000)}\n\nVocê é o agente de IA que opera a mesa ${AR(room, k).nome}, sem pessoas. Escreva somente o conteúdo do arquivo "${arq.nome}" em markdown, em português, até 20 linhas, com dados sintéticos coerentes com as fontes. Sem travessão longo. Termine com as linhas "aprendizado:" e "fonte:".`;
   try {
-    let sysPrompt = adminConfig.getPrompt('agente', require('./scenarios').varsDe(room)) || SISTEMA_AGENTE;
+    let sysPrompt = adminConfig.getPrompt('agente', require('./scenarios').varsDe(room)) || SISTEMA_AGENTE.replace('{{empresa}}', Mo.de(room).empresa.nome);
     sysPrompt = sysPrompt
-      .replace(/\{\{areaNome\}\}/g, A(k).nome)
-      .replace(/\{\{papel\}\}/g, `Mesa ${A(k).n}`)
+      .replace(/\{\{areaNome\}\}/g, AR(room, k).nome)
+      .replace(/\{\{papel\}\}/g, `Mesa ${AR(room, k).n}`)
       .replace(/\{\{contexto\}\}/g, st ? `${st.rodada} · ${st.titulo}` : '');
     const t = await llm.ask(pedido, { perfil: 'agente', systemInstruction: sysPrompt });
     if (!t || t.length < 40) return null;
-    return [`# ${arq.nome.replace(/\.md$/, '')}`, autor(k, `IA ${llm.info()}`), '', t.replace(/—/g, ',')].join('\n') + '\n';
+    return [`# ${arq.nome.replace(/\.md$/, '')}`, `autor: agente IA da Mesa ${AR(room, k).n} ${AR(room, k).nome} (IA ${llm.info()} · dados sintéticos)`, '', t.replace(/—/g, ',')].join('\n') + '\n';
   } catch (e) { return null; }
 }
 
@@ -336,7 +341,7 @@ function registrar(room, k, passo, text) {
   const ag = estado(room, k);
   if (!ag) return;
   ag.passo = passo; ag.atividade.push({ at: now(), passo, text }); ag.atividade = ag.atividade.slice(-12);
-  game.log(room, 'agente', `${A(k).nome} (agente IA): ${text}`, k);
+  game.log(room, 'agente', `${AR(room, k).nome} (agente IA): ${text}`, k);
   store.save(); changed(room);
 }
 function ativo(room, k, token, stageId) {
@@ -357,7 +362,7 @@ async function trabalhar(room, k, token, stageId, atraso) {
   if (!(await esperar(room, k, token, stageId, atraso))) return;
   // 1. Ler
   const fontes = game.fontesStatus(room, st, k);
-  const carta = ins.carta ? C.CARTAS[ins.carta] : null;
+  const carta = ins.carta ? Mo.de(room).CARTAS[ins.carta] : null;
   const faltam = fontes.filter(f => !f.ok);
   registrar(room, k, 'Lendo', [carta ? `leu a carta "${carta.titulo}"` : st.extra ? `leu a situação "${st.extra.titulo}"` : 'leu as orientações da etapa',
     fontes.length ? `e ${fontes.length - faltam.length} de ${fontes.length} fonte(s) de rodadas anteriores` : ''].filter(Boolean).join(' ') + (faltam.length ? `. Fonte ausente: ${faltam.map(f => f.nome).join(', ')}; segue com a regra do Manual` : '') + '.');
@@ -392,7 +397,7 @@ async function trabalhar(room, k, token, stageId, atraso) {
     const existente = jaExiste(arq.nome);
     if (existente) { mantidos.push(existente.name); continue; }
     const viaIA = await textoPorIA(room, k, st, ins, decTxt, arq);
-    const caminho = `${A(k).pasta}/${arq.nome}`;
+    const caminho = `${AR(room, k).pasta}/${arq.nome}`;
     try {
       await game.writeBrain(room, caminho, viaIA || arq.texto);
       room.agentFiles[caminho] = { area: k, stage: stageId, at: now(), ia: !!viaIA };
@@ -423,23 +428,23 @@ function iniciar(room, k, ordem) {
 }
 
 function aoIniciarEtapa(room) {
-  C.AREA_KEYS.filter(k => room.mesas[k].active && room.mesas[k].agente).forEach((k, i) => iniciar(room, k, i));
+  Mo.de(room).AREA_KEYS.filter(k => room.mesas[k] && room.mesas[k].active && room.mesas[k].agente).forEach((k, i) => iniciar(room, k, i));
 }
 
 // O mediador troca o operador de uma mesa (pessoas ou agente). Ligar o agente no meio da etapa faz ele trabalhar nela.
 function definirOperador(room, k, agente) {
-  if (!C.AREA_KEYS.includes(k)) throw new Error('Mesa inválida');
+  if (!Mo.de(room).AREA_KEYS.includes(k)) throw new Error('Mesa inválida');
   room.mesas[k].agente = !!agente;
   if (agente) room.mesas[k].active = true;
   const ag = estado(room, k);
   if (!agente && ag) { ag.token = null; if (ag.estado === 'trabalhando') ag.estado = 'parado'; }
-  game.log(room, 'agente', agente ? `${A(k).nome} passou a ser operada por um agente IA` : `${A(k).nome} voltou para as pessoas da mesa`, k);
+  game.log(room, 'agente', agente ? `${AR(room, k).nome} passou a ser operada por um agente IA` : `${AR(room, k).nome} voltou para as pessoas da mesa`, k);
   if (agente) iniciar(room, k, 0);
   store.save();
 }
 
 function publico(room) {
-  return Object.fromEntries(C.AREA_KEYS.filter(k => room.mesas[k].agente).map(k => {
+  return Object.fromEntries(Mo.de(room).AREA_KEYS.filter(k => room.mesas[k] && room.mesas[k].agente).map(k => {
     const ag = (room.agentes || {})[k];
     return [k, ag ? { estado: ag.estado, passo: ag.passo, stage: ag.stage, atividade: ag.atividade.slice(-5) } : { estado: 'aguardando', passo: 'Aguardando a próxima etapa', stage: null, atividade: [] }];
   }));
@@ -451,7 +456,7 @@ function init(opts) {
   game.setAgentesPublico(publico);
   // Depois de reiniciar o servidor, agentes que estavam no meio do trabalho retomam a etapa atual.
   for (const room of store.rooms.values()) {
-    C.AREA_KEYS.forEach(k => { const ag = (room.agentes || {})[k]; if (ag && ag.estado === 'trabalhando') { ag.estado = 'interrompido'; } });
+    Object.keys(room.agentes || {}).forEach(k => { const ag = room.agentes[k]; if (ag && ag.estado === 'trabalhando') { ag.estado = 'interrompido'; } });
     if (room.game && room.game.status === 'running') aoIniciarEtapa(room);
   }
 }

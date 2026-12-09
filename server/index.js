@@ -25,6 +25,7 @@ const agents = require('./agents');
 const oauth = require('./oauth');
 const llm = require('./llm');
 const C = require('./content');
+const Mo = require('./modelo');
 const { allowAbsolute, LOCAL_BASE, makeProvider } = require('./providers');
 const adminConfig = require('./adminConfig');
 const adminAuth = require('./adminAuth');
@@ -166,7 +167,7 @@ app.get('/b/:token', async (req, res) => {
     const texto = Cx.pacote(room, mesa, pessoa, game, baseDe(req));
     res.set('Cache-Control', 'no-store'); res.set('X-Robots-Tag', 'noindex, nofollow'); res.set('Referrer-Policy', 'no-referrer');
     if (req.query.formato === 'json') return res.json({ mesa, arquivos: Cx.arquivosDaMesa(room, mesa), pacote: texto });
-    if (req.query.download) res.set('Content-Disposition', `attachment; filename="Pacote de contexto Mesa ${C.AREAS[mesa].n}.md"`);
+    if (req.query.download) res.set('Content-Disposition', `attachment; filename="Pacote de contexto Mesa ${Mo.de(room).AREAS[mesa].n}.md"`);
     res.type('text/markdown; charset=utf-8').send(texto);
     broadcast(room);
   } catch (e) { res.status(e.status || 400).type('text/plain; charset=utf-8').send(e.message); }
@@ -220,9 +221,12 @@ app.post('/api/rooms', (req, res) => {
   const scenarioId = String(req.body.scenarioId || 'afroconnect');
   const sc = Scen.porId(scenarioId);
   if (!sc || !sc.publico) return res.status(400).json({ erro: 'Cenário não disponível' });
-  if (!sc.jogavel) return res.status(400).json({ erro: `O cenário ${sc.nome} passou no ensaio, mas o motor de rodadas ainda não roda ele. Use a AfroConnect.` });
-  const room = store.createRoom({ name: req.body.name, areas: req.body.areas, agentes: req.body.agentes, planB: req.body.planB });
+  if (!sc.jogavel) return res.status(400).json({ erro: `O cenário ${sc.nome} ainda não passou no ensaio dos agentes. Escolha outro cenário.` });
+  const room = store.createRoom({ name: req.body.name, areas: req.body.areas, agentes: req.body.agentes, planB: req.body.planB, scenarioId: sc.id });
   room.scenarioId = sc.id; room.companyName = sc.empresa.nome; room.companyType = sc.empresa.tipo;
+  // Participação escolhida na criação (um aparelho por mesa ou cada pessoa no seu), dentro dos limites do jogo.
+  const lim = req.body.limites && typeof req.body.limites === 'object' ? req.body.limites : {};
+  room.limites = P.limitesDe({ limites: { pessoasPorMesa: Number(lim.pessoasPorMesa), iasPorMesa: Number(lim.iasPorMesa), pessoasPorSala: Number(lim.pessoasPorSala) } });
   Cond.configurarDirecao(room, { nome: sc.direcao.nome, substituta: sc.direcao.substituta, segunda: sc.direcao.segunda });
   if (req.body.direcao && typeof req.body.direcao === 'object') {
     try { Cond.configurarDirecao(room, { nome: req.body.direcao.nome, substituta: req.body.direcao.substituta, segunda: req.body.direcao.segunda }); } catch { /* configuração opcional */ }
@@ -350,7 +354,7 @@ app.post('/api/rooms/:id/gdrive/connect', async (req, res) => {
   if (!room) return res.status(403).json({ ok: false, erro: 'Ação permitida só ao mediador' });
   const token = extractBearerToken(req);
   if (!token) return res.status(401).json({ ok: false, erro: 'Token OAuth do Google Drive ausente. Clique em "Conectar com Google Drive".' });
-  const rootName = String((req.body && req.body.rootName) || '').trim().slice(0, 120) || `Company Brain AfroConnect - ${room.name}`;
+  const rootName = String((req.body && req.body.rootName) || '').trim().slice(0, 120) || `Company Brain ${room.companyName || 'AfroConnect'} - ${room.name}`;
   const rootId = String((req.body && req.body.rootId) || '').trim().slice(0, 160);
   if (rootId && !/^[a-zA-Z0-9_-]{8,160}$/.test(rootId)) {
     return res.status(400).json({ ok: false, erro: 'ID de pasta do Google Drive inválido.' });
@@ -455,7 +459,7 @@ app.get('/auth/:kind/start', (req, res) => {
   if (!room) return res.status(403).send('Sala ou chave inválida');
   const nonce = crypto.randomBytes(16).toString('hex');
   const rootId = String(req.query.rootId || '').trim();
-  room._oauth = { nonce, kind, rootName: String(req.query.rootName || '').slice(0, 80) || `Company Brain AfroConnect - ${room.name}`, rootId: /^[a-zA-Z0-9_-]{8,160}$/.test(rootId) ? rootId : '' };
+  room._oauth = { nonce, kind, rootName: String(req.query.rootName || '').slice(0, 80) || `Company Brain ${room.companyName || 'AfroConnect'} - ${room.name}`, rootId: /^[a-zA-Z0-9_-]{8,160}$/.test(rootId) ? rootId : '' };
   res.redirect(oauth.authUrl(kind, `${room.id}.${nonce}`));
 });
 app.get('/auth/:kind/callback', async (req, res) => {
@@ -541,9 +545,9 @@ function summarizeActiveRoomsForAdmin() {
   for (const r of store.rooms.values()) {
     const st = game.stage(r);
     const k = (r.derived && r.derived.kpis) || {};
-    const mesasOnline = C.AREA_KEYS.reduce((s, areaKey) => s + ((r._presence && r._presence[areaKey]) || 0), 0);
+    const mesasOnline = Mo.de(r).AREA_KEYS.reduce((s, areaKey) => s + ((r._presence && r._presence[areaKey]) || 0), 0);
     const onlineTotal = mesasOnline + ((r._presence && r._presence.telao) || 0) + ((r._presence && r._presence.owner) || 0);
-    const agentesAtivos = C.AREA_KEYS.filter(areaKey => r.mesas && r.mesas[areaKey] && r.mesas[areaKey].agente).length;
+    const agentesAtivos = Mo.de(r).AREA_KEYS.filter(areaKey => r.mesas && r.mesas[areaKey] && r.mesas[areaKey].agente).length;
     const filesCount = (r.brain && r.brain.files && r.brain.files.length) || 0;
     list.push({
       id: r.id,
@@ -580,7 +584,7 @@ function summarizeActiveRoomsForAdmin() {
       },
       codes: {
         telao: r.telaoCode,
-        mesas: Object.fromEntries(C.AREA_KEYS.map(ak => [ak, r.mesas[ak] ? r.mesas[ak].code : ''])),
+        mesas: Object.fromEntries(Mo.de(r).AREA_KEYS.map(ak => [ak, r.mesas[ak] ? r.mesas[ak].code : ''])),
       },
     });
   }
@@ -1138,7 +1142,7 @@ io.on('connection', socket => {
   socket.on('admin:seed', ownerOnly(async room => { await game.seed(room); }));
   socket.on('admin:areas', ownerOnly(async (room, p) => {
     // Desmarcar uma mesa desliga o agente dela: a mesa fica inativa e recebe os dados sintéticos automáticos.
-    C.AREA_KEYS.forEach(k => { if (typeof p[k] === 'boolean') { if (!p[k] && room.mesas[k].agente) agents.definirOperador(room, k, false); room.mesas[k].active = p[k]; } });
+    Mo.de(room).AREA_KEYS.forEach(k => { if (typeof p[k] === 'boolean') { if (!p[k] && room.mesas[k].agente) agents.definirOperador(room, k, false); room.mesas[k].active = p[k]; } });
     store.save();
     if (['running', 'paused'].includes(room.game.status) && room.storage.connected) {
       await game.generateSyntheticForStage(room);
@@ -1165,7 +1169,7 @@ io.on('connection', socket => {
     return { ai };
   }));
   socket.on('admin:decisions', ownerOnly(async (room, p) => { await game.recordDecisions(room, p.rows); }));
-  socket.on('admin:spotlight', ownerOnly(async (room, p) => { room.game.spotlight = C.AREA_KEYS.includes(p.area) ? p.area : null; room.game.spotlightAt = Date.now(); store.save(); }));
+  socket.on('admin:spotlight', ownerOnly(async (room, p) => { room.game.spotlight = Mo.de(room).AREA_KEYS.includes(p.area) ? p.area : null; room.game.spotlightAt = Date.now(); store.save(); }));
   socket.on('admin:planB', ownerOnly(async (room, p) => { room.game.planB = !!p.on; store.save(); }));
   socket.on('admin:operador', ownerOnly(async (room, p) => agents.definirOperador(room, p.area, !!p.agente)));
   socket.on('admin:telaoGrafo', ownerOnly(async (room, p) => { room.game.telaoGrafo = !!p.on; store.save(); }));

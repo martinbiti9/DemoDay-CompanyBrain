@@ -74,7 +74,7 @@ test('validação aponta os erros do teste de mesa', () => {
   assert.match(S.validar(sc3).erros.join(), /2 a 8 mesas/);
 });
 
-test('biblioteca: só o admin publica, só cenário ensaiado fica público, criar sala aceita só cenário jogável', async (t) => {
+test('biblioteca: exemplos nascem públicos e jogáveis, só o admin esconde ou publica, só cenário ensaiado fica público', async (t) => {
   adminConfig.resetForTests();
   adminAuth.setTokenVerifierForTests(async token => {
     if (token === 'adm') return { uid: 'a', email: 'martin@biti9.com.br', name: 'Martin', email_verified: true };
@@ -84,19 +84,24 @@ test('biblioteca: só o admin publica, só cenário ensaiado fica público, cria
   const srv = app.listen(0); t.after(() => { srv.close(); io.close(); adminConfig.resetForTests(); });
   const base = `http://127.0.0.1:${srv.address().port}`;
   const req = (path, opts = {}, tk = 'adm') => fetch(base + path, { ...opts, headers: { 'content-type': 'application/json', ...(tk ? { Authorization: `Bearer ${tk}` } : {}) } });
-  assert.deepEqual((await (await fetch(base + '/api/cenarios')).json()).cenarios.map(c => c.id), ['afroconnect'], 'exemplos nascem privados');
+  const iniciais = (await (await fetch(base + '/api/cenarios')).json()).cenarios;
+  assert.deepEqual(iniciais.map(c => [c.id, c.jogavel, c.modo]), [['afroconnect', true, 'empresa'], ['sankofa', true, 'empresa'], ['ubuntu-pay', true, 'fabrica'], ['grio', true, 'area']], 'um exemplo por modo de jogo, todos jogáveis');
+  assert.equal(iniciais.find(c => c.id === 'grio').mesasDet.length, 8);
   assert.equal((await req('/api/admin/cenarios', {}, 'usr')).status, 403);
-  assert.equal((await req('/api/admin/cenarios/sankofa/publico', { method: 'PUT', body: JSON.stringify({ publico: true }) }, 'usr')).status, 403, 'usuário comum não publica');
+  assert.equal((await req('/api/admin/cenarios/sankofa/publico', { method: 'PUT', body: JSON.stringify({ publico: false }) }, 'usr')).status, 403, 'usuário comum não esconde');
+  assert.equal((await req('/api/admin/cenarios/sankofa/publico', { method: 'PUT', body: JSON.stringify({ publico: false }) })).status, 200, 'o admin esconde um exemplo');
   const lista = (await (await req('/api/admin/cenarios')).json()).cenarios;
   assert.equal(lista.length, 4); assert.ok(lista.every(c => c.validacao.ok && c.ensaio));
   const det = await (await req('/api/admin/cenarios/ubuntu-pay')).json();
   assert.equal(det.cenario.direcao.nome, 'Gestor de produto'); assert.ok(det.ensaio.passos.length > 10);
-  assert.equal((await req('/api/admin/cenarios/sankofa/publico', { method: 'PUT', body: JSON.stringify({ publico: true }) })).status, 200);
   const pub = (await (await fetch(base + '/api/cenarios')).json()).cenarios;
-  assert.deepEqual(pub.map(c => [c.id, c.jogavel]), [['afroconnect', true], ['sankofa', false]]);
-  // Criar sala: Sankofa ainda não roda no motor; privado é recusado; AfroConnect leva direção e substituta do cenário
+  assert.deepEqual(pub.map(c => c.id), ['afroconnect', 'ubuntu-pay', 'grio']);
+  // Criar sala: escondido é recusado; os outros cenários criam a sala com as mesas deles
   assert.equal((await fetch(base + '/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ scenarioId: 'sankofa' }) })).status, 400);
-  assert.equal((await fetch(base + '/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ scenarioId: 'grio' }) })).status, 400);
+  const salaGrio = await (await fetch(base + '/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ scenarioId: 'grio', areas: ['mkt', 'sdr'], limites: { pessoasPorMesa: 1 } }) })).json();
+  assert.equal(salaGrio.persist.scenarioId, 'grio'); assert.equal(Object.keys(salaGrio.persist.mesas).length, 8);
+  assert.equal(salaGrio.persist.limites.pessoasPorMesa, 1);
+  assert.equal((await req('/api/admin/cenarios/sankofa/publico', { method: 'PUT', body: JSON.stringify({ publico: true }) })).status, 200, 'o admin publica de novo');
   const sala = await (await fetch(base + '/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Com cenário' }) })).json();
   assert.equal(sala.persist.scenarioId, 'afroconnect'); assert.equal(sala.persist.companyName, 'AfroConnect');
   assert.equal(sala.persist.game.direcao.substituta, 'fin');

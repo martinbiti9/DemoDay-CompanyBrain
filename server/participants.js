@@ -3,6 +3,7 @@
 // liderança substituta e confirmação da IA pelo próprio registro de check-in.
 const crypto = require('crypto');
 const C = require('./content');
+const Mo = { de: room => require('./modelo').de(room) }; // carregado sob demanda: evita ciclo com scenarios.js
 
 const PAPEIS = [
   { id: 'lider', nome: 'Líder', resumo: 'Conduz a mesa e envia a decisão' },
@@ -19,6 +20,12 @@ const FUNCOES_IA = [
 ];
 const IAS = ['ChatGPT', 'Gemini', 'Claude', 'Grok', 'Muse', 'DeepSeek', 'Manus', 'Copilot', 'Outra'];
 const LIMITES = { pessoasPorMesa: 8, iasPorMesa: 4, pessoasPorSala: 40 };
+// Limites da sala (escolhidos na criação), sempre dentro dos limites do jogo.
+function limitesDe(room) {
+  const l = (room && room.limites) || {};
+  const fx = (v, max) => (Number.isInteger(v) && v >= 1 ? Math.min(v, max) : max);
+  return { pessoasPorMesa: fx(l.pessoasPorMesa, LIMITES.pessoasPorMesa), iasPorMesa: fx(l.iasPorMesa, LIMITES.iasPorMesa), pessoasPorSala: fx(l.pessoasPorSala, LIMITES.pessoasPorSala) };
+}
 const toleranciaLider = () => Number(process.env.LIDER_TOLERANCIA_MS || 120000);
 
 const now = () => Date.now();
@@ -86,6 +93,7 @@ function validarCheckin(room, mesa, p, existenteId) {
   }
   if (!papeis.length) throw new Error('Escolha pelo menos um papel');
   const outros = daMesa(room, mesa).filter(x => x.id !== existenteId);
+  const LIM = limitesDe(room);
   if (papeis.includes('lider')) {
     const lider = outros.find(x => x.papeis.includes('lider'));
     if (lider) throw new Error(`A mesa já tem Líder: ${primeiroNome(lider.nome)}. Escolha outro papel; a liderança pode ser assumida se a Líder ficar ausente.`);
@@ -93,11 +101,11 @@ function validarCheckin(room, mesa, p, existenteId) {
   if (ia) {
     const ocupada = outros.find(x => x.ia && x.ia.funcao === ia.funcao);
     if (ocupada) throw new Error(`A função ${nomeFuncao(ia.funcao)} já é exercida por ${ocupada.ia.nome}, pilotada por ${primeiroNome(ocupada.nome)}`);
-    if (outros.filter(x => x.ia).length >= LIMITES.iasPorMesa) throw new Error(`A mesa já tem ${LIMITES.iasPorMesa} IAs conectadas`);
+    if (outros.filter(x => x.ia).length >= LIM.iasPorMesa) throw new Error(`A mesa já tem ${LIM.iasPorMesa} ${LIM.iasPorMesa === 1 ? 'IA conectada' : 'IAs conectadas'}`);
   }
   if (!existenteId) {
-    if (outros.length >= LIMITES.pessoasPorMesa) throw new Error(`A mesa já tem ${LIMITES.pessoasPorMesa} pessoas`);
-    if (Object.keys(room.participants).length >= LIMITES.pessoasPorSala) throw new Error(`A sala chegou ao limite de ${LIMITES.pessoasPorSala} pessoas`);
+    if (outros.length >= LIM.pessoasPorMesa) throw new Error(LIM.pessoasPorMesa === 1 ? 'Esta sala joga com um aparelho por mesa: a mesa já tem o seu' : `A mesa já tem ${LIM.pessoasPorMesa} pessoas`);
+    if (Object.keys(room.participants).length >= LIM.pessoasPorSala) throw new Error(`A sala chegou ao limite de ${LIM.pessoasPorSala} pessoas`);
   }
   return { nome, contato, papeis, ia };
 }
@@ -107,7 +115,7 @@ const nomePapel = id => (PAPEIS.find(f => f.id === id) || { nome: id }).nome;
 // Check-in: cria a pessoa ou, com o mesmo nome e contato, devolve a pessoa que já estava na mesa.
 function checkin(room, mesa, p = {}) {
   ensure(room);
-  if (!C.AREAS[mesa]) throw new Error('Mesa inválida');
+  if (!Mo.de(room).AREAS[mesa]) throw new Error('Mesa inválida');
   const contato = normalizaContato(p.contato);
   const hash = contato ? hashContato(room, contato.valor) : null;
   const nomeLimpo = limpa(p.nome, 60).toLowerCase();
@@ -137,7 +145,8 @@ function declararIA(room, mesa, pid, { ia, funcao } = {}) {
   const outros = daMesa(room, mesa).filter(x => x.id !== pid);
   const ocupada = outros.find(x => x.ia && x.ia.funcao === funcao);
   if (ocupada) throw new Error(`A função ${nomeFuncao(funcao)} já é exercida por ${ocupada.ia.nome}, pilotada por ${primeiroNome(ocupada.nome)}`);
-  if (!pessoa.ia && outros.filter(x => x.ia).length >= LIMITES.iasPorMesa) throw new Error(`A mesa já tem ${LIMITES.iasPorMesa} IAs conectadas`);
+  const LIM = limitesDe(room);
+  if (!pessoa.ia && outros.filter(x => x.ia).length >= LIM.iasPorMesa) throw new Error(`A mesa já tem ${LIM.iasPorMesa} ${LIM.iasPorMesa === 1 ? 'IA conectada' : 'IAs conectadas'}`);
   const mesma = pessoa.ia && pessoa.ia.nome === nomeIa && pessoa.ia.funcao === funcao;
   if (!mesma) pessoa.ia = { nome: nomeIa, funcao, confirmada: false, confirmadaEm: null, conexao: null, motivo: null, declaradaEm: now() };
   if (!pessoa.papeis.includes('piloto')) pessoa.papeis.push('piloto');
@@ -197,7 +206,7 @@ function assumirLideranca(room, mesa, pid, ctx = {}) {
 
 // Confirmação da IA: o registro de check-in prova leitura (código do Manual), formato (cabeçalho do registro) e chave (mesa).
 function textoCheckinIA(room, mesa, pessoa) {
-  const a = C.AREAS[mesa];
+  const a = Mo.de(room).AREAS[mesa];
   return [
     `CHECK-IN DA IA · MESA ${a.n} ${a.nome.toUpperCase()}`,
     `Você é a IA ${pessoa.ia.nome}, com a função ${nomeFuncao(pessoa.ia.funcao)} na Mesa ${a.n} (${a.nome}), pilotada por ${primeiroNome(pessoa.nome)}.`,
@@ -212,10 +221,10 @@ function textoCheckinIA(room, mesa, pessoa) {
 }
 
 function validarCheckinIA(room, mesa, texto) {
-  const a = C.AREAS[mesa];
+  const a = Mo.de(room).AREAS[mesa];
   const t = String(texto || '');
   const checks = [
-    { id: 'leitura', nome: 'Leu a fonte', ok: t.toUpperCase().includes(C.CODE), msg: `cita o código do Manual ${C.CODE}` },
+    { id: 'leitura', nome: 'Leu a fonte', ok: t.toUpperCase().includes(Mo.de(room).CODE), msg: `cita o código do Manual ${Mo.de(room).CODE}` },
     { id: 'formato', nome: 'Formato certo', ok: t.split(/\r?\n/).some(l => l.replace(/\s/g, '').toLowerCase().startsWith(a.colunas.join(';').toLowerCase())), msg: `traz o cabeçalho do registro: ${a.colunas.join(';')}` },
     { id: 'chave', nome: 'Chave e origem', ok: new RegExp(`mesa\\s*${a.n}\\b`, 'i').test(t) || t.toLowerCase().includes(a.nome.toLowerCase()), msg: `identifica a Mesa ${a.n} (${a.nome})` },
   ];
@@ -241,8 +250,8 @@ function confirmarIA(room, mesa, pid, texto, via = 'colado') {
   return { ...r, participante: publico(p) };
 }
 
-function nomeArquivoCheckinIA(mesa, pessoa) {
-  const a = C.AREAS[mesa];
+function nomeArquivoCheckinIA(mesa, pessoa, room) {
+  const a = (room ? Mo.de(room) : C).AREAS[mesa];
   return `00 - Check-in Mesa ${a.n} · ${pessoa.ia.nome} ${nomeFuncao(pessoa.ia.funcao)}.md`.replace(/[\\/:*?"<>|]+/g, '');
 }
 
@@ -302,7 +311,7 @@ function aplicarRetencao(room, agora = Date.now()) {
 }
 
 module.exports = {
-  PAPEIS, FUNCOES_IA, IAS, LIMITES, ensure, checkin, porToken, marcarPresenca, liderDe, podeDecidir, motivoParaAssumir, assumirLideranca,
+  PAPEIS, FUNCOES_IA, IAS, LIMITES, limitesDe, ensure, checkin, porToken, marcarPresenca, liderDe, podeDecidir, motivoParaAssumir, assumirLideranca,
   declararIA, textoCheckinIA, validarCheckinIA, confirmarIA, nomeArquivoCheckinIA, proporDecisao, propostaDe, limparProposta, podeValidar,
   resumoMesa, publico, primeiroNome, nomeFuncao, nomePapel, registrarSelo, temCheckin, daMesa, paraPersistir, toleranciaLider, aplicarRetencao,
 };

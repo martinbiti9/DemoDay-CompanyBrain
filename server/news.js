@@ -13,6 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const C = require('./content');
+const Mo = { de: room => require('./modelo').de(room) }; // carregado sob demanda: evita ciclo com scenarios.js
 const llm = require('./llm');
 const store = require('./store');
 const { makeProvider } = require('./providers');
@@ -51,6 +52,16 @@ const BIBLIOTECA = [
   { tipo: 'ruido', titulo: 'Concorrente troca a logomarca e ganha destaque na imprensa', texto: 'A nova identidade visual de uma concorrente rendeu matérias e elogios de designers. Não houve mudança em preço, prazo ou produto.', areas: [] },
 ];
 
+// Reserva para os cenários (Fábrica de software, Área em foco e outras empresas): serve para qualquer negócio.
+const BIBLIOTECA_GERAL = [
+  { tipo: 'contexto', titulo: 'Pessoa-chave recebe proposta da concorrência e boa parte do conhecimento estava só com ela', texto: 'Uma profissional com dez anos de casa recebeu proposta de um concorrente. As regras que ela aplicava todo dia nunca foram registradas em lugar nenhum.', areas: [] },
+  { tipo: 'contexto', titulo: 'Auditoria interna pede a fonte de cada número das decisões do trimestre', texto: 'A auditoria quer saber de onde veio cada número usado nas decisões recentes. Decisões sem registro de origem vão ser refeitas.', areas: [] },
+  { tipo: 'contexto', titulo: 'Aprovação interna parada atrasa uma entrega em duas semanas', texto: 'Um pedido ficou esperando aprovação por quinze dias porque ninguém sabia quem tinha a alçada. O cliente perguntou se o prazo ainda vale.', areas: [] },
+  { tipo: 'contexto', titulo: 'Concorrente lança oferta parecida com prazo menor', texto: 'Um concorrente anunciou a mesma solução com entrega mais rápida. Clientes começam a pedir a mesma condição nas negociações abertas.', areas: [] },
+  { tipo: 'contexto', titulo: 'Cliente grande troca o comprador e pede para rever o que está em aberto', texto: 'O novo comprador quer um resumo com os números de cada item em aberto antes de seguir. Ele pediu tudo por escrito e com a fonte.', areas: [] },
+  { tipo: 'contexto', titulo: 'Juros sobem e o custo de financiar o trabalho em andamento aumenta', texto: 'A taxa básica de juros subiu de novo. Projetos que pagam antes de receber vão custar mais caro.', areas: [] },
+];
+
 // ---------------- Histórico (sem repetir entre partidas e salas) ----------------
 let historico = null;
 const chave = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(w => w.length > 3).slice(0, 8).join(' ');
@@ -82,11 +93,18 @@ function ensure(room) {
   return n;
 }
 
-const ehRodada = st => !!st && (/^r[1-4]$/.test(st.id) || /^ex\d+$/.test(st.id));
+const ehRodada = st => !!st && (/^r\d+$/.test(st.id) || /^ex\d+$/.test(st.id));
+// Nos cenários, a reserva usa as notícias que servem para qualquer empresa (sem kits nem mesas da AfroConnect).
+const ehCenario = room => Mo.de(room).tipo === 'cenario';
+function reservaDe(room) {
+  if (!ehCenario(room)) return BIBLIOTECA;
+  const nome = Mo.de(room).empresa.nome;
+  return [...BIBLIOTECA_GERAL, ...BIBLIOTECA.filter(x => x.tipo === 'ruido')].map(x => ({ ...x, texto: x.texto.split('AfroConnect').join(nome), areas: [] }));
+}
 const limpa = (v, max) => String(v || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 function daBiblioteca(room, st, n) {
-  const ordem = BIBLIOTECA.map((x, i) => ({ x, i, peso: (carregarHistorico().usadas[chave(x.titulo)] || 0) + Math.random() * 1000 }))
+  const ordem = reservaDe(room).map((x, i) => ({ x, i, peso: (carregarHistorico().usadas[chave(x.titulo)] || 0) + Math.random() * 1000 }))
     .filter(o => !(room.news.itens || []).some(it => chave(it.titulo) === chave(o.x.titulo)) && !(room.news.fila || []).some(it => chave(it.titulo) === chave(o.x.titulo)))
     .sort((a, b) => a.peso - b.peso);
   // Uma de contexto e uma de ruído por rodada, quando der.
@@ -98,7 +116,7 @@ function daBiblioteca(room, st, n) {
 // Pede à IA do servidor; com NEWS_BUSCA_ONLINE ligado, busca antes os temas da semana.
 async function daIA(room, st, n) {
   if (!llm.enabled()) return [];
-  const proibidos = (st.cartas || []).map(id => C.CARTAS[id] && C.CARTAS[id].titulo).filter(Boolean);
+  const proibidos = (st.cartas || []).map(id => Mo.de(room).CARTAS[id] && Mo.de(room).CARTAS[id].titulo).filter(Boolean);
   const ja = (room.news.itens || []).concat(room.news.fila || []).map(x => x.titulo);
   let temas = '';
   if (process.env.NEWS_BUSCA_ONLINE === '1' || process.env.NEWS_BUSCA_ONLINE === 'true') {
@@ -106,15 +124,19 @@ async function daIA(room, st, n) {
       temas = await llm.ask('Liste em 5 linhas curtas os temas de economia, varejo, logística, crédito e tecnologia mais comentados nesta semana no Brasil. Só os temas, sem nomes de pessoas.', { tools: [{ googleSearch: {} }], perfil: 'extracao', maxOutputTokens: 400 });
     } catch { temas = ''; }
   }
-  const prompt = `Você escreve notícias SIMULADAS para um jogo de negócios. A empresa do jogo é a AfroConnect, distribuidora de kits para escolas, institutos, lojas e cafés, com as áreas Comercial, Operações, Financeiro e Pós-Vendas.
+  const mm = Mo.de(room);
+  const empresa = mm.tipo === 'cenario'
+    ? `a ${mm.empresa.nome} (${String(mm.empresa.descricao || mm.empresa.setor || '').replace(/\.$/, '')}), com as mesas ${mm.AREA_KEYS.map(k => `${mm.AREAS[k].nome} (${k})`).join(', ')}`
+    : 'a AfroConnect, distribuidora de kits para escolas, institutos, lojas e cafés, com as áreas Comercial, Operações, Financeiro e Pós-Vendas';
+  const prompt = `Você escreve notícias SIMULADAS para um jogo de negócios. A empresa do jogo é ${empresa}.
 Etapa: ${st.titulo}. Escreva ${n} notícias curtas e provocadoras, do tipo que tira o time da zona de conforto (concorrente bateu meta, cliente escolheu o concorrente, colaborador aliciado, entrega atrasada por burocracia interna, juros, frete, regra tributária, avaliação pública ruim...).
 Regras: tudo é ficção; não use nomes de pessoas, empresas ou marcas reais; não anuncie regra nova do jogo; não antecipe estes assuntos da rodada: ${proibidos.join('; ') || 'nenhum'}; não repita estes títulos: ${ja.concat(Object.keys(carregarHistorico().usadas).slice(-40)).join('; ') || 'nenhum'}.
-Misture tipos: "contexto" (pode mudar a leitura dos números) e "ruido" (chama atenção mas não muda nada para a AfroConnect).${temas ? `\nInspire-se nos temas da semana, sem copiar fatos ou nomes:\n${temas}` : ''}
-Responda só JSON: {"noticias":[{"tipo":"contexto|ruido","titulo":"até 110 caracteres","texto":"2 frases, até 320 caracteres","areas":["com|ops|fin|cs"]}]}`;
+Misture tipos: "contexto" (pode mudar a leitura dos números) e "ruido" (chama atenção mas não muda nada para a ${mm.empresa.nome}).${temas ? `\nInspire-se nos temas da semana, sem copiar fatos ou nomes:\n${temas}` : ''}
+Responda só JSON: {"noticias":[{"tipo":"contexto|ruido","titulo":"até 110 caracteres","texto":"2 frases, até 320 caracteres","areas":["${mm.AREA_KEYS.join('|')}"]}]}`;
   const r = await llm.askJson(prompt, { perfil: 'extracao', maxOutputTokens: 1200 });
   const lista = (r && Array.isArray(r.noticias) ? r.noticias : []).map(x => ({
     tipo: x.tipo === 'ruido' ? 'ruido' : 'contexto', titulo: limpa(x.titulo, 120), texto: limpa(x.texto, 360),
-    areas: (Array.isArray(x.areas) ? x.areas : []).filter(a => C.AREA_KEYS.includes(a)), origem: temas ? 'ia-busca' : 'ia',
+    areas: (Array.isArray(x.areas) ? x.areas : []).filter(a => Mo.de(room).AREA_KEYS.includes(a)), origem: temas ? 'ia-busca' : 'ia',
   })).filter(x => x.titulo.length > 12 && x.texto.length > 30 && !jaUsada(room, x.titulo));
   return lista.slice(0, n);
 }
@@ -156,7 +178,7 @@ async function publicar(room, item, game, stageAtual) {
   if (room.storage && room.storage.connected) {
     const tipoNome = { contexto: 'contexto', ruido: 'ruído', regra: 'regra do jogo' }[pub.tipo];
     const nomeArq = `${id} - ${pub.titulo.replace(/[\\/:*?"<>|]+/g, '').slice(0, 70)}.md`;
-    const corpo = `# ${id} · ${pub.titulo}\nNotícia simulada: ficção criada para o jogo, sem relação com fatos ou empresas reais.\n\n${pub.texto}\n\n| Campo | Valor |\n| --- | --- |\n| Tipo | ${tipoNome} |\n| Etapa | ${pub.stageTitulo} |\n| Áreas citadas | ${pub.areas.map(a => C.AREAS[a] ? C.AREAS[a].nome : a).join(', ') || 'todas'} |\n| Publicada em | ${new Date(pub.at).toISOString()} |\n${pub.tipo === 'regra' ? '\nEsta notícia muda uma regra da partida a partir de agora. Citem o código NOT ao usar a regra nas decisões.\n' : '\nAo usar esta notícia numa decisão, citem o código NOT para o time e o mediador saberem de onde veio.\n'}`;
+    const corpo = `# ${id} · ${pub.titulo}\nNotícia simulada: ficção criada para o jogo, sem relação com fatos ou empresas reais.\n\n${pub.texto}\n\n| Campo | Valor |\n| --- | --- |\n| Tipo | ${tipoNome} |\n| Etapa | ${pub.stageTitulo} |\n| Áreas citadas | ${pub.areas.map(a => Mo.de(room).AREAS[a] ? Mo.de(room).AREAS[a].nome : a).join(', ') || 'todas'} |\n| Publicada em | ${new Date(pub.at).toISOString()} |\n${pub.tipo === 'regra' ? '\nEsta notícia muda uma regra da partida a partir de agora. Citem o código NOT ao usar a regra nas decisões.\n' : '\nAo usar esta notícia numa decisão, citem o código NOT para o time e o mediador saberem de onde veio.\n'}`;
     try { await makeProvider(room).writeText(`${PASTA}/${nomeArq}`, corpo); pub.arquivo = `${PASTA}/${nomeArq}`; } catch (e) { game.log(room, 'erro', `Não foi possível gravar a notícia ${id}: ${e.message}`); }
   }
   game.log(room, 'noticia', `Notícia do mercado (${id}): ${pub.titulo}`);
@@ -209,7 +231,7 @@ async function acaoMediador(room, game, p = {}) {
 }
 
 function marcarAberta(room, id, area, quem) {
-  const it = ensure(room).itens.find(x => x.id === id); if (!it || !C.AREA_KEYS.includes(area)) return;
+  const it = ensure(room).itens.find(x => x.id === id); if (!it || !Mo.de(room).AREA_KEYS.includes(area)) return;
   it.abertaPor[area] = Array.from(new Set([...(it.abertaPor[area] || []), quem || 'mesa'])).slice(0, 10);
 }
 // Uma decisão ou rascunho que cita NOT-00X marca a notícia como citada pela mesa.

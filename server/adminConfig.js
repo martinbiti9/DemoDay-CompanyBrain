@@ -459,7 +459,8 @@ function aplicarVars(texto, vars = {}) {
 function getCenarios() { return state.cenarios || { publicos: { afroconnect: true }, custom: {} }; }
 function setCenarioPublico(id, publico, actorEmail = 'admin') {
   state.cenarios = getCenarios();
-  if (publico) state.cenarios.publicos[id] = true; else delete state.cenarios.publicos[id];
+  // Exemplos nascem públicos: esconder um exemplo precisa ficar gravado como "false".
+  if (publico) state.cenarios.publicos[id] = true; else state.cenarios.publicos[id] = false;
   state.updatedAt = Date.now(); state.updatedBy = actorEmail; scheduleSave();
 }
 function salvarCenarioCustom(sc, actorEmail = 'admin') {

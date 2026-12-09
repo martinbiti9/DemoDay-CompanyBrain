@@ -9,6 +9,7 @@
 // - Decisão pelo link: a IA devolve um link; a liderança abre no app e confirma com um toque.
 const crypto = require('crypto');
 const C = require('./content');
+const Mo = { de: room => require('./modelo').de(room) }; // carregado sob demanda: evita ciclo com scenarios.js
 const P = require('./participants');
 const store = require('./store');
 const { makeProvider } = require('./providers');
@@ -51,7 +52,7 @@ function abrir(token, tipo = 'b') {
   if (pl.t !== tipo) throw erro(401, 'Link de outro tipo');
   if (room.game.status === 'ended') throw erro(410, 'O jogo terminou: este link expirou');
   if (now() > pl.e) throw erro(410, 'Link expirado');
-  if (!C.AREA_KEYS.includes(pl.m)) throw erro(401, 'Mesa inválida');
+  if (!Mo.de(room).AREA_KEYS.includes(pl.m)) throw erro(401, 'Mesa inválida');
   const pessoa = pl.p && room.participants && room.participants[pl.p];
   if (pl.p && (!pessoa || pessoa.mesa !== pl.m)) throw erro(401, 'Participante não está mais na mesa');
   if (!limite(token)) throw erro(429, 'Muitas chamadas seguidas. Espere um minuto.');
@@ -123,11 +124,11 @@ async function lerArquivoAsync(room, mesa, caminho, game) {
 }
 
 function pacote(room, mesa, pessoa, game, base = '') {
-  const a = C.AREAS[mesa]; const st = game.stage(room);
-  const ins = st ? C.stageMesa(st, mesa, room.storage) : null;
+  const a = Mo.de(room).AREAS[mesa]; const st = game.stage(room);
+  const ins = st ? Mo.de(room).stageMesa(st, mesa, room.storage) : null;
   const dec = ins && ins.decisao;
   const ia = pessoa && pessoa.ia;
-  const empresa = room.companyName || 'AfroConnect';
+  const empresa = room.companyName || Mo.de(room).empresa.nome;
   const linhas = [
     `# Company Brain · Mesa ${a.n} (${a.nome})`,
     `Empresa: ${empresa} · Sala: ${room.name}`,
@@ -177,7 +178,7 @@ function nomeSeguro(nome, a) {
   return n;
 }
 function criarRascunho(room, mesa, pessoa, { nome, conteudo }, via) {
-  const a = C.AREAS[mesa];
+  const a = Mo.de(room).AREAS[mesa];
   if (!pessoa || pessoa.mesa !== mesa) throw erro(403, 'Faça o check-in na mesa antes');
   if (!pessoa.ia) throw erro(403, 'Só quem declarou uma IA no check-in envia rascunhos');
   if (!pessoa.ia.confirmada) throw erro(403, 'A IA ainda não confirmou o check-in: os rascunhos ficam liberados depois dele');
@@ -207,7 +208,7 @@ const RE_EMAIL = /[\w.+-]+@[\w-]+\.[\w.]+/;
 const RE_CPF = /\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/;
 const RE_FONE = /(?:\+?55\s?)?\(?\b\d{2}\)?\s?9?\d{4}[-\s]?\d{4}\b/;
 function validarGravacao(room, mesa, nome, texto) {
-  const a = C.AREAS[mesa]; const avisos = [];
+  const a = Mo.de(room).AREAS[mesa]; const avisos = [];
   const linhas = String(texto).split(/\r?\n/);
   const cab = linhas.find(l => (l.match(/;/g) || []).length >= 2);
   if (/registro/i.test(nome) || /```registro/.test(texto)) {
@@ -233,7 +234,7 @@ async function decidirGravacao(room, mesa, pid, id, confirmar, motivo, game) {
   const pessoa = room.participants && room.participants[pid];
   if (!pessoa || pessoa.mesa !== mesa) throw erro(403, 'Faça o check-in na mesa antes');
   if (d.pid !== pid) throw erro(403, `Só ${d.autor}, piloto da ${d.ia}, confirma esta gravação`);
-  const a = C.AREAS[mesa]; const relPath = `${a.pasta}/${d.nome}`; const nome = P.primeiroNome(pessoa.nome);
+  const a = Mo.de(room).AREAS[mesa]; const relPath = `${a.pasta}/${d.nome}`; const nome = P.primeiroNome(pessoa.nome);
   if (!confirmar) {
     d.status = 'recusado'; d.motivo = String(motivo || '').slice(0, 300); d.decididoEm = now();
     P.registrarSelo(room, mesa, 'gravacao-recusada', `${nome} recusou a gravação de "${d.nome}" pedida pela ${d.ia}`, { pid });
@@ -259,7 +260,7 @@ function expirarPendencias(room) {
     if (d.status === 'aguarda_piloto' && d.expiraEm && now() > d.expiraEm) {
       d.status = 'expirado'; mudou = true;
       P.registrarSelo(room, d.mesa, 'gravacao-expirada', `A gravação de "${d.nome}" pedida pela ${d.ia} expirou sem confirmação`, { pid: d.pid });
-      auditarBanco(room, { ator: { tipo: 'sistema', nome: 'jogo' }, acao: 'pendencia_expirada', alvo: { path: `${C.AREAS[d.mesa].pasta}/${d.nome}` }, detalhes: { rascunhoId: d.id } });
+      auditarBanco(room, { ator: { tipo: 'sistema', nome: 'jogo' }, acao: 'pendencia_expirada', alvo: { path: `${Mo.de(room).AREAS[d.mesa].pasta}/${d.nome}` }, detalhes: { rascunhoId: d.id } });
     }
   }
   if (mudou) store.save();
@@ -273,7 +274,7 @@ async function reverterArquivo(room, mesa, pid, nomeArquivo, motivo, game) {
   const guardioes = temPapel(room, mesa, 'guardiao'); const lider = P.liderDe(room, mesa);
   const naoPode = guardioes ? !pessoa.papeis.includes('guardiao') : !(lider && lider.id === pid);
   if (P.daMesa(room, mesa).length > 1 && naoPode) throw erro(403, guardioes ? 'Só o Guardião dos dados reverte versões' : 'Sem Guardião na mesa: a liderança reverte');
-  const a = C.AREAS[mesa]; const nome = String(nomeArquivo || '').split('/').pop();
+  const a = Mo.de(room).AREAS[mesa]; const nome = String(nomeArquivo || '').split('/').pop();
   const relPath = `${a.pasta}/${nome}`; const quem = P.primeiroNome(pessoa.nome);
   const r = await DB.reverter(BancoProvider.brainIdDe(room), relPath, null, { ator: { tipo: 'pessoa', nome: quem, pid }, via: 'app', motivo: String(motivo || 'revisão posterior do Guardião').slice(0, 200) });
   for (const d of inboxDe(room, mesa)) if (d.nome === nome && d.status === 'publicado' && !d.revertido) { d.revertido = true; d.revertidoPor = quem; d.revertidoEm = now(); }
@@ -314,7 +315,7 @@ async function publicar(room, mesa, pid, id, game) {
   const naoPode = guardioes ? !pessoa.papeis.includes('guardiao') : !(lider && lider.id === pid);
   if (P.daMesa(room, mesa).length > 1 && naoPode) throw erro(403, guardioes ? 'Só o Guardião dos dados publica' : 'Sem Guardião na mesa: a liderança publica');
   if (!room.storage.connected) throw erro(409, 'O Company Brain não está conectado');
-  const a = C.AREAS[mesa];
+  const a = Mo.de(room).AREAS[mesa];
   const origem = `\n\n---\nOrigem: rascunho da IA ${d.ia} (${P.nomeFuncao(d.funcao)}, piloto ${d.autor}, ${d.via}), aprovado por ${d.revisadoPor}${d.autovalidado ? ' (autovalidado)' : ''}, publicado por ${P.primeiroNome(pessoa.nome)} em ${new Date().toISOString()}.\n`;
   const conteudoFinal = d.texto.replace(/\s+$/, '') + origem;
   const relPath = `${a.pasta}/${d.nome}`;
@@ -329,7 +330,7 @@ async function publicar(room, mesa, pid, id, game) {
 }
 function diffResumo(room, mesa, d) {
   if (d.status !== 'aguarda_piloto') return null;
-  const atual = room._texts && room._texts[`${C.AREAS[mesa].pasta}/${d.nome}`];
+  const atual = room._texts && room._texts[`${Mo.de(room).AREAS[mesa].pasta}/${d.nome}`];
   if (!atual || !atual.text) return { novo: true };
   const a = new Set(atual.text.split('\n')); const b = new Set(d.texto.split('\n'));
   return { novo: false, mais: [...b].filter(l => !a.has(l)).length, menos: [...a].filter(l => !b.has(l) && !/^(---|Origem:)/.test(l)).length };
@@ -342,9 +343,9 @@ function inboxPublico(room, mesa) {
 // ---------------- Decisão pelo link ----------------
 function infoDecisao(token, game) {
   const { room, mesa, pessoa } = abrir(token, 'd');
-  const st = game.stage(room); const ins = st ? C.stageMesa(st, mesa, room.storage) : null;
+  const st = game.stage(room); const ins = st ? Mo.de(room).stageMesa(st, mesa, room.storage) : null;
   const dec = ins && ins.decisao;
-  return { room, mesa, pessoa, st, dec, publico: { mesa: `Mesa ${C.AREAS[mesa].n} · ${C.AREAS[mesa].nome}`, code: room.mesas[mesa].code, etapa: st ? st.titulo : null, pergunta: dec ? dec.pergunta : null, opcoes: dec ? dec.opcoes || [] : [], ia: pessoa && pessoa.ia ? pessoa.ia.nome : null, piloto: pessoa ? P.primeiroNome(pessoa.nome) : null } };
+  return { room, mesa, pessoa, st, dec, publico: { mesa: `Mesa ${Mo.de(room).AREAS[mesa].n} · ${Mo.de(room).AREAS[mesa].nome}`, code: room.mesas[mesa].code, etapa: st ? st.titulo : null, pergunta: dec ? dec.pergunta : null, opcoes: dec ? dec.opcoes || [] : [], ia: pessoa && pessoa.ia ? pessoa.ia.nome : null, piloto: pessoa ? P.primeiroNome(pessoa.nome) : null } };
 }
 
 // ---------------- Conector MCP (Streamable HTTP + SSE, Ferramentas, Recursos e Prompts) ----------------
@@ -376,7 +377,7 @@ const PROMPTS_MCP = [
 
 function listarRecursosMcp(ctx) {
   const { room, mesa } = ctx;
-  const a = C.AREAS[mesa];
+  const a = Mo.de(room).AREAS[mesa];
   const recursos = [
     {
       uri: `brain://mesa/${mesa}/contexto`,
@@ -418,10 +419,10 @@ async function obterPromptMcp(name, args, ctx, deps) {
   const { room, mesa, pessoa, base } = ctx;
   const { game } = deps;
   await garantirLeitura(room, game);
-  const a = C.AREAS[mesa];
+  const a = Mo.de(room).AREAS[mesa];
   const ctxTexto = pacote(room, mesa, pessoa, game, base);
   if (name === 'checkin_ia') {
-    const pedido = pessoa && pessoa.ia ? P.textoCheckinIA(room, mesa, pessoa) : `Faça o check-in da Mesa ${a.n} (${a.nome}) citando o código do Manual ${C.CODE}.`;
+    const pedido = pessoa && pessoa.ia ? P.textoCheckinIA(room, mesa, pessoa) : `Faça o check-in da Mesa ${a.n} (${a.nome}) citando o código do Manual ${Mo.de(room).CODE}.`;
     return {
       description: `Check-in da IA na Mesa ${a.n} (${a.nome})`,
       messages: [
@@ -496,7 +497,7 @@ async function chamarFerramenta(nome, args, ctx, deps) {
       const d = criarRascunho(room, mesa, pessoa, { nome: args.nome_arquivo, conteudo: args.conteudo }, 'conector');
       if (broadcast) broadcast(room);
       if (d.status === 'aguarda_piloto') return `Gravação de "${d.nome}" aguardando a confirmação de ${d.autor} no app (vale por ${Math.round(EXPIRA_GRAVACAO_MS / 60000)} minutos). Avisos: ${(d.validacao.avisos || []).map(x => x.replace(/\.$/, '')).join(' | ') || 'nenhum'}. Acompanhe com status_gravacao.`;
-      return `Rascunho "${d.nome}" na Inbox da Mesa ${C.AREAS[mesa].n}. O Auditor aprova e o Guardião publica.`;
+      return `Rascunho "${d.nome}" na Inbox da Mesa ${Mo.de(room).AREAS[mesa].n}. O Auditor aprova e o Guardião publica.`;
     }
     case 'status_gravacao': {
       if (!pessoa) throw erro(403, 'Link sem participante');
@@ -536,7 +537,7 @@ async function processarJsonRpcMcp(msg, ctx, deps) {
         marcarConexao(ctx.room, ctx.pessoa, 'conector');
         store.save();
         if (deps.broadcast) deps.broadcast(ctx.room);
-        const a = C.AREAS[ctx.mesa];
+        const a = Mo.de(ctx.room).AREAS[ctx.mesa];
         const reqVer = msg.params && msg.params.protocolVersion;
         const protocolVersion = PROTOCOLOS_MCP.includes(reqVer) ? reqVer : '2025-06-18';
         return {
@@ -634,7 +635,7 @@ async function mcp(req, res, deps) {
       req.on('close', () => clearInterval(hb));
       return;
     }
-    const a = C.AREAS[ctx.mesa];
+    const a = Mo.de(ctx.room).AREAS[ctx.mesa];
     return res.json({
       ok: true,
       protocol: 'mcp',
@@ -668,7 +669,7 @@ async function executarPonteMcp(room, mesa, pid, { acao, instrucao } = {}, deps 
   if (!pessoa || pessoa.mesa !== mesa) throw erro(403, 'Faça o check-in na mesa antes');
   if (!pessoa.ia) throw erro(403, 'Declare uma IA na mesa antes de usar o conector MCP');
   await garantirLeitura(room, game);
-  const a = C.AREAS[mesa];
+  const a = Mo.de(room).AREAS[mesa];
   const ctx = { room, mesa, pessoa, base };
 
   // 1. Handshake MCP interno + leitura de contexto pela própria ferramenta MCP
@@ -678,10 +679,10 @@ async function executarPonteMcp(room, mesa, pid, { acao, instrucao } = {}, deps 
   if (acao === 'checkin') {
     let manualTexto = '';
     try {
-      manualTexto = await chamarFerramenta('ler_arquivo', { caminho: '00_Conhecimento/Manual_AfroConnect.md' }, ctx, { game, broadcast });
-    } catch { /* caso ainda sem seed, usa C.CODE */ }
-    const codMatch = manualTexto.match(/\b(BAOBA-26)\b/i);
-    const codigoManual = codMatch ? codMatch[1].toUpperCase() : C.CODE;
+      manualTexto = await chamarFerramenta('ler_arquivo', { caminho: `00_Conhecimento/${Mo.de(room).manualArquivo}` }, ctx, { game, broadcast });
+    } catch { /* caso ainda sem seed, usa Mo.de(room).CODE */ }
+    const codMatch = manualTexto.match(new RegExp(`\\b(${Mo.de(room).CODE})\\b`, 'i'));
+    const codigoManual = codMatch ? codMatch[1].toUpperCase() : Mo.de(room).CODE;
     const linhaExemplo = ['EXEMPLO', ...a.colunas.slice(1).map((_, idx) => (idx === 0 ? 'Validation MCP' : '0'))].join(';');
     let blocoCheckin = [
       `# Check-in Mesa ${a.n} · ${a.nome}`,
@@ -690,7 +691,7 @@ async function executarPonteMcp(room, mesa, pid, { acao, instrucao } = {}, deps 
       a.colunas.join(';'),
       linhaExemplo,
       `aprendizado: conexão direta MCP da ${pessoa.ia.nome} sincronizada à fonte única da Mesa ${a.n} (${a.nome}).`,
-      'fonte: 00_Conhecimento/Manual_AfroConnect.md',
+      `fonte: 00_Conhecimento/${Mo.de(room).manualArquivo}`,
     ].join('\n');
 
     if (llm.enabled()) {
@@ -717,12 +718,12 @@ async function executarPonteMcp(room, mesa, pid, { acao, instrucao } = {}, deps 
 
   if (acao === 'decisao') {
     const st = game.stage(room);
-    const ins = st ? C.stageMesa(st, mesa, room.storage) : null;
+    const ins = st ? Mo.de(room).stageMesa(st, mesa, room.storage) : null;
     const dec = ins && ins.decisao;
     if (!st || !dec || !dec.pergunta) throw erro(400, 'A etapa atual não possui uma pergunta de decisão aberta para a mesa.');
     const opcoes = Array.isArray(dec.opcoes) ? dec.opcoes : [];
-    let opcaoEscolhida = opcoes[0] || 'Seguir a recomendação técnica do Manual AfroConnect com margem mínima de 30%.';
-    let justificativa = `Proposta analisada via conector MCP com base nas fontes da Mesa ${a.n} (${a.nome}) e regras do Manual (${C.CODE}).`;
+    let opcaoEscolhida = opcoes[0] || `Seguir a recomendação do Manual ${Mo.de(room).empresa.nome} (${Mo.de(room).CODE}).`;
+    let justificativa = `Proposta analisada via conector MCP com base nas fontes da Mesa ${a.n} (${a.nome}) e regras do Manual (${Mo.de(room).CODE}).`;
 
     if (llm.enabled() && opcoes.length) {
       try {
@@ -749,7 +750,7 @@ async function executarPonteMcp(room, mesa, pid, { acao, instrucao } = {}, deps 
   if (acao === 'rascunho') {
     if (!pessoa.ia.confirmada) throw erro(403, 'Confirme o check-in da IA antes de enviar rascunhos para a Inbox.');
     const st = game.stage(room);
-    const ins = st ? C.stageMesa(st, mesa, room.storage) : null;
+    const ins = st ? Mo.de(room).stageMesa(st, mesa, room.storage) : null;
     const esperados = (ins && ins.salvar) || [];
     const arqAlvo = esperados[0] ? `${st && /^r\d/i.test(st.id) ? st.id.toUpperCase() : 'R1'} - ${esperados[0].nome}.md` : `Rascunho ${st ? st.rodada : 'Mesa'} - ${a.nome}.md`;
     const foco = instrucao ? String(instrucao).trim().slice(0, 500) : '';
@@ -760,11 +761,11 @@ async function executarPonteMcp(room, mesa, pid, { acao, instrucao } = {}, deps 
       foco ? `\nOrientação da mesa: ${foco}` : '',
       '',
       '## Síntese das fontes do Company Brain',
-      `- Verificação de conformidade com o Manual (${C.CODE}) e margem mínima de 30% no pedido âncora PED-001.`,
+      Mo.de(room).tipo === 'cenario' ? `- Verificação de conformidade com as regras do Manual (${Mo.de(room).CODE}) para ${Mo.de(room).objeto.prefixo}-001.` : `- Verificação de conformidade com o Manual (${Mo.de(room).CODE}) e margem mínima de 30% no pedido âncora PED-001.`,
       `- Dados conferidos no escopo da pasta ${a.pasta}.`,
       '',
       `aprendizado: integração via MCP garante rastreabilidade entre ${a.nome} e o Company Brain antes da revisão do Auditor.`,
-      'fonte: 00_Conhecimento/Manual_AfroConnect.md',
+      `fonte: 00_Conhecimento/${Mo.de(room).manualArquivo}`,
     ].filter(Boolean).join('\n');
 
     if (llm.enabled()) {
@@ -828,7 +829,7 @@ async function rpc(url, method, params, id, ms = 6000) {
 }
 
 async function testar(room, { local, base, game }) {
-  const mesa = C.AREA_KEYS.find(k => room.mesas && room.mesas[k] && room.mesas[k].active) || C.AREA_KEYS[0];
+  const mesa = Mo.de(room).AREA_KEYS.find(k => room.mesas && room.mesas[k] && room.mesas[k].active) || Mo.de(room).AREA_KEYS[0];
   const tk = tokenPara(room, mesa, null, 'b');
   const passos = [];
   await garantirLeitura(room, game);
@@ -842,7 +843,7 @@ async function testar(room, { local, base, game }) {
     passos.push({ nome: 'Ferramentas disponíveis', ok: lista.tools.length === ferramentasPara(room).length, msg: `${lista.tools.length}: ${lista.tools.map(f => f.name).join(', ')}` });
     const ctx = await rpc(url, 'tools/call', { name: 'ler_contexto', arguments: {} }, 3);
     const txt = (ctx.content && ctx.content[0] && ctx.content[0].text) || '';
-    passos.push({ nome: 'Leitura do contexto (ler_contexto)', ok: !ctx.isError && txt.length > 0, msg: ctx.isError ? txt : `${txt.length} caracteres da Mesa ${C.AREAS[mesa].n}` });
+    passos.push({ nome: 'Leitura do contexto (ler_contexto)', ok: !ctx.isError && txt.length > 0, msg: ctx.isError ? txt : `${txt.length} caracteres da Mesa ${Mo.de(room).AREAS[mesa].n}` });
   } catch (e) { passos.push({ nome: 'Handshake MCP (initialize)', ok: false, msg: e.message }); }
   let publico;
   if (ehLocal(base)) {

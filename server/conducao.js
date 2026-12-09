@@ -9,6 +9,7 @@
 // etapa, a liderança da mesa substituta passa a decidir, com o selo "decisão por substituição".
 // Um agente de IA nunca exerce a direção.
 const C = require('./content');
+const Mo = { de: room => require('./modelo').de(room) }; // carregado sob demanda: evita ciclo com scenarios.js
 const P = require('./participants');
 
 const ESTOURO_MS = () => Number(process.env.CONDUCAO_ESTOURO_MS || 180000);
@@ -24,9 +25,9 @@ function ensure(room) {
   if (!g.direcao || typeof g.direcao !== 'object') g.direcao = {};
   const d = g.direcao;
   d.nome = limpaNome(d.nome) || 'CEO';
-  d.substituta = C.AREA_KEYS.includes(d.substituta) ? d.substituta : null;
-  d.segunda = C.AREA_KEYS.includes(d.segunda) && d.segunda !== d.substituta ? d.segunda : null;
-  d.exercidaPor = C.AREA_KEYS.includes(d.exercidaPor) ? d.exercidaPor : null; // null = mediador
+  d.substituta = Mo.de(room).AREA_KEYS.includes(d.substituta) ? d.substituta : null;
+  d.segunda = Mo.de(room).AREA_KEYS.includes(d.segunda) && d.segunda !== d.substituta ? d.segunda : null;
+  d.exercidaPor = Mo.de(room).AREA_KEYS.includes(d.exercidaPor) ? d.exercidaPor : null; // null = mediador
   if (!d.decididoEm || typeof d.decididoEm !== 'object') d.decididoEm = {};
   if (!Array.isArray(g.pendencias)) g.pendencias = [];
   if (!g.espera || typeof g.espera !== 'object') g.espera = {};
@@ -38,8 +39,8 @@ function ensure(room) {
 function configurarDirecao(room, p = {}) {
   const g = ensure(room); const d = g.direcao;
   if (p.nome !== undefined) d.nome = limpaNome(p.nome) || 'CEO';
-  if (p.substituta !== undefined) d.substituta = C.AREA_KEYS.includes(p.substituta) ? p.substituta : null;
-  if (p.segunda !== undefined) d.segunda = C.AREA_KEYS.includes(p.segunda) ? p.segunda : null;
+  if (p.substituta !== undefined) d.substituta = Mo.de(room).AREA_KEYS.includes(p.substituta) ? p.substituta : null;
+  if (p.segunda !== undefined) d.segunda = Mo.de(room).AREA_KEYS.includes(p.segunda) ? p.segunda : null;
   if (d.segunda === d.substituta) d.segunda = null;
   if (p.exercidaPor !== undefined) {
     if (p.exercidaPor === null || p.exercidaPor === 'mediador') d.exercidaPor = null;
@@ -71,12 +72,12 @@ function publicoDirecao(room) {
 // Mesas ativas com pessoas que ainda não registraram a decisão da etapa (agentes não ficam pendentes).
 function pendentes(room, game, st) {
   if (!st) return [];
-  return C.AREA_KEYS.filter(k => {
+  return Mo.de(room).AREA_KEYS.filter(k => {
     const m = room.mesas[k];
     if (!m || !m.active || m.agente) return false;
     // Mesa sem ninguém (sintética) nunca decide: não vira pendência.
     if (!P.temCheckin(room, k) && !((room._presence && room._presence[k]) || 0)) return false;
-    const ins = C.stageMesa(st, k, room.storage);
+    const ins = Mo.de(room).stageMesa(st, k, room.storage);
     if (!ins || !ins.decisao) return false;
     return !(room.teamDecisions || []).some(d => d.stage === st.id && d.area === k);
   });
@@ -102,7 +103,7 @@ async function tick(room, game) {
     const k = mesaQuePodeDirigir(room, [g.direcao.substituta, g.direcao.segunda]);
     if (k) {
       g.direcao.exercidaPor = k;
-      const txt = `${g.direcao.nome} sem decisão no tempo: a liderança da Mesa ${C.AREAS[k].n} (${C.AREAS[k].nome}) passa a decidir por substituição`;
+      const txt = `${g.direcao.nome} sem decisão no tempo: a liderança da Mesa ${Mo.de(room).AREAS[k].n} (${Mo.de(room).AREAS[k].nome}) passa a decidir por substituição`;
       game.log(room, 'conducao', txt);
       P.registrarSelo(room, k, 'direcao', txt, { motivo: 'substituicao' });
       mudou = true;
@@ -130,7 +131,7 @@ async function avancar(room, game, origem) {
   for (const k of pend) {
     if (!g.pendencias.some(x => x.stageId === st.id && x.area === k)) {
       g.pendencias.push({ stageId: st.id, stageTitulo: st.titulo, rodada: st.rodada, area: k, desde: Date.now(), origem });
-      P.registrarSelo(room, k, 'pendencia', `${C.AREAS[k].nome} ficou sem decisão em ${st.titulo} (${origem === 'automatico' ? 'avanço automático' : 'mediador avançou'})`, { stageId: st.id });
+      P.registrarSelo(room, k, 'pendencia', `${Mo.de(room).AREAS[k].nome} ficou sem decisão em ${st.titulo} (${origem === 'automatico' ? 'avanço automático' : 'mediador avançou'})`, { stageId: st.id });
     }
   }
   g.alerta = null;

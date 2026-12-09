@@ -3,6 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const C = require('./content');
+// Mesas do modelo da sala (AfroConnect ou cenário). Carregado sob demanda para evitar ciclo de módulos.
+const chavesDe = scenarioId => require('./modelo').de({ scenarioId }).AREA_KEYS;
 
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
 const FILE = path.join(DATA_DIR, 'rooms.json');
@@ -40,18 +42,19 @@ function save() {
   }, 400);
 }
 
-function createRoom({ name, areas, agentes, planB }) {
+function createRoom({ name, areas, agentes, planB, scenarioId }) {
   const id = crypto.randomBytes(5).toString('hex');
   // Mesas sem pessoas viram agentes de IA (a não ser que o mediador desligue a opção): nenhum processo fica sem dono.
   // Sem nenhuma mesa humana e com agentes, os quatro agentes jogam e o mediador assiste como CEO.
   // Com a opção desligada, as mesas desmarcadas ficam inativas e recebem os dados sintéticos automáticos.
   const completar = agentes !== false;
-  const lista = Array.isArray(areas) ? areas.filter(a => C.AREA_KEYS.includes(a)) : C.AREA_KEYS;
+  const KEYS = chavesDe(scenarioId);
+  const lista = Array.isArray(areas) ? areas.filter(a => KEYS.includes(a)) : KEYS;
   const active = lista;
   const mesas = {};
-  C.AREA_KEYS.forEach(k => { const humana = active.includes(k); mesas[k] = { code: uniqueCode(), active: humana || completar, agente: !humana && completar }; });
+  KEYS.forEach(k => { const humana = active.includes(k); mesas[k] = { code: uniqueCode(), active: humana || completar, agente: !humana && completar }; });
   const room = {
-    id, name: String(name || 'Sessão Company Brain').slice(0, 80), createdAt: Date.now(),
+    id, name: String(name || 'Sessão Company Brain').slice(0, 80), createdAt: Date.now(), scenarioId: scenarioId || 'afroconnect',
     ownerKey: crypto.randomBytes(18).toString('hex'), telaoCode: uniqueCode(), mesas,
     storage: { provider: null, config: {}, connected: false, account: null, root: null, seeded: false, error: null, state: {} },
     _secrets: {},
@@ -62,6 +65,13 @@ function createRoom({ name, areas, agentes, planB }) {
     participants: {}, lideranca: {}, propostas: {}, selos: [],
     _texts: {},
   };
+  // Sala de cenário: empresa e direção (nome, mesa substituta e segunda opção) vêm do cenário.
+  const mm = require('./modelo').de(room);
+  if (mm.cenario) {
+    room.companyName = mm.empresa.nome; room.companyType = mm.empresa.tipo || '';
+    const d = mm.cenario.direcao || {};
+    room.game.direcao = { nome: d.nome || 'CEO', substituta: d.substituta || null, segunda: d.segunda || null };
+  }
   rooms.set(id, room); save();
   return room;
 }
@@ -78,7 +88,9 @@ function restoreRoom(snap) {
     return { room: existing, alreadyLoaded: true };
   }
   const mesas = {};
-  C.AREA_KEYS.forEach(k => {
+  const scenarioId = typeof snap.scenarioId === 'string' ? snap.scenarioId.slice(0, 40) : 'afroconnect';
+  const KEYS = chavesDe(scenarioId);
+  KEYS.forEach(k => {
     const src = snap.mesas && snap.mesas[k];
     const desiredCode = src && typeof src.code === 'string' && /^[A-Z0-9]{6}$/.test(src.code.toUpperCase())
       ? src.code.toUpperCase()
@@ -119,6 +131,7 @@ function restoreRoom(snap) {
     ownerKey,
     telaoCode,
     mesas,
+    limites: snap.limites && typeof snap.limites === 'object' ? { pessoasPorMesa: Number(snap.limites.pessoasPorMesa) || undefined, iasPorMesa: Number(snap.limites.iasPorMesa) || undefined, pessoasPorSala: Number(snap.limites.pessoasPorSala) || undefined } : undefined,
     storage: {
       provider: ['local', 'github', 'gdrive', 'onedrive', 'banco'].includes(st.provider) ? st.provider : null,
       config: st.config && typeof st.config === 'object' ? { ...st.config } : {},
@@ -137,7 +150,7 @@ function restoreRoom(snap) {
       stageStartedAt: typeof g.stageStartedAt === 'number' ? g.stageStartedAt : Date.now(),
       remainingMs: typeof g.remainingMs === 'number' ? g.remainingMs : null,
       delivered: g.delivered && typeof g.delivered === 'object' ? { ...g.delivered } : {},
-      spotlight: C.AREA_KEYS.includes(g.spotlight) ? g.spotlight : null,
+      spotlight: KEYS.includes(g.spotlight) ? g.spotlight : null,
       spotlightAt: typeof g.spotlightAt === 'number' ? g.spotlightAt : null,
       planB: !!g.planB,
       extrasCount: Number.isInteger(g.extrasCount) ? g.extrasCount : 0,
@@ -146,7 +159,7 @@ function restoreRoom(snap) {
       direcao: g.direcao && typeof g.direcao === 'object' ? { nome: g.direcao.nome, substituta: g.direcao.substituta, segunda: g.direcao.segunda } : undefined,
       pendencias: Array.isArray(g.pendencias) ? g.pendencias.slice(-40) : [],
     },
-    scenarioId: typeof snap.scenarioId === 'string' ? snap.scenarioId.slice(0, 40) : 'afroconnect',
+    scenarioId,
     companyName: typeof snap.companyName === 'string' ? snap.companyName.slice(0, 80) : 'AfroConnect',
     companyType: typeof snap.companyType === 'string' ? snap.companyType.slice(0, 40) : 'produto',
     news: { itens: Array.isArray(snap.news) ? snap.news.slice(-40).map(x => ({ abertaPor: {}, citadaPor: [], ...x })) : [], fila: [], auto: true, seq: Array.isArray(snap.news) ? snap.news.length : 0 },
@@ -160,6 +173,7 @@ function restoreRoom(snap) {
     derived: {
       orders: Array.isArray(snap.orders) ? snap.orders.slice(0, 100) : [],
       kpis: snap.kpis && typeof snap.kpis === 'object' ? { ...snap.kpis } : null,
+      cenario: snap.cenario && typeof snap.cenario === 'object' ? snap.cenario : undefined,
       learnings: Array.isArray(snap.learnings) ? snap.learnings.slice(0, 120) : [],
       checks: snap.checks && typeof snap.checks === 'object' ? { ...snap.checks } : {},
       registros: [],
@@ -182,7 +196,7 @@ function findByCode(c) {
   if (!v) return null;
   for (const r of rooms.values()) {
     if (r.telaoCode === v) return { room: r, role: 'telao' };
-    for (const k of C.AREA_KEYS) if (r.mesas[k].code === v && r.mesas[k].active) return { room: r, role: 'mesa', area: k };
+    for (const [k, m] of Object.entries(r.mesas || {})) if (m && m.code === v && m.active) return { room: r, role: 'mesa', area: k };
   }
   return null;
 }

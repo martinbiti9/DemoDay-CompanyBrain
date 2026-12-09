@@ -120,7 +120,7 @@ const AFROCONNECT = {
 };
 
 const SANKOFA = {
-  id: 'sankofa', versao: 1, jogavel: false, origem: 'exemplo',
+  id: 'sankofa', versao: 1, jogavel: true, origem: 'exemplo',
   nome: 'Sankofa Projetos · empresa de serviço',
   empresa: { nome: 'Sankofa Projetos', setor: 'Consultoria de projetos', tipo: 'serviço', descricao: 'Consultoria fictícia que vende projetos por hora.', codigoManual: 'SANKOFA-26', unidadeTempo: 'semana', moeda: 'BRL' },
   parametros: { horas: 400, preco_hora: 200, desconto: 0.10, custo_interno: 90, custo_terceiro: 140, custo_fixo: 4000, horas_livres: 320, margem_minima: 0.35, desconto_autonomo: 0.05, prazo_semanas: 6, semana_entrega: 5 },
@@ -200,7 +200,7 @@ const SANKOFA = {
 };
 
 const UBUNTU = {
-  id: 'ubuntu-pay', versao: 1, jogavel: false, origem: 'exemplo',
+  id: 'ubuntu-pay', versao: 1, jogavel: true, origem: 'exemplo',
   nome: 'Ubuntu Pay · software ágil DevSecOps',
   empresa: { nome: 'Ubuntu Pay', setor: 'Carteira digital', tipo: 'área única: software', descricao: 'Time de produto fictício de uma carteira digital.', codigoManual: 'UBUNTU-26', unidadeTempo: 'sprint de 2 semanas', moeda: 'BRL' },
   parametros: { pontos_dev: 26, pontos_teste: 6, pontos_correcao: 0, capacidade: 40, comprometidos: 8, vulns_abertas: 0, cobertura: 0.84, cobertura_minima: 0.80, disponibilidade: 0.997, slo: 0.995, nuvem_atual: 9500, nuvem_acrescimo: 1800, orcamento_nuvem: 12000, alcada_escopo: 5 },
@@ -287,7 +287,7 @@ const UBUNTU = {
 };
 
 const GRIO = {
-  id: 'grio', versao: 1, jogavel: false, origem: 'exemplo',
+  id: 'grio', versao: 1, jogavel: true, origem: 'exemplo',
   nome: 'Griô Software · área comercial',
   empresa: { nome: 'Griô Software', setor: 'Software por assinatura para escolas', tipo: 'área única: comercial', descricao: 'Empresa fictícia de software por assinatura para escolas.', codigoManual: 'GRIO-26', unidadeTempo: 'mês', moeda: 'BRL' },
   parametros: { licencas: 300, preco_licenca: 40, desconto: 0.20, margem_bruta: 0.75, payback_maximo: 9, desconto_autonomo: 0.10, ciclo_maximo: 60, custo_marketing: 12000, custo_prospeccao: 9000, custo_fechamento: 9000, custo_implantacao: 15000, implantacao_extra: 0 },
@@ -577,7 +577,9 @@ function ac() { if (!adminConfig) adminConfig = require('./adminConfig'); return
 function biblioteca() { ac(); return (adminConfig && adminConfig.getCenarios && adminConfig.getCenarios()) || { publicos: { afroconnect: true }, custom: {} }; }
 function todos() {
   const lib = biblioteca();
-  return [...EXEMPLOS, ...Object.values(lib.custom || {})].map(sc => ({ ...sc, publico: sc.id === 'afroconnect' ? true : !!(lib.publicos || {})[sc.id] }));
+  // Os exemplos nascem públicos (um por modo de jogo); o admin pode esconder qualquer um, menos a AfroConnect.
+  const pub = lib.publicos || {};
+  return [...EXEMPLOS, ...Object.values(lib.custom || {})].map(sc => ({ ...sc, publico: sc.id === 'afroconnect' ? true : (sc.origem === 'exemplo' ? pub[sc.id] !== false : !!pub[sc.id]) }));
 }
 function porId(id) { return todos().find(s => s.id === id) || null; }
 function resumo(sc) {
@@ -586,7 +588,19 @@ function resumo(sc) {
 }
 // O que a tela de criar sala mostra: só públicos; os não jogáveis aparecem como "em breve".
 function paraCriarSala() {
-  return todos().filter(s => s.publico).map(s => ({ id: s.id, nome: s.nome, empresa: s.empresa.nome, jogavel: !!s.jogavel, direcao: s.direcao.nome, substituta: s.direcao.substituta, mesas: s.mesas.map(m => m.nome) }));
+  const Mo = require('./modelo');
+  return todos().filter(s => s.publico).map(s => {
+    const modo = s.id === 'afroconnect' ? 'empresa' : Mo.modoDoCenario(s);
+    return {
+      id: s.id, nome: s.nome, empresa: s.empresa.nome, setor: s.empresa.setor, descricao: s.empresa.descricao || '', jogavel: !!s.jogavel,
+      modo, direcao: s.direcao.nome, substituta: s.direcao.substituta, segunda: s.direcao.segunda || null,
+      objeto: s.objeto.nome, pergunta: (s.apresentacao && s.apresentacao.pergunta) || '',
+      rodadas: (s.rodadas || []).length, minutos: (s.rodadas || []).reduce((t, r) => t + (Number(r.min) || 0), 0),
+      mesas: s.mesas.map(m => m.nome),
+      mesasDet: s.mesas.map(m => ({ id: m.id, nome: m.nome, cargo: m.cargo, missao: m.missao, cor: m.cor || null })),
+      limites: { ...P.LIMITES, ...(s.limites || {}) },
+    };
+  });
 }
 function definirPublico(id, publico, actor) {
   const sc = porId(id); if (!sc) throw new Error('Cenário não encontrado');
@@ -602,6 +616,9 @@ function importar(json, actor) {
   if (!id || EXEMPLOS.some(e => e.id === id)) throw new Error('Use um id novo (os exemplos não são sobrescritos)');
   const limpo = comuns({ ...sc, id, jogavel: false, origem: 'custom', dono: actor || null });
   delete limpo.publico;
+  // O motor roda qualquer cenário que passa na validação e no ensaio dos agentes.
+  limpo.jogavel = ensaiar(limpo).ok;
+  limpo.atualizadoEm = Date.now();
   ac().salvarCenarioCustom(limpo, actor);
   return { resumo: resumo({ ...limpo, publico: false }), validacao: validar(limpo) };
 }

@@ -24,7 +24,9 @@ const INSTRUCAO_ANALISTA = [
 ].join('\n');
 
 const TZ = 'America/Sao_Paulo';
-const AREA_NOME = k => (k === 'ceo' ? 'CEO' : k === 'conhecimento' ? 'Conhecimento' : C.AREAS[k] ? C.AREAS[k].nome : 'Outros');
+// Nomes das mesas da sala (a visão traz os nomes do cenário; sem ela, valem os da AfroConnect).
+let NOMES = null;
+const AREA_NOME = k => (k === 'ceo' ? ((NOMES && NOMES.ceo) || 'CEO') : k === 'conhecimento' ? 'Conhecimento' : NOMES && NOMES[k] ? NOMES[k] : C.AREAS[k] ? C.AREAS[k].nome : 'Outros');
 const vazio = v => v === null || v === undefined || v === '' || (typeof v === 'number' && !Number.isFinite(v));
 const brl = v => (vazio(v) ? null : `R$ ${Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 0 })}`);
 const pct = v => (vazio(v) ? null : `${(Number(v) * 100).toFixed(2).replace('.', ',')}%`);
@@ -44,6 +46,25 @@ function blocoIndicadores(k) {
     `- Caixa: entradas ${brl(k.entradas) || 'sem dado'}, saídas ${brl(k.saidas) || 'sem dado'}, caixa líquido ${brl(k.caixa) || 'sem dado'}`,
     `- Pontualidade: ${pct(k.pontualidade) || 'sem dado'}; satisfação média: ${vazio(k.satisfacao) ? 'sem dado' : `${num(k.satisfacao)} em ${k.satisfacaoN || 0} nota(s)`}; ocorrências: ${vazio(k.ocorrencias) ? 'sem dado' : k.ocorrencias}; alertas ativos: ${k.alertas || 0}`,
   ];
+}
+
+// Cenário: indicadores pelas fórmulas do Manual, regras, decisão da direção e conferência com o gabarito.
+function blocoCenario(c) {
+  if (!c) return [];
+  const fmt = (v, un) => (vazio(v) ? 'sem dado' : un === '%' ? pct(v) : un === 'R$' ? brl(v) : `${num(v)}${un && !['sim/não', 'quantidade'].includes(un) ? ` ${un}` : ''}`);
+  const out = [`Estado do jogo: ${c.estado ? c.estado.nome : 'sem virada'} (rodada ${c.rodadaAtual || 0}).`, 'Indicadores pelas contas do Manual e o que as mesas registraram:'];
+  (c.indicadores || []).forEach(i => out.push(`- ${i.nome}: conta ${fmt(i.conta, i.unidade)}${vazio(i.registrado) ? '' : `; registrado por ${AREA_NOME(i.mesa)} ${fmt(i.registrado, i.unidade)} (${i.confere ? 'confere' : 'diverge'})`}`));
+  const quebradas = (c.regras || []).filter(r => r.ok === false);
+  out.push(quebradas.length ? `Regras do Manual violadas agora: ${quebradas.map(r => `${r.nome} (${r.tipo})`).join('; ')}` : 'Nenhuma regra do Manual violada agora.');
+  if (c.decisaoRegras) out.push(`Decisão que as regras indicam: ${c.decisaoRegras.decisao} (${c.decisaoRegras.motivo}).`);
+  out.push(c.direcao ? `Decisão registrada pela direção: ${c.direcao.decisao}${c.direcao.condicao ? `, condição: ${c.direcao.condicao}` : ''} (${c.direcao.conforme ? 'de acordo com as regras' : 'diferente do que as regras indicam'}).` : 'A direção ainda não registrou decisão.');
+  if (c.total) out.push(`Conferência dos registros com o gabarito: ${c.acertos} de ${c.total} campos (${pct(c.aderencia)}).`);
+  (c.conferencia || []).filter(x => x.status !== 'ok').forEach(x => out.push(`- R${x.n} ${AREA_NOME(x.mesa === '_direcao' ? 'ceo' : x.mesa)}: ${x.status === 'faltando' ? 'não registrou' : `faltou ${x.faltando.join(', ') || 'nada'}; divergiu ${x.divergencias.map(d => `${d.coluna} (registrou ${d.registrado}, esperado ${d.esperado})`).join(', ') || 'nada'}`}`));
+  if ((c.objetos || []).length) {
+    out.push('Objetos de trabalho (versão vigente, pela chave):');
+    c.objetos.forEach(o => out.push(`- ${o.chave}: ${Object.entries(o.colunas).map(([col, v]) => `${col} ${v.valor} (${AREA_NOME(v.mesa === '_direcao' ? 'ceo' : v.mesa)})`).join('; ')}`));
+  }
+  return out;
 }
 
 function blocoFotos(snapshots) {
@@ -114,10 +135,10 @@ function blocoLinhaDoTempo(timeline) {
   return ev.length ? ['Linha do tempo da partida (horário de Brasília):', ...ev.map(e => `- ${hora(e.at)} ${e.text}`)] : [];
 }
 
-const ORDEM_AREA = ['conhecimento', 'raiz', ...C.AREA_KEYS, 'ceo'];
+const ORDEM_AREA = () => ['conhecimento', 'raiz', ...(NOMES ? Object.keys(NOMES).filter(k => k !== 'ceo') : C.AREA_KEYS), 'ceo'];
 function blocoDocumentos(files, limiteTotal = 360000, limiteArquivo = 9000) {
   const docs = (files || []).filter(f => f && f.text && f.kind !== 'kit')
-    .sort((a, b) => (ORDEM_AREA.indexOf(a.area) + 99) % 99 - (ORDEM_AREA.indexOf(b.area) + 99) % 99 || String(a.path).localeCompare(String(b.path)));
+    .sort((a, b) => (ORDEM_AREA().indexOf(a.area) + 99) % 99 - (ORDEM_AREA().indexOf(b.area) + 99) % 99 || String(a.path).localeCompare(String(b.path)));
   const out = [`DOCUMENTOS DO COMPANY BRAIN (texto integral, ${docs.length} arquivo(s)):`];
   let total = 0; let cortados = 0;
   for (const f of docs) {
@@ -133,14 +154,13 @@ function blocoDocumentos(files, limiteTotal = 360000, limiteArquivo = 9000) {
 
 // view: { empresa, momento, mesas, kpis, snapshots, orders, decisoesCeo, decisoesMesas, etapas, checks, learnings, timeline, files, inferencia }
 function montarDossie(view) {
+  NOMES = view.areasNomes || null;
   const partes = [
     `DOSSIÊ DO COMPANY BRAIN · ${view.empresa || 'AfroConnect'}`,
     view.momento ? `Momento da partida: ${view.momento}` : null,
     view.mesas && view.mesas.length ? `Quem opera cada mesa: ${view.mesas.join('; ')}` : null,
     '',
-    ...blocoIndicadores(view.kpis), '',
-    ...blocoFotos(view.snapshots), '',
-    ...blocoPedidos(view.orders), '',
+    ...(view.cenario ? blocoCenario(view.cenario) : [...blocoIndicadores(view.kpis), '', ...blocoFotos(view.snapshots), '', ...blocoPedidos(view.orders)]), '',
     ...blocoDecisoes(view), '',
     ...blocoEntregas(view), '',
     ...blocoAprendizados(view.learnings), '',
@@ -182,7 +202,7 @@ async function responder({ pergunta, trechos, view, historico }) {
   const adminConfig = require('./adminConfig');
   const dossie = montarDossie(view);
   const pedido = montarPedido({ pergunta, trechos, dossie, historico });
-  const sysPrompt = adminConfig.getPrompt('analista') || INSTRUCAO_ANALISTA;
+  const sysPrompt = adminConfig.getPrompt('analista', view.vars) || INSTRUCAO_ANALISTA;
   const texto = await llm.ask(pedido, { perfil: 'analista', systemInstruction: sysPrompt });
   return { texto: String(texto || '').replace(/\s—\s/g, ', ').replace(/—/g, ','), tamanhoDossie: dossie.length };
 }
