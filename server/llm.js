@@ -40,17 +40,29 @@ function perfilDe(options) {
   const pKey = (options && options.perfil) || 'analista';
   const base = PERFIS[pKey] || PERFIS.analista;
   const ov = adminConfig.getAiOverrides();
+  const profs = ov.profiles || {};
+  const directProf = profs[pKey] || null;
+  let profGroup = directProf || profs.balanced || {};
   let thinking = base.thinking;
-  if (pKey === 'agente' || pKey === 'arquivista' || pKey === 'extracao') {
-    thinking = ov.thinkingFast || base.thinking;
+  if (directProf && directProf.thinking) {
+    thinking = directProf.thinking;
+  } else if (pKey === 'agente' || pKey === 'arquivista' || pKey === 'extracao') {
+    profGroup = profs.fast || {};
+    thinking = profGroup.thinking || ov.thinkingFast || base.thinking;
   } else if (pKey === 'analista') {
-    thinking = ov.thinkingBalanced || base.thinking;
+    profGroup = profs.balanced || {};
+    thinking = profGroup.thinking || ov.thinkingBalanced || base.thinking;
   } else if (pKey === 'deep') {
-    thinking = ov.thinkingDeep || 'high';
+    profGroup = profs.deep || {};
+    thinking = profGroup.thinking || ov.thinkingDeep || 'high';
   }
-  const timeoutMs = Number.isFinite(ov.timeoutMs) && ov.timeoutMs >= 3000 ? ov.timeoutMs : base.timeoutMs;
-  const maxTokens = Number.isFinite(ov.maxOutputTokens) && ov.maxOutputTokens >= 128 ? ov.maxOutputTokens : base.maxTokens;
-  return { thinking, maxTokens, timeoutMs };
+  const rawTimeout = Number((directProf && directProf.timeoutMs) || profGroup.timeoutMs || ov.timeoutMs);
+  const rawMaxTokens = Number((directProf && (directProf.maxOutputTokens || directProf.maxTokens)) || profGroup.maxTokens || ov.maxOutputTokens);
+  const rawMaxOutputTokens = Number((directProf && directProf.maxOutputTokens) || 0);
+  const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout >= 3000 ? rawTimeout : base.timeoutMs;
+  const maxTokens = Number.isFinite(rawMaxTokens) && rawMaxTokens >= 128 ? rawMaxTokens : base.maxTokens;
+  const maxOutputTokens = Number.isFinite(rawMaxOutputTokens) && rawMaxOutputTokens > 0 ? rawMaxOutputTokens : 0;
+  return { thinking, maxTokens, maxOutputTokens, timeoutMs };
 }
 
 // Instrução de reserva. Cada chamada do jogo envia a própria instrução, de acordo com a função
@@ -316,11 +328,15 @@ async function testConnection() {
   const started = Date.now();
   const st = secretStatus();
   if (!st.configured) {
+    const errMsg = 'Chave da API Gemini não configurada no ambiente do servidor (Settings > Secrets).';
     return {
       ok: false,
       latencyMs: 0,
+      elapsedMs: 0,
+      provider: st.provider || 'gemini',
       model: st.effectivePrimaryModel,
-      error: 'Chave da API Gemini não configurada no ambiente do servidor (Settings > Secrets).',
+      error: errMsg,
+      erro: errMsg,
     };
   }
   try {
@@ -328,18 +344,28 @@ async function testConnection() {
       perfil: 'agente',
       maxOutputTokens: 64,
     });
+    const elapsed = Date.now() - started;
+    const cleanReply = String(reply || '').slice(0, 180);
     return {
       ok: true,
-      latencyMs: Date.now() - started,
-      model: info(),
-      reply: String(reply || '').slice(0, 180),
+      latencyMs: elapsed,
+      elapsedMs: elapsed,
+      provider: st.provider || 'gemini',
+      model: st.effectivePrimaryModel,
+      reply: cleanReply,
+      preview: cleanReply,
     };
   } catch (err) {
+    const elapsed = Date.now() - started;
+    const errMsg = err.message || 'Falha ao testar conexão com o modelo.';
     return {
       ok: false,
-      latencyMs: Date.now() - started,
-      model: info() || st.effectivePrimaryModel,
-      error: err.message || 'Falha ao testar conexão com o modelo.',
+      latencyMs: elapsed,
+      elapsedMs: elapsed,
+      provider: st.provider || 'gemini',
+      model: st.effectivePrimaryModel,
+      error: errMsg,
+      erro: errMsg,
     };
   }
 }

@@ -2423,18 +2423,20 @@
   function viewAdmin() {
     const authState = window.CompanyBrainAuth ? window.CompanyBrainAuth.getState() : { isAdmin: false };
     if (!authState.isAdmin) {
-      setShell('admin-denied', `<div class="admin-shell">
+      setShell('admin-denied', `<div class="sala-shell admin-shell">
         <header class="topo">${marca(false, '#/')}<nav class="linha-acoes"><a class="btn mini" href="#/">Início</a>${authBadge()}</nav></header>
-        <main class="pagina">
-          <div class="painel" style="max-width:640px;margin:2rem auto">
-            <h2>Acesso restrito a administradores</h2>
-            <p class="muted">Sua conta está autenticada com o perfil <strong>${esc(authState.role || 'usuario')}</strong>. O ambiente de administração é exclusivo para usuários com permissão <strong>admin</strong>.</p>
-            <div class="linha-acoes" style="margin-top:16px">
-              <a class="btn primario" href="#/">Voltar ao início</a>
-              <a class="btn" href="#/jogos">Minhas partidas salvas</a>
+        <div class="sala-scroll">
+          <main class="pagina">
+            <div class="painel" style="max-width:640px;margin:2rem auto">
+              <h2>Acesso restrito a administradores</h2>
+              <p class="muted">Sua conta está autenticada com o perfil <strong>${esc(authState.role || 'usuario')}</strong>. O ambiente de administração é exclusivo para usuários com permissão <strong>admin</strong>.</p>
+              <div class="linha-acoes" style="margin-top:16px">
+                <a class="btn primario" href="#/">Voltar ao início</a>
+                <a class="btn" href="#/jogos">Minhas partidas salvas</a>
+              </div>
             </div>
-          </div>
-        </main>
+          </main>
+        </div>
       </div>`);
       return;
     }
@@ -2442,8 +2444,27 @@
       setShell('admin', '<div id="admin-root"></div>');
       if (window.CompanyBrainAdmin) {
         window.CompanyBrainAdmin.mount(document.getElementById('admin-root'), {
+          brandHtml: marca(false, '#/'),
           marcaHtml: marca(false, '#/'),
+          authBadge,
           authBadgeHtml: authBadge(),
+          toast: msg => toast(msg),
+          onAfterRender: rootEl => {
+            prepararMenusTopo(rootEl || app);
+            agendarAjusteTabelas();
+          },
+          onOpenRoomAsMediator: ({ id, key, name }) => {
+            if (id && key) {
+              owner.set(id, key, name || 'Sala');
+              connect({ roomId: id, ownerKey: key });
+              location.hash = '#/sala';
+            }
+          },
+          onResumeCloudGame: async gameDoc => {
+            if (gameDoc) {
+              await resumeSavedGame(gameDoc);
+            }
+          },
         });
       }
     }

@@ -204,16 +204,62 @@ describe('Admin Configuration, RBAC, Prompts & Analytics', () => {
       });
       assert.equal(res403.status, 403);
 
-      // 3. Authenticated as 'admin' -> 200 on /api/admin/overview
-      const res200 = await fetch(`${base}/api/admin/overview`, {
-        headers: { Authorization: 'Bearer token-admin' },
-      });
-      assert.equal(res200.status, 200);
+      // 3. Authenticated as 'admin' -> 200 on all endpoints used by public/admin.js
+      const adminHeaders = { Authorization: 'Bearer token-admin', 'Content-Type': 'application/json' };
+      const getEndpoints = [
+        '/api/admin/overview',
+        '/api/admin/ai',
+        '/api/admin/prompts',
+        '/api/admin/analytics',
+        '/api/admin/roles',
+        '/api/admin/accesses?limit=800',
+        '/api/admin/access-logs?limit=800',
+        '/api/admin/rooms',
+        '/api/admin/storage',
+      ];
+      for (const ep of getEndpoints) {
+        const res = await fetch(`${base}${ep}`, { headers: adminHeaders });
+        assert.equal(res.status, 200, `Expected 200 on GET ${ep}, got ${res.status}`);
+        const body = await res.json();
+        assert.equal(body.ok, true, `Expected ok: true on GET ${ep}`);
+      }
+
+      const res200 = await fetch(`${base}/api/admin/overview`, { headers: adminHeaders });
       const overview = await res200.json();
-      assert.equal(overview.ok, true);
       assert.equal(overview.me.role, 'admin');
       assert.ok(Array.isArray(overview.ai.recommendedModels));
       assert.ok(overview.ai.recommendedModels.some(m => m.id === 'gemini-4-argon'));
+
+      // Verify PUT /api/admin/ai with profiles payload from public/admin.js
+      const aiPut = await fetch(`${base}/api/admin/ai`, {
+        method: 'PUT',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          model: 'gemini-4-argon',
+          fallbackModel: 'gemini-3.1-flash-lite',
+          autoInfer: true,
+          agentAiText: true,
+          profiles: {
+            analista: { thinking: 'high', timeoutMs: 90000, maxOutputTokens: 0 },
+          },
+        }),
+      });
+      assert.equal(aiPut.status, 200);
+      const aiPutJson = await aiPut.json();
+      assert.equal(aiPutJson.ok, true);
+      assert.equal(aiPutJson.config.model, 'gemini-4-argon');
+
+      // Verify PUT /api/admin/prompts/:key from public/admin.js
+      const prPut = await fetch(`${base}/api/admin/prompts/analista`, {
+        method: 'PUT',
+        headers: adminHeaders,
+        body: JSON.stringify({ text: 'Novo prompt do analista em teste.' }),
+      });
+      assert.equal(prPut.status, 200);
+      const prPutJson = await prPut.json();
+      assert.equal(prPutJson.ok, true);
+      assert.equal(prPutJson.prompt.isCustomized, true);
+      assert.ok(Array.isArray(prPutJson.prompts));
     } finally {
       adminAuth.setTokenVerifierForTests(null);
       adminConfig.resetForTests();

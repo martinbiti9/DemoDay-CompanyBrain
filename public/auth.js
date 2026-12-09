@@ -269,7 +269,15 @@ async function resolveUserRole(user) {
   return role;
 }
 
-async function logAccessEvent({ type = 'page_view', route = '', roomCode = '', detail = '' } = {}) {
+async function logAccessEvent(arg1 = {}, arg2 = {}) {
+  const opts = typeof arg1 === 'string'
+    ? { ...(arg2 || {}), type: arg1 }
+    : (arg1 || {});
+  const type = opts.type || opts.eventType || 'page_view';
+  const route = opts.route || window.location.hash || '#/';
+  const roomCode = opts.roomCode || opts.roomId || '';
+  const detail = opts.detail || opts.details || '';
+
   const u = state.user;
   const l = state.lead;
   const email = (l && l.corporateEmail) || (u && u.email) || '';
@@ -292,7 +300,7 @@ async function logAccessEvent({ type = 'page_view', route = '', roomCode = '', d
         company,
         domain,
         role,
-        route: route || window.location.hash || '#/',
+        route,
         roomCode,
         detail,
       }),
@@ -1142,12 +1150,71 @@ async function deleteGame(gameId) {
   }
 }
 
+function normalizeLeadDoc(docSnap) {
+  const base = normalizeGameDoc(docSnap);
+  const corpEmail = String(base.corporateEmail || base.email || '').trim().toLowerCase();
+  const authEmail = String(base.authEmail || base.email || corpEmail).trim().toLowerCase();
+  const domain = String(base.corporateDomain || base.domain || extractDomain(corpEmail || authEmail)).trim().toLowerCase();
+  const company = String(base.company || base.companyName || '').trim();
+  const role = String(base.role || base.jobTitle || '').trim();
+  return {
+    ...base,
+    uid: base.uid || docSnap.id,
+    fullName: String(base.fullName || base.displayName || '').trim(),
+    company,
+    companyName: company,
+    role,
+    jobTitle: role,
+    corporateEmail: corpEmail,
+    corporateDomain: domain,
+    domain,
+    authEmail,
+    authDomain: String(base.authDomain || extractDomain(authEmail)).trim().toLowerCase(),
+    email: authEmail,
+    phone: String(base.phone || '').trim(),
+  };
+}
+
 async function listAllLeadsForAdmin() {
   if (!db || !auth || !auth.currentUser) return [];
   const snap = await getDocs(query(collection(db, 'leads'), limit(500)));
   const items = [];
-  snap.forEach(d => items.push(normalizeGameDoc(d)));
+  snap.forEach(d => items.push(normalizeLeadDoc(d)));
   return items.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+}
+
+async function updateLeadAdmin(uid, patch = {}) {
+  if (!db || !auth || !auth.currentUser) {
+    throw new Error('Sessão expirada. Entre novamente.');
+  }
+  const targetUid = String(uid || '').trim();
+  if (!targetUid) throw new Error('UID de contato inválido.');
+  const cleanName = String(patch.fullName || '').trim().slice(0, 120);
+  const cleanCompany = String(patch.company || patch.companyName || '').trim().slice(0, 120);
+  const cleanRole = String(patch.role || patch.jobTitle || '').trim().slice(0, 80);
+  const cleanPhone = String(patch.phone || '').trim().slice(0, 30);
+  const cleanEmail = String(patch.corporateEmail || patch.email || '').trim().toLowerCase().slice(0, 254);
+  const cleanDomain = extractDomain(cleanEmail).slice(0, 120);
+  const ref = doc(db, 'leads', targetUid);
+  await updateDoc(ref, {
+    fullName: cleanName,
+    companyName: cleanCompany,
+    jobTitle: cleanRole,
+    phone: cleanPhone || '(11) 99999-0000',
+    ...(cleanEmail ? { email: cleanEmail, domain: cleanDomain } : {}),
+    updatedAt: serverTimestamp(),
+  });
+  return { ok: true, uid: targetUid };
+}
+
+async function deleteLeadAdmin(uid) {
+  if (!db || !auth || !auth.currentUser) {
+    throw new Error('Sessão expirada. Entre novamente.');
+  }
+  const targetUid = String(uid || '').trim();
+  if (!targetUid) throw new Error('UID de contato inválido.');
+  await deleteDoc(doc(db, 'leads', targetUid));
+  return { ok: true, uid: targetUid };
 }
 
 async function listAllGamesForAdmin() {
@@ -1162,18 +1229,30 @@ async function listAllRolesForAdmin() {
   if (!db || !auth || !auth.currentUser) return [];
   const snap = await getDocs(query(collection(db, 'userRoles'), limit(500)));
   const items = [];
-  snap.forEach(d => items.push(normalizeGameDoc(d)));
+  snap.forEach(d => {
+    const item = normalizeGameDoc(d);
+    items.push({
+      ...item,
+      email: String(item.email || d.id || '').trim().toLowerCase(),
+      displayName: String(item.displayName || item.name || '').trim(),
+      name: String(item.name || item.displayName || '').trim(),
+      role: item.role === 'admin' ? 'admin' : 'usuario',
+    });
+  });
   return items;
 }
 
-async function saveRoleInFirestore({ email, role, name }) {
+async function saveRoleInFirestore({ uid, email, role, name, displayName } = {}) {
   if (!db || !auth || !auth.currentUser) return null;
   const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) return null;
   const actorEmail = String(auth.currentUser.email || '').trim().toLowerCase();
+  const cleanName = String(displayName || name || cleanEmail.split('@')[0]).slice(0, 120);
   const payload = {
     email: cleanEmail,
     role: role === 'admin' ? 'admin' : 'usuario',
-    name: String(name || cleanEmail.split('@')[0]).slice(0, 120),
+    name: cleanName,
+    uid: String(uid || '').slice(0, 128),
     domain: extractDomain(cleanEmail).slice(0, 120),
     updatedAt: serverTimestamp(),
     updatedBy: actorEmail,
@@ -1182,12 +1261,32 @@ async function saveRoleInFirestore({ email, role, name }) {
   return payload;
 }
 
-async function listAllAccessLogsForAdmin() {
+async function listAllAccessLogsForAdmin(maxItems = 500) {
   if (!db || !auth || !auth.currentUser) return [];
-  const snap = await getDocs(query(collection(db, 'accessLogs'), limit(500)));
+  const lim = Math.min(Math.max(1, Number(maxItems) || 500), 1000);
+  const snap = await getDocs(query(collection(db, 'accessLogs'), limit(lim)));
   const items = [];
-  snap.forEach(d => items.push(normalizeGameDoc(d)));
-  return items.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+  snap.forEach(d => {
+    const item = normalizeGameDoc(d);
+    items.push({
+      ...item,
+      at: item.createdAtMs || item.updatedAtMs || Date.now(),
+      eventType: item.eventType || item.type || 'page_view',
+      type: item.type || item.eventType || 'page_view',
+      email: item.email || '',
+      corporateEmail: item.corporateEmail || item.email || '',
+      fullName: item.fullName || item.name || '',
+      name: item.name || item.fullName || '',
+      company: item.company || '',
+      corporateDomain: item.corporateDomain || item.domain || '',
+      domain: item.domain || item.corporateDomain || '',
+      roomId: item.roomId || item.roomCode || '',
+      roomCode: item.roomCode || item.roomId || '',
+      details: item.details || item.detail || '',
+      detail: item.detail || item.details || '',
+    });
+  });
+  return items.sort((a, b) => (b.at || 0) - (a.at || 0));
 }
 
 async function mirrorAppConfigInFirestore(section, dataObj) {
@@ -1219,11 +1318,19 @@ window.CompanyBrainDB = {
   getGame,
   deleteGame,
   listAllLeadsForAdmin,
+  listAllLeadsAdmin: listAllLeadsForAdmin,
+  updateLeadAdmin,
+  deleteLeadAdmin,
   listAllGamesForAdmin,
+  listAllGamesAdmin: listAllGamesForAdmin,
   listAllRolesForAdmin,
+  listAllRolesAdmin: listAllRolesForAdmin,
   saveRoleInFirestore,
+  setUserRoleAdmin: saveRoleInFirestore,
   listAllAccessLogsForAdmin,
+  listAllAccessLogsAdmin: listAllAccessLogsForAdmin,
   mirrorAppConfigInFirestore,
+  saveAppConfigAdmin: mirrorAppConfigInFirestore,
   getSyncState() { return { ...syncState }; },
   subscribeSync(fn) {
     syncListeners.add(fn);
