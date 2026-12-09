@@ -556,7 +556,7 @@ async function addExtra(room, p = {}) {
   if (!['running', 'paused'].includes(room.game.status)) {
     throw new Error('Rodada extra só pode ser lançada depois do play');
   }
-  const mod = p.modelo ? C.EXTRA_MODELOS.find(m => m.id === p.modelo) : null;
+  const mod = p.modelo ? M(room).EXTRA_MODELOS.find(m => m.id === p.modelo) : null;
   const n = (room.game.extrasCount || 0) + 1;
   const id = `ex${n}`;
   const titulo = String(p.titulo || (mod && mod.titulo) || `Rodada extra ${n}`).trim().slice(0, 80);
@@ -1068,7 +1068,8 @@ function exportSnapshot(room) {
     stageTitle: st ? String(st.titulo).slice(0, 120) : (room.game.status === 'ended' ? 'Jogo encerrado' : 'Antes de começar'),
     stageRodada: st ? String(st.rodada).slice(0, 40) : '',
     telaoCode: String(room.telaoCode || '').slice(0, 16),
-    mesas: Object.fromEntries(M(room).AREA_KEYS.map(k => [k, { code: room.mesas[k].code, active: !!room.mesas[k].active, agente: !!room.mesas[k].agente }])),
+    mesas: Object.fromEntries(M(room).AREA_KEYS.map(k => [k, { code: room.mesas[k].code, active: !!room.mesas[k].active, agente: !!room.mesas[k].agente, nome: M(room).AREAS[k].nome }])),
+    direcaoNome: room.game.direcao && room.game.direcao.nome ? room.game.direcao.nome : undefined,
     limites: room.limites ? { ...room.limites } : undefined,
     storage: {
       provider: room.storage.provider || '',
@@ -1239,7 +1240,7 @@ function publicState(room, role, area, pid) {
     base.ownerView = {
       instr: st ? Object.fromEntries(M(room).AREA_KEYS.map(k => [k, M(room).stageMesa(st, k, room.storage)])) : null,
       cartas: Object.keys(M(room).CARTAS).map(id => ({ id, rodada: M(room).CARTAS[id].rodada, titulo: M(room).CARTAS[id].titulo, para: M(room).CARTAS[id].para, delivered: !!room.game.delivered[id], texto: M(room).CARTAS[id].texto, fala: M(room).CARTAS[id].fala || null })),
-      extraModelos: C.EXTRA_MODELOS,
+      extraModelos: M(room).EXTRA_MODELOS,
       pessoas: Object.fromEntries(M(room).AREA_KEYS.map(k => [k, P.resumoMesa(room, k)])),
       propostas: Object.fromEntries(M(room).AREA_KEYS.map(k => [k, st ? P.propostaDe(room, k, st.id) : null])),
       selos: (room.selos || []).slice(-60),

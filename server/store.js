@@ -131,7 +131,8 @@ function restoreRoom(snap) {
     ownerKey,
     telaoCode,
     mesas,
-    limites: snap.limites && typeof snap.limites === 'object' ? { pessoasPorMesa: Number(snap.limites.pessoasPorMesa) || undefined, iasPorMesa: Number(snap.limites.iasPorMesa) || undefined, pessoasPorSala: Number(snap.limites.pessoasPorSala) || undefined } : undefined,
+    // A partida salva na nuvem guarda os limites dentro de "game" e o cockpit do cenário dentro de "kpis".
+    limites: (snap.limites || (snap.game && snap.game.limites)) && typeof (snap.limites || snap.game.limites) === 'object' ? (l => ({ pessoasPorMesa: Number(l.pessoasPorMesa) || undefined, iasPorMesa: Number(l.iasPorMesa) || undefined, pessoasPorSala: Number(l.pessoasPorSala) || undefined }))(snap.limites || snap.game.limites) : undefined,
     storage: {
       provider: ['local', 'github', 'gdrive', 'onedrive', 'banco'].includes(st.provider) ? st.provider : null,
       config: st.config && typeof st.config === 'object' ? { ...st.config } : {},
@@ -172,8 +173,8 @@ function restoreRoom(snap) {
     },
     derived: {
       orders: Array.isArray(snap.orders) ? snap.orders.slice(0, 100) : [],
-      kpis: snap.kpis && typeof snap.kpis === 'object' ? { ...snap.kpis } : null,
-      cenario: snap.cenario && typeof snap.cenario === 'object' ? snap.cenario : undefined,
+      kpis: snap.kpis && typeof snap.kpis === 'object' && snap.kpis.tipo !== 'cenario' ? (k => { delete k.cenario; return Object.keys(k).length ? k : null; })({ ...snap.kpis }) : null,
+      cenario: snap.cenario && typeof snap.cenario === 'object' ? snap.cenario : (snap.kpis && snap.kpis.cenario && typeof snap.kpis.cenario === 'object' ? snap.kpis.cenario : undefined),
       learnings: Array.isArray(snap.learnings) ? snap.learnings.slice(0, 120) : [],
       checks: snap.checks && typeof snap.checks === 'object' ? { ...snap.checks } : {},
       registros: [],

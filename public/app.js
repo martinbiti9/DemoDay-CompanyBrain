@@ -1,15 +1,26 @@
 /* Company Brain: The AI First Company. Aplicativo do jogo (sem build, JavaScript puro) */
 (() => {
   'use strict';
-  const AREAS = ['com', 'ops', 'fin', 'cs'];
-  const COR = { com: 'var(--com)', ops: 'var(--ops)', fin: 'var(--fin)', cs: 'var(--cs)', ceo: 'var(--ceo)', conhecimento: 'var(--tinta-2)', raiz: 'var(--tinta-2)' };
+  // Mesas da sala: começam com as da AfroConnect e passam a seguir o modelo que o servidor manda (2 a 8 mesas).
+  let AREAS = ['com', 'ops', 'fin', 'cs'];
+  const COR_BASE = { com: 'var(--com)', ops: 'var(--ops)', fin: 'var(--fin)', cs: 'var(--cs)', ceo: 'var(--ceo)', conhecimento: 'var(--tinta-2)', raiz: 'var(--tinta-2)' };
+  const COR = { ...COR_BASE };
+  const ehCenarioS = st => !!(st && st.modelo && st.modelo.tipo === 'cenario');
+  function aplicarModelo(st) {
+    if (!st || !st.areas) return;
+    const ordem = (st.modelo && Array.isArray(st.modelo.ordem) ? st.modelo.ordem : Object.keys(st.areas)).filter(k => st.areas[k]);
+    if (!ordem.length) return;
+    AREAS = ordem;
+    AREAS.forEach(k => { COR[k] = ehCenarioS(st) ? (st.areas[k].cor || 'var(--tinta-2)') : (COR_BASE[k] || st.areas[k].cor || 'var(--tinta-2)'); });
+    document.documentElement.dataset.mesas = String(AREAS.length);
+  }
   const app = document.getElementById('app');
   const esc = s => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const brl = v => (v === null || v === undefined ? null : 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 }));
   const pct = v => (v === null || v === undefined ? null : (v * 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%');
   const dec = v => (v === null || v === undefined ? null : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
   const hora = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-  const areaNome = (S, k) => (k === 'ceo' ? 'CEO' : k === 'conhecimento' ? 'Conhecimento' : k === 'raiz' ? 'Raiz' : (S && S.areas && S.areas[k] ? S.areas[k].nome : k));
+  const areaNome = (S, k) => (k === 'ceo' ? ((S && S.direcao && S.direcao.nome) || 'CEO') : k === 'conhecimento' ? 'Conhecimento' : k === 'raiz' ? 'Raiz' : (S && S.areas && S.areas[k] ? S.areas[k].nome : k));
   function formatRagAnswer(text) {
     const inline = s => esc(s)
       .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
@@ -227,7 +238,7 @@
     const rootName = (gdriveUi.selectedFolder && gdriveUi.selectedFolder.name)
       || (rootInput ? rootInput.value.trim() : '')
       || gdriveUi.rootNameDraft
-      || `Company Brain AfroConnect - ${S ? S.room.name : 'Sala'}`;
+      || `Company Brain ${(S && S.room && S.room.companyName) || 'AfroConnect'} - ${S ? S.room.name : 'Sala'}`;
     const rootId = gdriveUi.selectedFolder ? gdriveUi.selectedFolder.id : '';
 
     gdriveUi.busy = true;
@@ -456,8 +467,10 @@
   socket.on('connect', () => { if (hello) socket.emit('hello', hello, onHello); });
   socket.on('state', st => {
     S = st; receivedAt = Date.now();
+    aplicarModelo(st);
     scheduleAutoPersist(st);
     render();
+    ligarBrainPendente(st);
   });
   async function onHello(r) {
     if (!r || !r.ok) {
@@ -699,82 +712,219 @@
   }
 
   // ======================= CRIAR SALA =======================
+  // Criação em passos: modelo de jogo, cenário, mesas (multiáreas), participação (multiplayer), Company Brain
+  // e revisão. Só depois da sala criada entram as pessoas, pelo check-in de cada mesa.
+  const MODOS_JOGO = [
+    { id: 'empresa', nome: 'Empresa integrada', resumo: 'Várias áreas de uma empresa trabalham com a mesma fonte, e a direção decide com evidência.', exemplo: 'Comercial, Operações, Financeiro e Pós-Vendas' },
+    { id: 'fabrica', nome: 'Fábrica de software', resumo: 'Um time de produto e engenharia leva uma entrega do pedido do cliente à produção, com segurança e qualidade.', exemplo: 'PO, Arquitetura, Desenvolvimento, Infraestrutura, Segurança, Qualidade e Sustentação' },
+    { id: 'area', nome: 'Área em foco', resumo: 'Um departamento visto por dentro: cada mesa é uma função da mesma área, do primeiro contato à renovação.', exemplo: 'Marketing, SDR, Closer, Customer Success e RevOps' },
+  ];
+  const PASSOS_CRIAR = [
+    { id: 'modelo', nome: 'Modelo de jogo' }, { id: 'cenario', nome: 'Cenário' }, { id: 'mesas', nome: 'Mesas' },
+    { id: 'participacao', nome: 'Participação' }, { id: 'brain', nome: 'Company Brain' }, { id: 'revisar', nome: 'Revisar' },
+  ];
+  const criarUi = { passo: 0, modo: 'empresa', cenarioId: 'afroconnect', cenarios: null, erro: null, mesas: {}, agentes: true, participacao: 'aparelhos', pessoasPorMesa: 8, iasPorMesa: 4, brain: 'depois', bancoModo: null, nome: 'Sessão Company Brain', direcaoNome: '', substituta: undefined, enviando: false };
+  const cenarioSel = () => (criarUi.cenarios || []).find(c => c.id === criarUi.cenarioId) || null;
+  const cenariosDoModo = m => (criarUi.cenarios || []).filter(c => c.modo === m && c.jogavel);
+  function criarAjustarCenario() {
+    const lista = cenariosDoModo(criarUi.modo);
+    if (!lista.some(c => c.id === criarUi.cenarioId)) criarUi.cenarioId = lista[0] ? lista[0].id : null;
+    const sc = cenarioSel(); if (!sc) return;
+    const ids = sc.mesasDet.map(m => m.id);
+    if (Object.keys(criarUi.mesas).join() !== ids.join()) { criarUi.mesas = Object.fromEntries(ids.map(id => [id, 'pessoas'])); criarUi.direcaoNome = sc.direcao; criarUi.substituta = sc.substituta || ''; }
+    const lim = sc.limites || {};
+    criarUi.limiteMesa = lim.pessoasPorMesa || 8; criarUi.limiteIas = lim.iasPorMesa || 4; criarUi.limiteSala = lim.pessoasPorSala || 40;
+    criarUi.pessoasPorMesa = Math.min(Math.max(2, criarUi.pessoasPorMesa), criarUi.limiteMesa);
+    criarUi.iasPorMesa = Math.min(Math.max(1, criarUi.iasPorMesa), criarUi.limiteIas);
+  }
+  function criarResumoMesas(sc) {
+    const n = Object.values(criarUi.mesas).filter(v => v === 'pessoas').length; const total = sc.mesasDet.length; const resto = total - n;
+    const outro = criarUi.agentes ? (resto === 1 ? 'agente de IA' : 'agentes de IA') : 'dados sintéticos automáticos';
+    if (n === total) return `As ${total} mesas terão pessoas.`;
+    if (n === 0) return criarUi.agentes ? `Os ${total} agentes de IA jogam e você assiste no papel de ${criarUi.direcaoNome || sc.direcao}.` : `Nenhuma mesa com pessoas: as ${total} recebem dados sintéticos.`;
+    return `${n} ${n === 1 ? 'mesa' : 'mesas'} com pessoas e ${resto} com ${outro}.`;
+  }
+  function criarCorpo() {
+    const sc = cenarioSel();
+    const passo = PASSOS_CRIAR[criarUi.passo].id;
+    if (!criarUi.cenarios) return '<p class="muted">Carregando os modelos de jogo…</p>';
+    if (passo === 'modelo') {
+      return `<fieldset class="cr-bloco"><legend>Que tipo de partida você quer conduzir?</legend><div class="cr-opcoes cr-3">${MODOS_JOGO.map(m => {
+        const n = cenariosDoModo(m.id).length;
+        return `<button type="button" class="cr-op ${criarUi.modo === m.id ? 'sel' : ''}" data-cr="modo" data-v="${m.id}" aria-pressed="${criarUi.modo === m.id}" ${n ? '' : 'disabled'}><strong>${esc(m.nome)}</strong><span>${esc(m.resumo)}</span><small>Mesas como ${esc(m.exemplo)}.</small><small class="cr-qtd">${n ? `${n} ${n === 1 ? 'cenário disponível' : 'cenários disponíveis'}` : 'Nenhum cenário publicado pelo admin'}</small></button>`;
+      }).join('')}</div></fieldset>`;
+    }
+    if (passo === 'cenario') {
+      const lista = cenariosDoModo(criarUi.modo);
+      return `<fieldset class="cr-bloco"><legend>Escolha a empresa da partida (${esc((MODOS_JOGO.find(m => m.id === criarUi.modo) || {}).nome || '')})</legend><div class="cr-opcoes">${lista.map(c => `<button type="button" class="cr-op cr-cen ${criarUi.cenarioId === c.id ? 'sel' : ''}" data-cr="cenario" data-v="${esc(c.id)}" aria-pressed="${criarUi.cenarioId === c.id}">
+        <strong>${esc(c.empresa)}</strong><span>${esc(c.descricao || c.setor || '')}</span>
+        ${c.pergunta ? `<span class="cr-pergunta">"${esc(c.pergunta)}"</span>` : ''}
+        <small>${c.mesasDet.length} mesas · ${c.rodadas} rodadas (cerca de ${c.minutos} min) · direção: ${esc(c.direcao)} · objeto de trabalho: ${esc(c.objeto)}</small>
+      </button>`).join('') || '<p class="muted">Nenhum cenário jogável neste modelo.</p>'}</div></fieldset>`;
+    }
+    if (!sc) return '<p class="muted">Escolha um cenário primeiro.</p>';
+    if (passo === 'mesas') {
+      return `<fieldset class="cr-bloco"><legend>Quem joga cada mesa da ${esc(sc.empresa)}?</legend>
+        <div class="cr-mesas">${sc.mesasDet.map((m, i) => `<div class="cr-mesa" style="--c:${esc(m.cor || 'var(--game-ouro)')}"><span class="cr-mesa-info"><strong>Mesa ${i + 1} · ${esc(m.nome)}</strong><span>${esc(m.missao || m.cargo || '')}</span></span>
+          <span class="cr-seg" role="group" aria-label="Quem joga a Mesa ${i + 1}">${[['pessoas', 'Pessoas'], ['ia', criarUi.agentes ? 'Agente de IA' : 'Sintético']].map(([v, r]) => `<button type="button" data-cr="mesa" data-m="${esc(m.id)}" data-v="${v}" class="${criarUi.mesas[m.id] === v ? 'sel' : ''}" aria-pressed="${criarUi.mesas[m.id] === v}">${r}</button>`).join('')}</span></div>`).join('')}</div>
+        <div class="cr-linha"><button type="button" class="btn mini" data-cr="todas" data-v="pessoas">Todas com pessoas</button><button type="button" class="btn mini" data-cr="todas" data-v="ia">Nenhuma com pessoas</button></div>
+        <label class="criar-agentes"><input type="checkbox" data-cr="agentes" ${criarUi.agentes ? 'checked' : ''}><span>Agentes de IA jogam as mesas sem pessoas</span></label>
+        <p class="dica">${criarUi.agentes ? 'O agente lê a carta e as fontes, decide e salva os registros em cada rodada, para nenhum processo ficar sem dono.' : 'Sem agentes, as mesas sem pessoas recebem os registros sintéticos do cenário no início de cada etapa.'} Mesa com pessoas e sem aparelho conectado também recebe dados sintéticos.</p>
+        <p class="criar-resumo" aria-live="polite">${esc(criarResumoMesas(sc))}</p></fieldset>`;
+    }
+    if (passo === 'participacao') {
+      const nPessoas = Object.values(criarUi.mesas).filter(v => v === 'pessoas').length;
+      const porMesa = criarUi.participacao === 'unico' ? 1 : criarUi.pessoasPorMesa;
+      const cap = Math.min(criarUi.limiteSala, nPessoas * porMesa);
+      return `<fieldset class="cr-bloco"><legend>Como as pessoas entram em cada mesa?</legend><div class="cr-opcoes cr-2">
+          <button type="button" class="cr-op ${criarUi.participacao === 'unico' ? 'sel' : ''}" data-cr="part" data-v="unico" aria-pressed="${criarUi.participacao === 'unico'}"><strong>Um aparelho por mesa</strong><span>O grupo joga junto numa tela. Uma pessoa faz o check-in e acumula os papéis (Líder e Piloto da IA).</span><small>Bom para turmas grandes, poucos aparelhos ou rede fraca.</small></button>
+          <button type="button" class="cr-op ${criarUi.participacao === 'aparelhos' ? 'sel' : ''}" data-cr="part" data-v="aparelhos" aria-pressed="${criarUi.participacao === 'aparelhos'}"><strong>Cada pessoa no seu aparelho</strong><span>Todos fazem check-in, escolhem papéis e acompanham a mesa no próprio celular.</span><small>Multiplayer completo: liderança, propostas e IAs por pessoa.</small></button>
+        </div>
+        <div class="cr-numeros">
+          ${criarUi.participacao === 'aparelhos' ? `<div class="campo"><label for="cr-ppm">Pessoas por mesa (até ${criarUi.limiteMesa})</label><input id="cr-ppm" type="number" min="2" max="${criarUi.limiteMesa}" value="${criarUi.pessoasPorMesa}" data-cr="ppm"></div>` : ''}
+          <div class="campo"><label for="cr-ipm">IAs por mesa (até ${criarUi.limiteIas})</label><input id="cr-ipm" type="number" min="1" max="${criarUi.limiteIas}" value="${criarUi.iasPorMesa}" data-cr="ipm"></div>
+        </div>
+        <p class="criar-resumo">${nPessoas ? `Capacidade: até ${cap} ${cap === 1 ? 'pessoa' : 'pessoas'} em ${nPessoas} ${nPessoas === 1 ? 'mesa' : 'mesas'} (limite da sala: ${criarUi.limiteSala}).` : 'Nenhuma mesa com pessoas: a participação vale se você trocar uma mesa para pessoas depois.'}</p></fieldset>`;
+    }
+    if (passo === 'brain') {
+      const cb = (config && config.companyBrainDb) || {};
+      const modo = criarUi.bancoModo || (cb.vetorDisponivel ? 'vetorizado' : 'texto');
+      return `<fieldset class="cr-bloco"><legend>Onde fica o Company Brain da partida?</legend><div class="cr-opcoes cr-2">
+          <button type="button" class="cr-op ${criarUi.brain === 'banco' ? 'sel' : ''}" data-cr="brain" data-v="banco" aria-pressed="${criarUi.brain === 'banco'}"><strong>Banco de dados da plataforma</strong><span>Pronto ao criar a sala: as IAs conectam pelo MCP, cada gravação pede a confirmação do piloto e o admin audita.</span><small>${cb.persistente === false ? 'Atenção: neste servidor o banco está em memória e some quando ele reinicia.' : 'Versões, auditoria e exportação no painel do admin.'}</small></button>
+          <button type="button" class="cr-op ${criarUi.brain === 'depois' ? 'sel' : ''}" data-cr="brain" data-v="depois" aria-pressed="${criarUi.brain === 'depois'}"><strong>Google Drive, GitHub, OneDrive ou pasta</strong><span>Você conecta com a sua conta na preparação da sala, logo depois de criar.</span><small>O Guardião de cada mesa aprova o que as IAs gravam.</small></button>
+        </div>
+        ${criarUi.brain === 'banco' ? `<div class="cr-opcoes cr-2 cr-sub">
+          <button type="button" class="cr-op ${modo === 'vetorizado' ? 'sel' : ''}" data-cr="banco-modo" data-v="vetorizado" aria-pressed="${modo === 'vetorizado'}" ${cb.vetorDisponivel ? '' : 'disabled'}><strong>Vetorizado</strong><span>${cb.vetorDisponivel ? 'Busca por palavras e por significado.' : 'Indisponível: o servidor está sem chave do Gemini.'}</span></button>
+          <button type="button" class="cr-op ${modo === 'texto' ? 'sel' : ''}" data-cr="banco-modo" data-v="texto" aria-pressed="${modo === 'texto'}"><strong>Texto</strong><span>Busca por palavras em português, sem custo de IA.</span></button>
+        </div>` : ''}</fieldset>`;
+    }
+    // Revisar
+    const modoNome = (MODOS_JOGO.find(m => m.id === criarUi.modo) || {}).nome || '';
+    const nPessoas = Object.values(criarUi.mesas).filter(v => v === 'pessoas').length;
+    const cb = (config && config.companyBrainDb) || {};
+    const bancoModo = criarUi.bancoModo || (cb.vetorDisponivel ? 'vetorizado' : 'texto');
+    return `<div class="cr-bloco cr-revisar">
+      <div class="campo"><label for="cr-nome">Nome da sessão</label><input id="cr-nome" data-cr="nome" maxlength="80" required value="${esc(criarUi.nome)}"></div>
+      <div class="criar-direcao">
+        <div class="campo"><label for="cr-dir">Papel de direção</label><input id="cr-dir" data-cr="dir" list="cr-dir-nomes" maxlength="40" value="${esc(criarUi.direcaoNome || sc.direcao)}"><datalist id="cr-dir-nomes">${[sc.direcao, 'CEO', 'Diretoria', 'Gestor de produto', 'CRO', 'COO', 'Gerente de operações', 'Head comercial'].filter((n, i, a) => a.indexOf(n) === i).map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
+        <div class="campo"><label for="cr-sub">Mesa que substitui a direção</label><select id="cr-sub" data-cr="sub"><option value="">Nenhuma</option>${sc.mesasDet.map(m => `<option value="${esc(m.id)}" ${criarUi.substituta === m.id ? 'selected' : ''}>${esc(m.nome)}</option>`).join('')}</select></div>
+      </div>
+      <dl class="cr-resumo">
+        <div><dt>Modelo de jogo</dt><dd>${esc(modoNome)}</dd></div>
+        <div><dt>Cenário</dt><dd>${esc(sc.empresa)} · ${sc.rodadas} rodadas</dd></div>
+        <div><dt>Mesas</dt><dd>${esc(criarResumoMesas(sc))}</dd></div>
+        <div><dt>Participação</dt><dd>${criarUi.participacao === 'unico' ? 'Um aparelho por mesa' : `Até ${criarUi.pessoasPorMesa} pessoas por mesa`}, ${criarUi.iasPorMesa} ${criarUi.iasPorMesa === 1 ? 'IA' : 'IAs'} por mesa${nPessoas ? '' : ' (sem mesas com pessoas)'}</dd></div>
+        <div><dt>Company Brain</dt><dd>${criarUi.brain === 'banco' ? `Banco de dados, modo ${bancoModo === 'vetorizado' ? 'vetorizado' : 'texto'}` : 'Conectar na preparação da sala'}</dd></div>
+      </dl>
+      <p class="dica">Depois de criar, cada mesa recebe um código. As pessoas entram pelo código e fazem o check-in com nome e papel.</p>
+    </div>`;
+  }
+  function criarRender() {
+    patch('cr-passos', `<ol class="cr-passos">${PASSOS_CRIAR.map((p, i) => `<li class="${i === criarUi.passo ? 'atual' : i < criarUi.passo ? 'feito' : ''}"><button type="button" data-cr="ir" data-v="${i}" ${i > criarUi.passo ? 'disabled' : ''} ${i === criarUi.passo ? 'aria-current="step"' : ''}><span>${i + 1}</span>${esc(p.nome)}</button></li>`).join('')}</ol>`);
+    patch('cr-corpo', `${criarUi.erro ? `<div class="aviso">${esc(criarUi.erro)}</div>` : ''}${criarCorpo()}`);
+    const ultimo = criarUi.passo === PASSOS_CRIAR.length - 1;
+    const podeSeguir = !!criarUi.cenarios && (PASSOS_CRIAR[criarUi.passo].id !== 'cenario' || !!cenarioSel()) && (PASSOS_CRIAR[criarUi.passo].id !== 'modelo' || cenariosDoModo(criarUi.modo).length > 0);
+    patch('cr-nav', `${criarUi.passo > 0 ? '<button type="button" class="btn" data-cr="voltar">Voltar</button>' : '<span></span>'}${ultimo
+      ? `<button type="submit" class="btn primario criar-enviar" ${criarUi.enviando ? 'disabled' : ''}>${criarUi.enviando ? 'Criando a sala…' : 'Criar sala e gerar códigos'}</button>`
+      : `<button type="button" class="btn primario" data-cr="seguir" ${podeSeguir ? '' : 'disabled'}>Continuar</button>`}`);
+  }
   function viewCriar() {
+    const nova = shell !== 'criar';
     setShell('criar', `<header class="topo">${marca()}<div class="linha-acoes"><button type="button" class="btn mini" data-act="apresentacao" title="Abrir a apresentação de abertura em tela cheia">Apresentação</button><a class="btn mini" href="#/jogos">Partidas salvas</a><a class="btn mini fantasma" href="#/">Início</a></div></header>
     <main class="pagina criar-pagina">
-      <form class="criar" id="form-criar">
+      <form class="criar" id="form-criar" novalidate>
         <div class="criar-cabeca">
           <h1>Criar uma sala</h1>
-          <p class="muted">Você faz o papel de direção. Cada mesa recebe um código e a partida fica salva na sua conta.</p>
+          <p class="muted">Escolha o modelo de jogo, a empresa e quem joga cada mesa. Você faz o papel de direção, e a partida fica salva na sua conta.</p>
         </div>
-        <div class="painel criar-painel">
-          <div class="campo criar-nome"><label for="nome">Nome da sessão</label><input id="nome" required maxlength="80" value="Sessão Company Brain"></div>
-          <fieldset class="criar-mesas-fieldset">
-            <legend>Marque as mesas que terão pessoas</legend>
-            <div class="criar-mesas-grid">
-              ${AREAS.map((k, i) => {
-                const nome = ['Comercial', 'Operações', 'Financeiro', 'Pós-Vendas'][i];
-
-                return `<label class="criar-mesa-opt" style="--c:${COR[k]}">
-                  <input type="checkbox" name="area" value="${k}" checked>
-                  <span class="criar-mesa-info"><strong>${nome}</strong><span>Mesa ${i + 1}</span></span>
-                </label>`;
-              }).join('')}
-            </div>
-            <p class="criar-resumo" id="criar-resumo" aria-live="polite"></p>
-          </fieldset>
-          <div class="criar-opcoes">
-            <label class="criar-agentes"><input type="checkbox" id="agentes" checked><span>Agentes de IA nas mesas sem pessoas</span></label>
-            <details class="criar-ajuda criar-ajuda-mesas"><summary>Como funcionam as mesas sem pessoas</summary>
-              <p class="dica">Cada mesa escolhe a própria IA no check-in. Cada mesa desmarcada é jogada por um agente de IA: ele lê a carta e as fontes, decide e salva os artefatos com dados sintéticos em cada etapa, para nenhum processo quebrar. Com a opção desligada, essas mesas recebem os dados sintéticos automáticos da AfroConnect. Mesa marcada sem aparelho conectado também recebe dados sintéticos. Sem nenhuma mesa marcada, os quatro agentes jogam e você assiste como CEO.</p>
-            </details>
-            <details class="criar-ajuda criar-dir"><summary id="dir-criar-resumo">AfroConnect · direção CEO</summary>
-            <div class="criar-direcao">
-            <div class="campo criar-cenario"><label for="cen-criar">Cenário</label><select id="cen-criar"><option value="afroconnect">AfroConnect · empresa de produto</option></select></div>
-            <div class="campo"><label for="dir-criar-nome">Papel de direção</label><input id="dir-criar-nome" list="dir-criar-nomes" maxlength="40" value="CEO"><datalist id="dir-criar-nomes">${['CEO', 'Diretoria', 'Gestor de produto', 'CRO', 'COO', 'Gerente de operações', 'Head comercial'].map(n => `<option value="${n}">`).join('')}</datalist></div>
-            <div class="campo"><label for="dir-criar-sub">Mesa que substitui a direção</label><select id="dir-criar-sub"><option value="">Nenhuma</option>${AREAS.map((k, i) => `<option value="${k}" ${k === 'fin' ? 'selected' : ''}>${['Comercial', 'Operações', 'Financeiro', 'Pós-Vendas'][i]}</option>`).join('')}</select></div>
-          </div>
-            </details>
-          </div>
-          <button class="btn primario criar-enviar" type="submit">Criar sala e gerar códigos</button>
-        </div>
+        <nav id="cr-passos" aria-label="Passos da criação"></nav>
+        <div class="painel cr-painel"><div id="cr-corpo" tabindex="-1"></div><div class="cr-nav" id="cr-nav"></div></div>
       </form>
     </main>`);
-    // Resumo ao vivo: quem joga cada mesa, conforme as marcações e a opção dos agentes.
-    const resumoCriar = () => {
-      const n = app.querySelectorAll('input[name=area]:checked').length, resto = 4 - n, ag = app.querySelector('#agentes').checked;
-      const outro = ag ? (resto === 1 ? 'agente de IA' : 'agentes de IA') : 'dados sintéticos';
-      app.querySelector('#criar-resumo').textContent = n === 4 ? 'As quatro mesas terão pessoas.'
-        : n === 0 ? (ag ? 'Os quatro agentes de IA jogam e você assiste como CEO.' : 'Nenhuma mesa com pessoas: as quatro recebem dados sintéticos.')
-        : `${n} ${n === 1 ? 'mesa' : 'mesas'} com pessoas e ${resto} com ${outro}.`;
-    };
-    const resumoDir = () => {
-      const n = (app.querySelector('#dir-criar-nome').value || 'CEO').trim() || 'CEO'; const sel = app.querySelector('#dir-criar-sub');
-      const cen = app.querySelector('#cen-criar'); const cenNome = cen && cen.selectedIndex >= 0 ? cen.options[cen.selectedIndex].text.split(' · ')[0] : 'AfroConnect';
-      app.querySelector('#dir-criar-resumo').textContent = `${cenNome} · direção ${n}`;
-      app.querySelector('#dir-criar-resumo').title = sel.value ? `Mesa substituta: ${sel.options[sel.selectedIndex].text}` : 'Sem mesa substituta';
-    };
-    // Cenários públicos: os que o motor ainda não roda aparecem como "em breve".
-    fetch('/api/cenarios').then(r => r.json()).then(j => {
-      const sel = app.querySelector('#cen-criar'); if (!sel || !j || !Array.isArray(j.cenarios)) return;
-      sel.innerHTML = j.cenarios.map(c => `<option value="${esc(c.id)}" ${c.jogavel ? '' : 'disabled'} ${c.id === 'afroconnect' ? 'selected' : ''}>${esc(c.nome)}${c.jogavel ? '' : ' (em breve)'}</option>`).join('');
-      resumoDir();
-    }).catch(() => {});
-    app.querySelector('#form-criar').addEventListener('change', () => { resumoCriar(); resumoDir(); });
-    app.querySelector('#dir-criar-nome').addEventListener('input', resumoDir);
-    resumoCriar();
-    app.querySelector('#form-criar').addEventListener('submit', async e => {
-      e.preventDefault();
-      const name = app.querySelector('#nome').value; const areas = [...app.querySelectorAll('input[name=area]:checked')].map(x => x.value);
-      const r = await (await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, areas, agentes: app.querySelector('#agentes').checked, planB: true, scenarioId: (app.querySelector('#cen-criar') || {}).value || 'afroconnect', direcao: { nome: app.querySelector('#dir-criar-nome').value, substituta: app.querySelector('#dir-criar-sub').value || null } }) })).json();
-      if (!r || !r.id) { toast((r && r.erro) || 'Não foi possível criar a sala'); return; }
-      owner.set({ id: r.id, key: r.ownerKey, name });
-      if (r.persist) {
-        await persistRoomNow(r.persist, r.ownerKey, { silent: true });
-        dbGames.loaded = false;
+    if (nova) {
+      const form = app.querySelector('#form-criar');
+      if (!criarUi.cenarios) {
+        fetch('/api/cenarios').then(r => r.json()).then(j => {
+          criarUi.cenarios = (j && Array.isArray(j.cenarios)) ? j.cenarios : [];
+          if (!cenariosDoModo(criarUi.modo).length) { const m = MODOS_JOGO.find(x => cenariosDoModo(x.id).length); if (m) criarUi.modo = m.id; }
+          criarAjustarCenario(); criarRender();
+        }).catch(() => { criarUi.cenarios = []; criarUi.erro = 'Não foi possível carregar os cenários. Recarregue a página.'; criarRender(); });
       }
-      ownerTab = 'setup'; go('sala');
-    });
+      form.addEventListener('click', e => {
+        const b = e.target.closest('[data-cr]'); if (!b || b.disabled) return;
+        const a = b.dataset.cr; const v = b.dataset.v;
+        if (['nome', 'dir', 'sub', 'ppm', 'ipm', 'agentes'].includes(a)) return;
+        criarUi.erro = null;
+        if (a === 'modo') { criarUi.modo = v; criarAjustarCenario(); }
+        else if (a === 'cenario') { criarUi.cenarioId = v; criarAjustarCenario(); }
+        else if (a === 'mesa') criarUi.mesas[b.dataset.m] = v;
+        else if (a === 'todas') Object.keys(criarUi.mesas).forEach(k => { criarUi.mesas[k] = v; });
+        else if (a === 'part') criarUi.participacao = v;
+        else if (a === 'brain') criarUi.brain = v;
+        else if (a === 'banco-modo') criarUi.bancoModo = v;
+        else if (a === 'voltar') criarUi.passo = Math.max(0, criarUi.passo - 1);
+        else if (a === 'seguir') criarUi.passo = Math.min(PASSOS_CRIAR.length - 1, criarUi.passo + 1);
+        else if (a === 'ir') criarUi.passo = Math.min(Number(v) || 0, criarUi.passo);
+        criarRender();
+        if (['voltar', 'seguir', 'ir'].includes(a)) { const c = app.querySelector('#cr-corpo'); if (c) c.focus({ preventScroll: true }); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+      });
+      form.addEventListener('input', e => {
+        const a = e.target.dataset.cr;
+        if (a === 'nome') criarUi.nome = e.target.value;
+        else if (a === 'dir') criarUi.direcaoNome = e.target.value;
+        else if (a === 'ppm') criarUi.pessoasPorMesa = Math.min(criarUi.limiteMesa, Math.max(2, Number(e.target.value) || 2));
+        else if (a === 'ipm') criarUi.iasPorMesa = Math.min(criarUi.limiteIas, Math.max(1, Number(e.target.value) || 1));
+      });
+      form.addEventListener('change', e => {
+        const a = e.target.dataset.cr;
+        if (a === 'sub') criarUi.substituta = e.target.value;
+        else if (a === 'agentes') { criarUi.agentes = e.target.checked; criarRender(); }
+        else if (a === 'ppm' || a === 'ipm') { e.target.blur(); criarRender(); }
+      });
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (criarUi.passo < PASSOS_CRIAR.length - 1) { criarUi.passo += 1; criarRender(); return; }
+        const sc = cenarioSel(); if (!sc || criarUi.enviando) return;
+        const name = (criarUi.nome || '').trim() || 'Sessão Company Brain';
+        const areas = Object.entries(criarUi.mesas).filter(([, v]) => v === 'pessoas').map(([k]) => k);
+        const limites = { pessoasPorMesa: criarUi.participacao === 'unico' ? 1 : criarUi.pessoasPorMesa, iasPorMesa: criarUi.iasPorMesa };
+        criarUi.enviando = true; criarRender();
+        let r = null;
+        try {
+          r = await (await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, areas, agentes: criarUi.agentes, planB: true, scenarioId: sc.id, limites, direcao: { nome: criarUi.direcaoNome || sc.direcao, substituta: criarUi.substituta || null } }) })).json();
+        } catch { r = null; }
+        criarUi.enviando = false;
+        if (!r || !r.id) { criarUi.erro = (r && r.erro) || 'Não foi possível criar a sala'; criarRender(); return; }
+        owner.set({ id: r.id, key: r.ownerKey, name });
+        // Banco de dados escolhido na criação: o app liga o Company Brain assim que a sala abrir.
+        if (criarUi.brain === 'banco') {
+          const cb = (config && config.companyBrainDb) || {};
+          try { sessionStorage.setItem(`cb_brain_pendente_${r.id}`, JSON.stringify({ provider: 'banco', modo: criarUi.bancoModo || (cb.vetorDisponivel ? 'vetorizado' : 'texto') })); } catch { /* sem armazenamento */ }
+        }
+        if (r.persist) {
+          await persistRoomNow(r.persist, r.ownerKey, { silent: true });
+          dbGames.loaded = false;
+        }
+        criarUi.passo = 0;
+        ownerTab = 'setup'; go('sala');
+      });
+    }
+    criarRender();
+  }
+  // Liga o Company Brain escolhido na criação (banco de dados) na primeira vez que a sala abre para o mediador.
+  let brainPendenteEnviando = false;
+  function ligarBrainPendente(st) {
+    if (!st || st.role !== 'owner' || !st.room || brainPendenteEnviando) return;
+    const chave = `cb_brain_pendente_${st.room.id}`;
+    let p = null; try { p = JSON.parse(sessionStorage.getItem(chave) || 'null'); } catch { p = null; }
+    if (!p) return;
+    if (st.storage && st.storage.connected) { try { sessionStorage.removeItem(chave); } catch { /* ok */ } return; }
+    brainPendenteEnviando = true;
+    emit('admin:storage', { provider: 'banco', config: { modo: p.modo } }).then(r => {
+      brainPendenteEnviando = false;
+      try { sessionStorage.removeItem(chave); } catch { /* ok */ }
+      if (r && r.ok) toast(`Company Brain no banco de dados, modo ${p.modo === 'vetorizado' ? 'vetorizado' : 'texto'}`);
+    }).catch(() => { brainPendenteEnviando = false; });
   }
 
   // ======================= SALA DO MEDIADOR =======================
@@ -892,7 +1042,7 @@
     const s = S.storage; const cfg = config || { oauth: {} };
     const prov = provSel || s.provider || 'local';
     const canDriveClient = !!(cfg.oauth && cfg.oauth.gdriveClient) || !!window.CompanyBrainDrive;
-    const defaultDriveRoot = (s.config && s.config.rootName) || gdriveUi.rootNameDraft || `Company Brain AfroConnect - ${S.room.name}`;
+    const defaultDriveRoot = (s.config && s.config.rootName) || gdriveUi.rootNameDraft || `Company Brain ${S.room.companyName || 'AfroConnect'} - ${S.room.name}`;
     const driveFoldersHtml = gdriveUi.foldersOpen
       ? `<div class="gdrive-picker">
           <div class="gdrive-picker-head">
@@ -930,7 +1080,7 @@
         ${gdriveUi.error ? `<div class="aviso">${esc(gdriveUi.error)}</div>` : ''}
         ${driveFoldersHtml}
         <p class="dica">O login acontece diretamente com sua conta Google (OAuth no navegador, token mantido apenas em memória). Compartilhe a pasta escolhida com as mesas para que as IAs leiam e salvem arquivos nela.</p>`,
-      onedrive: `<div class="campo"><label for="root-onedrive">Nome da pasta no OneDrive</label><input id="root-onedrive" value="${esc('Company Brain AfroConnect - ' + S.room.name)}"></div>
+      onedrive: `<div class="campo"><label for="root-onedrive">Nome da pasta no OneDrive</label><input id="root-onedrive" value="${esc(`Company Brain ${S.room.companyName || 'AfroConnect'} - ${S.room.name}`)}"></div>
         ${cfg.oauth.onedrive ? `<a class="btn escuro" data-oauth="onedrive" href="#">Entrar com Microsoft e conectar</a>` : `<div class="aviso">O servidor ainda não tem as credenciais da Microsoft (MS_CLIENT_ID e MS_CLIENT_SECRET). Veja o README.</div>`}
         <p class="dica">Compartilhe a pasta com as contas das mesas. O Copilot lê arquivos do OneDrive; as outras IAs leem por conector ou anexo.</p>`,
       banco: (() => {
@@ -972,7 +1122,7 @@
       </div>
       <div>
         <div class="painel"><h2>3. Mesas e códigos</h2>
-          <p class="muted">Cada mesa entra com o seu código, em quantos aparelhos quiser. Escolha quem opera cada mesa: pessoas ou um agente de IA, que joga com passos visíveis no telão. Mesa desmarcada ou sem aparelho conectado recebe os dados sintéticos automáticos da AfroConnect a cada rodada.</p>
+          <p class="muted">Cada mesa entra com o seu código, em quantos aparelhos quiser. Escolha quem opera cada mesa: pessoas ou um agente de IA, que joga com passos visíveis no telão. Mesa desmarcada ou sem aparelho conectado recebe os dados sintéticos automáticos do cenário a cada rodada.</p>
           <div class="codigos">${AREAS.map((k, i) => { const m = S.mesas[k]; const a = S.areas[k]; return `<div class="cod" style="--c:${COR[k]}">
             <label style="display:flex;gap:.5rem;align-items:center;font-weight:650;cursor:pointer"><input type="checkbox" data-area-toggle="${k}" ${m.active ? 'checked' : ''}> Mesa ${i + 1}: ${esc(a.nome)}</label>
             ${m.active ? `<div class="operador" role="group" aria-label="Quem opera a Mesa ${i + 1}"><button class="btn mini ${m.agente ? 'fantasma' : 'escuro'}" data-operador="${k}" data-agente="0" aria-pressed="${!m.agente}">Pessoas</button><button class="btn mini ${m.agente ? 'escuro' : 'fantasma'}" data-operador="${k}" data-agente="1" aria-pressed="${!!m.agente}">Agente IA</button></div>` : ''}
@@ -1132,7 +1282,7 @@
         ${st && st.id === 'pitch' ? `<button class="btn mini ${S.game.spotlight === k ? 'primario' : ''}" style="margin-top:.5rem" data-spot="${k}">${S.game.spotlight === k ? 'No telão agora' : 'Chamar para o pitch'}</button>` : ''}
       </div>`; }).join('')}</div>`;
     const orders = S.orders || [];
-    const dec = orders.length ? `<div class="tabela-rolagem"><table class="tabela"><thead><tr><th>Pedido</th><th>Cliente</th><th class="n">Receita</th><th class="n">Margem</th><th>Parecer</th><th>Status</th><th>Alertas</th><th>Decisão</th><th>Margem vista (%)</th></tr></thead><tbody>
+    const dec = ehCenarioS(S) ? formDecisaoCenario(!(S.ownerView && S.ownerView.direcao && S.ownerView.direcao.exercidaPor), S.decisions, 'decisions', 'Registrar no Company Brain') : orders.length ? `<div class="tabela-rolagem"><table class="tabela"><thead><tr><th>Pedido</th><th>Cliente</th><th class="n">Receita</th><th class="n">Margem</th><th>Parecer</th><th>Status</th><th>Alertas</th><th>Decisão</th><th>Margem vista (%)</th></tr></thead><tbody>
       ${orders.map(o => { const d = decisions[o.pedido] || {}; const cur = S.decisions[o.pedido] || {}; const dv = d.decisao !== undefined ? d.decisao : (cur.decisao || o.decisao || ''); const mv = d.margem !== undefined ? d.margem : (o.margem !== null ? (o.margem * 100).toFixed(2) : '');
         return `<tr><td><strong>${esc(o.pedido)}</strong></td><td>${esc(o.cliente || '')}</td><td class="n">${brl(o.receita) || ''}</td><td class="n" style="color:${o.margem !== null && o.margem < 0.3 ? 'var(--alerta)' : 'inherit'}">${pct(o.margem) || ''}</td><td>${esc(o.parecer || '')}</td><td>${esc(o.status || '')}</td><td class="small" style="color:var(--alerta)">${esc(o.alertas.join('; '))}</td>
         <td><select data-dec="${o.pedido}"><option value="">(sem decisão)</option>${['Aprovado', 'Revisar', 'Rejeitado'].map(x => `<option ${dv === x ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
@@ -1176,12 +1326,12 @@
       <div class="linha-acoes" style="margin-bottom:.9rem">${(ov.extraModelos || []).map(m => `<button class="btn mini ${extraForm.modelo === m.id ? 'escuro' : 'fantasma'}" data-modelo="${m.id}">${esc(m.titulo)}</button>`).join('')}<button class="btn mini ${extraForm.modelo === null && extraForm.titulo === '' ? 'escuro' : 'fantasma'}" data-modelo="">Em branco</button></div>
       <div class="grade-2" style="align-items:start">
         <div>
-          <div class="campo"><label for="ex-titulo">Título</label><input id="ex-titulo" data-ex="titulo" maxlength="60" value="${esc(extraForm.titulo)}" placeholder="Ex.: Pergunta do CEO"></div>
+          <div class="campo"><label for="ex-titulo">Título</label><input id="ex-titulo" data-ex="titulo" maxlength="60" value="${esc(extraForm.titulo)}" placeholder="Ex.: Pergunta de ${esc((S.direcao && S.direcao.nome) || 'CEO')}"></div>
           <div class="campo"><label for="ex-geral">Situação ou pergunta para todas as mesas</label><textarea id="ex-geral" data-ex="geral" rows="3" maxlength="600">${esc(extraForm.geral)}</textarea></div>
-          <div class="campo"><label for="ex-perg">Pergunta que cada time responde no jogo</label><input id="ex-perg" data-ex="pergunta" maxlength="200" value="${esc(extraForm.pergunta)}" placeholder="Ex.: O PED-007 cabe sem prejudicar quem já comprou?">${extraForm.opcoes.length ? `<p class="dica">Opções do modelo: ${extraForm.opcoes.map(esc).join(' · ')}</p>` : ''}</div>
+          <div class="campo"><label for="ex-perg">Pergunta que cada time responde no jogo</label><input id="ex-perg" data-ex="pergunta" maxlength="200" value="${esc(extraForm.pergunta)}" placeholder="${esc(ehCenarioS(S) ? `Ex.: ${((S.modelo && S.modelo.objeto) || {}).prefixo || 'OBJ'}-002 cabe sem atrasar ${((S.modelo && S.modelo.objeto) || {}).prefixo || 'OBJ'}-001?` : 'Ex.: O PED-007 cabe sem prejudicar quem já comprou?')}">${extraForm.opcoes.length ? `<p class="dica">Opções do modelo: ${extraForm.opcoes.map(esc).join(' · ')}</p>` : ''}</div>
           <div class="campo"><label for="ex-todas">Tarefa padrão (vale para a mesa sem tarefa própria)</label><textarea id="ex-todas" data-ex="todas" rows="2" maxlength="600" placeholder="Ex.: Responda usando só o Company Brain e citando a fonte.">${esc(extraForm.todas)}</textarea></div>
           <div class="linha-acoes" style="margin-bottom:.8rem"><label class="small" for="ex-min">Duração</label><input id="ex-min" data-ex="min" type="number" min="1" max="20" value="${esc(extraForm.min)}" style="width:4.5rem;border:1.5px solid var(--linha);border-radius:6px;padding:.3rem .4rem"> <span class="small">min</span>
-            <label class="small" style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" data-ex="registro" ${extraForm.registro ? 'checked' : ''}> Pedir registro de pedidos (entra no cockpit)</label></div>
+            <label class="small" style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" data-ex="registro" ${extraForm.registro ? 'checked' : ''}> ${ehCenarioS(S) ? `Pedir registro com a chave ${esc(((S.modelo && S.modelo.objeto) || {}).prefixo || 'OBJ')}-001 (entra no cockpit)` : 'Pedir registro de pedidos (entra no cockpit)'}</label></div>
           <fieldset style="border:0;padding:0;margin:0"><legend class="small" style="font-weight:650">Mesas do alvo</legend><div class="linha-acoes">${ativas.map(k => `<label class="small" style="display:flex;gap:.35rem;align-items:center"><input type="checkbox" data-ex-alvo="${k}" ${extraForm.alvos[k] !== false ? 'checked' : ''}> ${esc(S.areas[k].nome)}</label>`).join('')}</div></fieldset>
         </div>
         <div>${ativas.map(k => `<div class="campo"><label for="ex-area-${k}" style="color:${COR[k]}">Tarefa de ${esc(S.areas[k].nome)}</label><textarea id="ex-area-${k}" data-ex-area="${k}" rows="2" maxlength="600" placeholder="Vazio usa a tarefa padrão">${esc(extraForm.areas[k] || '')}</textarea></div>`).join('')}</div>
@@ -1215,7 +1365,7 @@
     const s = S.storage || {};
     const isDrive = s.provider === 'gdrive';
     const groups = ['raiz', 'conhecimento', ...AREAS, 'ceo'];
-    const driveFolders = ['00_Conhecimento', ...AREAS.map(k => S.areas[k].pasta), '05_Diretoria'];
+    const driveFolders = ['00_Conhecimento', ...AREAS.map(k => S.areas[k].pasta), (S.modelo && S.modelo.direcao && S.modelo.direcao.pasta) || '05_Diretoria'];
     const driveBar = isDrive
       ? `<div class="painel gdrive-bar" style="margin-bottom:1rem">
           <div class="gdrive-bar-head">
@@ -1576,8 +1726,46 @@
   }
 
   const dirDraft = {};
+  // ---------- Decisão da direção num cenário (Fábrica de software, Área em foco...) ----------
+  // Uma linha por chave (release, oportunidade, proposta), com as colunas da direção do cenário.
+  const dcenDraft = {}; let dcenNovas = [];
+  // Nome legível de uma coluna do cenário ("status_correcao" vira "status correção").
+  const ACENTOS_COL = { decisao: 'decisão', condicao: 'condição', criterio: 'critério', correcao: 'correção', ocorrencia: 'ocorrência', reuniao: 'reunião', renovacao: 'renovação', previsao: 'previsão', aprovacao: 'aprovação', implantacao: 'implantação', historia: 'história', tecnico: 'técnico', situacao: 'situação', proposta: 'proposta', negociacao: 'negociação', qualificacao: 'qualificação', comissao: 'comissão', estimativa: 'estimativa', analise: 'análise', area: 'área', numero: 'número', periodo: 'período', saude: 'saúde', margem: 'margem' };
+  const rotuloCol = col => String(col || '').split('_').map(w => ACENTOS_COL[w] || w).join(' ');
+  const fmtCen = (v, un) => (v === null || v === undefined ? '' : un === '%' ? pct(v) : un === 'R$' ? brl(v) : un === 'sim/não' ? (v ? 'sim' : 'não') : `${Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}${un && un !== 'quantidade' ? ` ${un}` : ''}`);
+  function formDecisaoCenario(pode, atuais, act, rotulo) {
+    const md = S.modelo || {}; const dir = md.direcao || {}; const cols = dir.colunas || ['chave', 'decisao']; const kc = cols[0];
+    const c = S.cenario || {};
+    const chaves = [...new Set([...(md.chavesDirecao || []), ...Object.keys(atuais || {}), ...dcenNovas])];
+    if (!chaves.length) chaves.push(`${((md.objeto && (md.objeto.agrupador || md.objeto)) || {}).prefixo || 'OBJ'}-001`);
+    const val = (i, col, padrao) => (dcenDraft[`${i}:${col}`] !== undefined ? dcenDraft[`${i}:${col}`] : padrao);
+    const linhas = chaves.map((k, i) => {
+      const cur = (atuais || {})[k] || {};
+      return `<tr data-dcen-row="${i}"><td><input data-dcen="${i}:${esc(kc)}" value="${esc(val(i, kc, k))}" style="width:8rem" aria-label="${esc(kc)}" ${pode ? '' : 'disabled'}></td>
+        <td><select data-dcen="${i}:decisao" ${pode ? '' : 'disabled'} aria-label="Decisão para ${esc(k)}"><option value="">(sem decisão)</option>${(dir.decisoes || []).map(x => `<option ${val(i, 'decisao', cur.decisao || '') === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></td>
+        ${cols.slice(1).filter(col => col !== 'decisao').map(col => `<td><input data-dcen="${i}:${esc(col)}" value="${esc(val(i, col, cur[col] === undefined ? '' : cur[col]))}" aria-label="${esc(col.replace(/_/g, ' '))} de ${esc(k)}" ${pode ? '' : 'disabled'}></td>`).join('')}</tr>`;
+    }).join('');
+    const quebradas = (c.regras || []).filter(r => r.ok === false);
+    const regras = c.decisaoRegras ? `<div class="dcen-regras"><p class="small"><strong>Pelas regras do Manual</strong> (${esc(c.estado ? c.estado.nome : '')}): ${esc(c.decisaoRegras.decisao)}, por ${esc(c.decisaoRegras.motivo)}.</p>${quebradas.length ? `<ul class="small">${quebradas.map(r => `<li>${esc(r.nome)} <span class="muted">(${esc(r.tipo)})</span></li>`).join('')}</ul>` : ''}</div>` : '';
+    return `${regras}<div class="tabela-rolagem"><table class="tabela dcen-tabela"><thead><tr>${cols.map(col => { const r = rotuloCol(col); return `<th>${esc(r.charAt(0).toUpperCase() + r.slice(1))}</th>`; }).join('')}</tr></thead><tbody>${linhas}</tbody></table></div>
+      ${pode ? `<div class="linha-acoes" style="margin-top:.7rem"><button type="button" class="btn primario" data-act="${act}">${esc(rotulo)}</button><button type="button" class="btn mini" data-act="dcen-nova">Outra chave</button><span class="dica">Grava "R... - Registro ${esc(dir.nome || 'direção')}.md" na pasta ${esc(dir.pasta || '')}. Cite a fonte de cada número antes de decidir.</span></div>` : ''}`;
+  }
+  function linhasDecisaoCenario() {
+    const md = S.modelo || {}; const cols = (md.direcao && md.direcao.colunas) || []; const kc = cols[0];
+    return [...document.querySelectorAll('[data-dcen-row]')].map(tr => {
+      const row = {};
+      tr.querySelectorAll('[data-dcen]').forEach(el => { row[el.dataset.dcen.split(':').slice(1).join(':')] = el.value.trim(); });
+      if (row[kc]) row[kc] = row[kc].toUpperCase();
+      return row;
+    }).filter(r => r.decisao && r[kc]);
+  }
   function mesaDirecaoPainel(a) {
     const d = S.mesa.direcao; if (!d || !d.exercendo) return '';
+    if (ehCenarioS(S)) {
+      return `<div class="painel mesa-direcao"><h2>Vocês exercem a direção (${esc(d.nome)})</h2>
+        <p class="small">A direção não decidiu no tempo. ${d.podeRegistrar ? 'A liderança da mesa registra as decisões; o registro leva o selo "decisão por substituição".' : 'Só a liderança da mesa registra; proponha pelo time.'}</p>
+        ${formDecisaoCenario(d.podeRegistrar, d.decisoes, 'dir-registrar', 'Registrar decisões da direção')}</div>`;
+    }
     const orders = S.orders || [];
     const linhas = orders.length ? orders.map(o => {
       const cur = (d.decisoes || {})[o.pedido] || {}; const dv = dirDraft[o.pedido] !== undefined ? dirDraft[o.pedido] : (cur.decisao || '');
@@ -1632,7 +1820,7 @@
     const prov = S.storage && S.storage.provider ? S.storage.provider : 'default';
     const provName = providerLabel(prov);
     const connText = (guide.conectores && (guide.conectores[prov] || guide.conectores.default)) || '';
-    const manualFile = (S.files || []).find(f => /Manual_AfroConnect/i.test(f.path));
+    const manualFile = (S.files || []).find(f => /(^|\/)00_Conhecimento\/Manual_[^/]+\.md$/i.test(f.path)) || (S.files || []).find(f => /Manual_/i.test(f.path));
     const code = codeStore.get() || '';
     const done = getSetupDone(a);
     const doneCount = SETUP_STEPS.filter(k => !!done[k]).length;
@@ -1689,7 +1877,7 @@
           </div>
           <p class="setup-step-desc">${esc(connText)}</p>
           <div class="linha-acoes">
-            ${manualFile ? `<a class="btn mini escuro" href="/api/rooms/${S.room.id}/download?k=${encodeURIComponent(code)}&path=${encodeURIComponent(manualFile.path)}">Baixar Manual_AfroConnect.md</a>` : `<button type="button" class="btn mini" data-act="mscan">Atualizar leitura do Brain</button><span class="dica">Assim que o mediador criar a estrutura, o botão para baixar o Manual aparece aqui.</span>`}
+            ${manualFile ? `<a class="btn mini escuro" href="/api/rooms/${S.room.id}/download?k=${encodeURIComponent(code)}&path=${encodeURIComponent(manualFile.path)}">Baixar ${esc(manualFile.name || 'Manual')}</a>` : `<button type="button" class="btn mini" data-act="mscan">Atualizar leitura do Brain</button><span class="dica">Assim que o mediador criar a estrutura, o botão para baixar o Manual aparece aqui.</span>`}
           </div>
           <p class="dica" style="margin-top:.55rem;margin-bottom:0"><strong>Inserção no Second Brain:</strong> ${esc(guide.escrita)} Se a IA não ler atualizações de outras mesas automaticamente, use o botão <strong>Copiar contexto</strong> na coluna à direita.</p>
         </li>
@@ -2306,6 +2494,35 @@
     const aiRunning = ai.status === 'running';
     // Aviso operacional: só no cockpit do mediador (telão e mesas mostram apenas os números).
     const avisoBrain = opts.owner && S.brain && (S.brain.vazia || S.brain.restaurada) ? `<div class="aviso" role="status" style="margin-bottom:1rem">${S.brain.vazia ? 'A pasta do Company Brain voltou vazia neste servidor (reinício ou outra instância). Os números abaixo são os últimos lidos e continuam valendo.' : 'Partida restaurada: os números abaixo vêm da última foto salva.'}${true ? ((S.storage && S.storage.provider) === 'local' ? ' A pasta local não sobrevive ao reinício deste servidor; para eventos, use Google Drive, OneDrive ou GitHub, que guardam os arquivos fora do servidor.' : ' Para voltar a ler os arquivos, reconecte a pasta na aba Preparação.') : ''}</div>` : '';
+    const blocoFinal = `      <div class="painel"><h3>Pergunte ao Company Brain</h3>
+        <p class="small muted">RAG com IA Gemini respondendo em tempo real com base nos arquivos que as mesas publicaram.</p>
+        <div class="passos-rag"><div><strong>1. Indexar</strong>os documentos viram trechos</div><div><strong>2. Recuperar</strong>buscamos os trechos mais parecidos com a pergunta</div><div><strong>3. Aumentar</strong>os trechos entram no prompt</div><div><strong>4. Gerar</strong>a IA Gemini responde citando as fontes</div></div>
+        <form id="rag-form" class="linha-acoes" style="margin-bottom:.6rem"><input id="rag-q" style="flex:1;min-width:240px;border:1.5px solid var(--linha);border-radius:999px;padding:.6rem 1rem" placeholder="${esc(ehCenarioS(S) ? `Ex.: ${(S.perguntas || [])[0] || 'O que decidimos e por quê?'}` : 'Ex.: Por que a margem do PED-001 caiu?')}" value="${esc(rag.q)}" ${rag.busy ? 'disabled' : ''}><button class="btn primario" type="submit" ${rag.busy ? 'disabled' : ''}>${rag.busy ? 'Consultando Gemini…' : 'Perguntar'}</button></form>
+        <div class="linha-acoes" style="margin-bottom:.8rem">${sugest}</div>
+        ${(rag.hist || []).length && !rag.busy ? `<p class="small muted" style="margin:-.3rem 0 .7rem">A próxima pergunta continua a conversa (${rag.hist.length} pergunta(s) anteriores). <button type="button" class="btn mini fantasma" data-act="rag-nova">Começar nova conversa</button></p>` : ''}
+        ${rag.busy ? '<div class="rag-loading" role="status" style="margin-bottom:.8rem"><span class="rag-spinner" aria-hidden="true"></span><span>Buscando evidências no Company Brain e gerando resposta com Gemini…</span></div>' : ''}
+        ${r ? `<p class="small muted">${r.docs} documento(s) indexados em ${r.chunks} trecho(s). Recuperados ${r.hits.length}.${r.dossie ? ` A IA também leu o dossiê completo da partida (${Math.round(r.dossie / 1000)} mil caracteres: indicadores, ${ehCenarioS(S) ? 'registros' : 'pedidos'}, decisões, linha do tempo e documentos).` : ''}</p>
+          ${r.answer ? `<article class="rag-answer" style="margin-bottom:.85rem" aria-label="Resposta da IA Gemini"><div class="rag-answer-head"><div><strong>Resposta do Company Brain</strong><span class="rag-answer-model">${esc(r.model || S.llm || 'Gemini')}</span></div><button type="button" class="btn mini fantasma" data-copy="${copyId(r.answer)}">Copiar resposta</button></div><div class="rag-answer-body">${formatRagAnswer(r.answer)}</div></article>` : ''}
+          ${r.error ? `<div class="aviso">${esc(r.error)}</div>` : ''}
+          ${r.hits.map(h => `<div class="rag-trecho"><div class="src">[${h.n}] ${esc(h.path)} · relevância ${String(h.score).replace('.', ',')}</div><div class="small">${esc(h.text)}</div></div>`).join('') || '<p class="muted">Nenhum trecho relevante. Tente outras palavras.</p>'}
+          <details class="prompt"><summary>Prompt aumentado (para usar em outra IA)<button class="btn mini" data-copy="${copyId(r.prompt)}">Copiar</button></summary><pre>${esc(r.prompt)}</pre></details>` : ''}
+      </div>
+      ${decBlocks ? `<div class="painel"><h3>Decisões das mesas</h3><p class="small muted">O que cada time decidiu em cada etapa, registrado no jogo e no Company Brain.</p><div class="aprendizados">${decBlocks}</div></div>` : ''}
+      <div class="painel"><h3>O que aprendemos sobre Company Brain</h3><div class="aprendizados">${learnBlocks}</div></div>
+      <div class="grade-2" style="align-items:start">
+        <div class="painel"><h3>Linha do tempo</h3>${timelineHtml()}</div>
+        <div class="painel"><h3>Desafio de 7 dias</h3><table class="tabela"><tbody>${(S.desafio || []).map(([d, t]) => `<tr><td><strong>${esc(d)}</strong></td><td>${esc(t)}</td></tr>`).join('')}</tbody></table></div>
+      </div>`;
+    if (ehCenarioS(S)) {
+      // No cenário, todas as mesas entram no desempenho (as sem pessoas jogam com agente ou dados sintéticos).
+      const perfTodas = AREAS.map(a => {
+        const all = Object.values(S.allChecks || {}).flatMap(x => x[a] || []); const ok = all.filter(x => x.ok).length;
+        const fs = S.files.filter(f => f.area === a && !['kit', 'carta'].includes(f.kind)).length; const ls = (S.learnings || []).filter(l => l.area === a).length;
+        const quem = S.mesas[a].active && S.mesas[a].agente ? ' <span class="small muted">· agente IA</span>' : (!S.mesas[a].active || S.mesas[a].synthetic) ? ' <span class="small muted">· dados sintéticos</span>' : '';
+        return `<tr><td><span class="ponto" style="background:${COR[a]}"></span>${esc(S.areas[a].nome)}${quem}</td><td class="n">${fs}</td><td class="n">${ok} de ${all.length}</td><td class="n">${ls}</td></tr>`;
+      }).join('');
+      return cockpitCenario(opts, { avisoBrain, areasPerf: perfTodas, blocoFinal, aiRunning });
+    }
     return `<div class="cockpit">${avisoBrain}
       <div class="cockpit-cabeca"><div><h2 style="font-size:clamp(1.6rem,3vw,2.3rem)">Cockpit executivo</h2><p class="muted" style="${opts.telao ? 'color:#CFC8EA' : ''}">${allSnaps.length} foto(s) do painel · ${S.brain.total} arquivo(s) no Company Brain${aiRunning ? ' · inferindo indicadores com Gemini…' : ai.updatedAt ? ` · IA atualizada às ${hora(ai.updatedAt)}` : ''}</p></div>
         ${opts.owner && o ? `<div class="linha-acoes"><button type="button" class="btn mini primario" data-act="infer" ${aiRunning ? 'disabled' : ''}>${aiRunning ? 'Inferindo com IA…' : 'Inferir com IA'}</button><a class="btn mini" href="/api/rooms/${S.room.id}/relatorio.csv?k=${o.key}">Baixar pedidos (CSV)</a><a class="btn mini" href="/api/rooms/${S.room.id}/relatorio.json?k=${o.key}">Baixar relatório (JSON)</a></div>` : ''}</div>
@@ -2338,25 +2555,49 @@
       <div class="painel"><h3>Pedidos (versão vigente no Company Brain)</h3><div class="tabela-rolagem"><table class="tabela"><thead><tr><th>Pedido</th><th>Cliente</th><th>Status</th><th>Decisão</th><th class="n">Receita</th><th class="n">Custo prev.</th><th class="n">Margem</th><th class="n">Custo real</th><th class="n">Recebido</th><th class="n">Pago</th><th class="n">Entrega</th><th class="n">Nota</th></tr></thead><tbody>
         ${orders.map(x => `<tr><td><strong>${esc(x.pedido)}</strong></td><td>${esc(x.cliente || '')}</td><td>${esc(x.status || '')}</td><td>${esc(x.decisao || '')}</td><td class="n">${brl(x.receita) || ''}</td><td class="n">${brl(x.custo) || ''}</td><td class="n">${pct(x.margem) || ''}</td><td class="n">${brl(x.custo_real) || ''}</td><td class="n">${brl(x.recebido) || ''}</td><td class="n">${brl(x.pago) || ''}</td><td class="n">${x.dia_entrega ? 'dia ' + x.dia_entrega : ''}</td><td class="n">${x.nota || ''}</td></tr>`).join('') || '<tr><td colspan="12" class="muted">Nenhum registro de pedido ainda.</td></tr>'}
       </tbody></table></div></div>
-      <div class="painel"><h3>Pergunte ao Company Brain</h3>
-        <p class="small muted">RAG com IA Gemini respondendo em tempo real com base nos arquivos que as mesas publicaram.</p>
-        <div class="passos-rag"><div><strong>1. Indexar</strong>os documentos viram trechos</div><div><strong>2. Recuperar</strong>buscamos os trechos mais parecidos com a pergunta</div><div><strong>3. Aumentar</strong>os trechos entram no prompt</div><div><strong>4. Gerar</strong>a IA Gemini responde citando as fontes</div></div>
-        <form id="rag-form" class="linha-acoes" style="margin-bottom:.6rem"><input id="rag-q" style="flex:1;min-width:240px;border:1.5px solid var(--linha);border-radius:999px;padding:.6rem 1rem" placeholder="Ex.: Por que a margem do PED-001 caiu?" value="${esc(rag.q)}" ${rag.busy ? 'disabled' : ''}><button class="btn primario" type="submit" ${rag.busy ? 'disabled' : ''}>${rag.busy ? 'Consultando Gemini…' : 'Perguntar'}</button></form>
-        <div class="linha-acoes" style="margin-bottom:.8rem">${sugest}</div>
-        ${(rag.hist || []).length && !rag.busy ? `<p class="small muted" style="margin:-.3rem 0 .7rem">A próxima pergunta continua a conversa (${rag.hist.length} pergunta(s) anteriores). <button type="button" class="btn mini fantasma" data-act="rag-nova">Começar nova conversa</button></p>` : ''}
-        ${rag.busy ? '<div class="rag-loading" role="status" style="margin-bottom:.8rem"><span class="rag-spinner" aria-hidden="true"></span><span>Buscando evidências no Company Brain e gerando resposta com Gemini…</span></div>' : ''}
-        ${r ? `<p class="small muted">${r.docs} documento(s) indexados em ${r.chunks} trecho(s). Recuperados ${r.hits.length}.${r.dossie ? ` A IA também leu o dossiê completo da partida (${Math.round(r.dossie / 1000)} mil caracteres: indicadores, pedidos, decisões, linha do tempo e documentos).` : ''}</p>
-          ${r.answer ? `<article class="rag-answer" style="margin-bottom:.85rem" aria-label="Resposta da IA Gemini"><div class="rag-answer-head"><div><strong>Resposta do Company Brain</strong><span class="rag-answer-model">${esc(r.model || S.llm || 'Gemini')}</span></div><button type="button" class="btn mini fantasma" data-copy="${copyId(r.answer)}">Copiar resposta</button></div><div class="rag-answer-body">${formatRagAnswer(r.answer)}</div></article>` : ''}
-          ${r.error ? `<div class="aviso">${esc(r.error)}</div>` : ''}
-          ${r.hits.map(h => `<div class="rag-trecho"><div class="src">[${h.n}] ${esc(h.path)} · relevância ${String(h.score).replace('.', ',')}</div><div class="small">${esc(h.text)}</div></div>`).join('') || '<p class="muted">Nenhum trecho relevante. Tente outras palavras.</p>'}
-          <details class="prompt"><summary>Prompt aumentado (para usar em outra IA)<button class="btn mini" data-copy="${copyId(r.prompt)}">Copiar</button></summary><pre>${esc(r.prompt)}</pre></details>` : ''}
-      </div>
-      ${decBlocks ? `<div class="painel"><h3>Decisões das mesas</h3><p class="small muted">O que cada time decidiu em cada etapa, registrado no jogo e no Company Brain.</p><div class="aprendizados">${decBlocks}</div></div>` : ''}
-      <div class="painel"><h3>O que aprendemos sobre Company Brain</h3><div class="aprendizados">${learnBlocks}</div></div>
+      ${blocoFinal}
+    </div>`;
+  }
+
+  // Cockpit de um cenário: indicadores pelas contas do Manual, regras, decisão da direção e conferência com o gabarito.
+  function cockpitCenario(opts, { avisoBrain, areasPerf, blocoFinal }) {
+    const c = S.cenario || {}; const md = S.modelo || {}; const o = owner.get();
+    const nomeMesa = m => (m === '_direcao' ? ((S.direcao && S.direcao.nome) || 'Direção') : areaNome(S, m));
+    const corMesa = m => (m === '_direcao' ? COR.ceo : COR[m] || 'var(--linha)');
+    const dirReg = c.direcao;
+    const destaque = kpi(`Decisão de ${esc((S.direcao && S.direcao.nome) || 'direção')}`, dirReg ? esc(dirReg.decisao) : 'pendente',
+      dirReg ? `${dirReg.conforme ? 'de acordo com as regras do Manual' : `as regras indicam ${esc(c.decisaoRegras ? c.decisaoRegras.decisao : '')}`}${dirReg.condicao ? ` · ${esc(dirReg.condicao)}` : ''}` : (c.decisaoRegras ? `as regras indicam ${esc(c.decisaoRegras.decisao)}` : 'aguardando a rodada de decisão'),
+      `destaque ${dirReg && !dirReg.conforme ? 'kpi-alerta' : ''}`);
+    const inds = (c.indicadores || []).map(i => kpi(esc(i.nome), i.conta === null ? 'sem dados' : esc(fmtCen(i.conta, i.unidade)),
+      i.registrado === null || i.registrado === undefined ? 'pela conta do Manual' : `${esc(nomeMesa(i.mesa))} registrou ${esc(fmtCen(i.registrado, i.unidade))}${i.confere ? ', confere' : ', diverge da conta'}`,
+      i.confere === false ? 'kpi-alerta' : '')).join('');
+    const aderencia = kpi('Registros conferidos', c.total ? pct1(c.aderencia) : 'sem dados', c.total ? `${c.acertos} de ${c.total} campos iguais ao esperado` : 'aparece depois da primeira rodada', '', c.total ? { fracao: c.aderencia, classe: c.aderencia < 0.8 ? 'alerta' : 'ok' } : null);
+    const violadas = (c.regras || []).filter(r => r.ok === false);
+    const regras = (c.regras || []).length ? `<ul class="cen-regras">${c.regras.map(r => `<li class="${r.ok === false ? 'quebra' : 'ok'}"><span class="selo ${r.ok === false ? 'alerta' : 'ok'}">${r.ok === false ? 'violada' : 'atendida'}</span><span><strong>${esc(r.nome)}</strong> <span class="small muted">(${esc(r.tipo)}${r.valor !== undefined ? `, ${esc(fmtCen(r.valor, r.unidade))}` : ''})</span></span></li>`).join('')}</ul>` : '<p class="muted">O cenário não tem regras com condição.</p>';
+    const rodadas = [...new Set((c.conferencia || []).map(x => x.n))].sort((a, b) => a - b);
+    const mesasConf = [...AREAS, '_direcao'].filter(m => (c.conferencia || []).some(x => x.mesa === m));
+    const celula = x => {
+      if (!x) return '<td class="n muted">·</td>';
+      const det = [x.faltando.length ? `faltou ${x.faltando.map(rotuloCol).join(', ')}` : '', ...x.divergencias.map(d => `${rotuloCol(d.coluna)}: registrou ${d.registrado}, esperado ${d.esperado}`)].filter(Boolean).join('; ');
+      return `<td class="n"><span class="selo ${x.status === 'ok' ? 'ok' : x.status === 'parcial' ? 'parcial' : 'alerta'}" title="${esc(det || 'confere')}">${x.status === 'faltando' ? 'sem registro' : `${x.acertos}/${x.total}`}</span></td>`;
+    };
+    const conferencia = rodadas.length ? `<div class="tabela-rolagem"><table class="tabela"><thead><tr><th>Mesa</th>${rodadas.map(n => `<th class="n">R${n}</th>`).join('')}</tr></thead><tbody>${mesasConf.map(m => `<tr><td><span class="ponto" style="background:${corMesa(m)}"></span>${esc(nomeMesa(m))}</td>${rodadas.map(n => celula((c.conferencia || []).find(x => x.mesa === m && x.n === n))).join('')}</tr>`).join('')}</tbody></table></div>
+      ${(c.conferencia || []).some(x => x.divergencias.length) ? `<ul class="small cen-div">${c.conferencia.filter(x => x.divergencias.length).map(x => `<li><strong>R${x.n} ${esc(nomeMesa(x.mesa))}</strong>: ${x.divergencias.map(d => `${esc(rotuloCol(d.coluna))} registrou ${esc(d.registrado)}, o esperado era ${esc(d.esperado)}`).join('; ')}</li>`).join('')}</ul>` : ''}`
+      : '<p class="muted">A conferência começa na primeira rodada.</p>';
+    const objetos = (c.objetos || []).length ? `<div class="tabela-rolagem"><table class="tabela"><thead><tr><th>Chave</th><th>O que está registrado (mesa)</th></tr></thead><tbody>${c.objetos.map(ob => `<tr><td class="cen-chave"><strong>${esc(ob.chave)}</strong></td><td class="cen-campos">${Object.entries(ob.colunas).map(([col, v]) => `<span style="--c:${corMesa(v.mesa)}"><b>${esc(rotuloCol(col))}</b> ${esc(typeof v.valor === 'number' && v.valor <= 1 && !Number.isInteger(v.valor) ? pct(v.valor) : v.valor)} <i>${esc(nomeMesa(v.mesa))}${v.rodada ? `, R${v.rodada}` : ''}</i></span>`).join('')}</td></tr>`).join('')}</tbody></table></div>`
+      : `<p class="muted">As informações aparecem quando as mesas gravarem os registros com a chave ${esc(((md.objeto || {}).prefixo || 'OBJ') + '-001')}.</p>`;
+    return `<div class="cockpit">${avisoBrain}
+      <div class="cockpit-cabeca"><div><h2 style="font-size:clamp(1.6rem,3vw,2.3rem)">Cockpit executivo</h2><p class="muted" style="${opts.telao ? 'color:#CFC8EA' : ''}">${esc(md.modoNome || '')} · ${esc(md.empresa || '')} · ${c.estado ? esc(c.estado.nome) : 'antes do play'} · rodada ${c.rodadaAtual || 0} · ${S.brain.total} arquivo(s) no Company Brain</p></div>
+        ${opts.owner && o ? `<div class="linha-acoes"><a class="btn mini" href="/api/rooms/${S.room.id}/relatorio.csv?k=${o.key}">Baixar registros (CSV)</a><a class="btn mini" href="/api/rooms/${S.room.id}/relatorio.json?k=${o.key}">Baixar relatório (JSON)</a></div>` : ''}</div>
+      ${md.pergunta ? `<p class="cen-pergunta">${esc(md.pergunta)}</p>` : ''}
+      <div class="kpis">${destaque}${inds}${aderencia}${kpi('Regras violadas agora', String(violadas.length), violadas.length ? esc(violadas.map(r => r.nome).join('; ')) : 'todas atendidas', violadas.length ? 'kpi-alerta' : '')}</div>
       <div class="grade-2" style="align-items:start">
-        <div class="painel"><h3>Linha do tempo</h3>${timelineHtml()}</div>
-        <div class="painel"><h3>Desafio de 7 dias</h3><table class="tabela"><tbody>${(S.desafio || []).map(([d, t]) => `<tr><td><strong>${esc(d)}</strong></td><td>${esc(t)}</td></tr>`).join('')}</tbody></table></div>
+        <div class="painel"><h3>Regras do Manual agora</h3><p class="small muted">${c.decisaoRegras ? `Com os fatos de agora, as regras levam a <strong>${esc(c.decisaoRegras.decisao)}</strong> (${esc(c.decisaoRegras.motivo)}).` : ''}</p>${regras}</div>
+        <div class="painel"><h3>Conferência dos registros</h3><p class="small muted">Cada mesa, rodada a rodada, comparada com o que o Manual e as cartas permitem concluir.</p>${conferencia}</div>
       </div>
+      <div class="painel"><h3>${esc((md.objeto || {}).nome || 'Objetos')} e demais chaves (versão vigente)</h3>${objetos}</div>
+      <div class="painel"><h3>Desempenho das mesas</h3>${Biti9Charts.empilhada({ itens: AREAS.map(a => ({ rotulo: S.areas[a].nome, valor: S.files.filter(f => f.area === a && !['kit', 'carta'].includes(f.kind)).length, cor: COR[a] })), formato: v => `${v} arquivo(s)`, aria: 'Arquivos publicados por mesa' })}<div style="height:20px"></div><div class="tabela-rolagem"><table class="tabela"><thead><tr><th>Mesa</th><th class="n">Arquivos</th><th class="n">Entregas</th><th class="n">Aprendizados</th></tr></thead><tbody>${areasPerf}</tbody></table></div></div>
+      ${blocoFinal}
     </div>`;
   }
 
@@ -2447,13 +2688,29 @@
     const ceoDecs = Object.entries(g.decisions || {}).sort();
     const files = g.filesSummary || [];
     const tl = [...(g.timeline || [])].reverse();
-    const areaTitle = a => ({ com: 'Comercial', ops: 'Operações', fin: 'Financeiro', cs: 'Pós-Vendas', ceo: 'CEO', conhecimento: 'Conhecimento', raiz: 'Raiz' })[a] || a;
+    // Partida salva de um cenário traz o nome de cada mesa e da direção; a AfroConnect usa os nomes fixos.
+    const areaTitle = a => (a === 'ceo' && g.direcaoNome) || (g.mesas && g.mesas[a] && g.mesas[a].nome) || ({ com: 'Comercial', ops: 'Operações', fin: 'Financeiro', cs: 'Pós-Vendas', ceo: 'CEO', conhecimento: 'Conhecimento', raiz: 'Raiz' })[a] || a;
     const destaque = k.resultado !== null && k.resultado !== undefined
       ? kpi('Resultado realizado', val(k.resultado, brl), `margem ${pct(k.margemRealizada) || 'sem dados'} · receita menos custo real`, 'destaque')
       : kpi('Carteira aprovada', val(k.carteira, brl), `${k.carteiraN || 0} pedido(s) aceitos e aprovados`, 'destaque');
 
     let tabHtml = '';
-    if (dbGames.viewerTab === 'cockpit') {
+    const cs = k.cenario && k.cenario.tipo === 'cenario' ? k.cenario : null;
+    const dirNome = (g.game && g.game.direcao && g.game.direcao.nome) || 'CEO';
+    if (dbGames.viewerTab === 'cockpit' && cs) {
+      // Partida de cenário: resumo do cockpit gravado no fechamento.
+      const nomeM = m => (m === '_direcao' ? dirNome : areaTitle(m));
+      const rodadasCs = [...new Set((cs.conferencia || []).map(x => x.n))].sort((a, b) => a - b);
+      const mesasCs = [...new Set((cs.conferencia || []).map(x => x.mesa))];
+      tabHtml = `<div class="kpis">
+          ${kpi(`Decisão de ${esc(dirNome)}`, cs.direcao ? esc(cs.direcao.decisao) : 'sem decisão', cs.direcao ? (cs.direcao.conforme ? 'de acordo com as regras do Manual' : `as regras indicavam ${esc(cs.decisaoRegras ? cs.decisaoRegras.decisao : '')}`) : '', 'destaque')}
+          ${(cs.indicadores || []).map(i => kpi(esc(i.nome), i.conta === null ? 'sem dados' : esc(fmtCen(i.conta, i.unidade)), i.registrado === null ? 'pela conta do Manual' : `registrado ${esc(fmtCen(i.registrado, i.unidade))}${i.confere ? ', confere' : ', diverge'}`)).join('')}
+          ${kpi('Registros conferidos', cs.total ? pct1(cs.aderencia) : 'sem dados', cs.total ? `${cs.acertos} de ${cs.total} campos` : '')}
+          ${kpi('Regras violadas no fim', String((cs.regras || []).filter(r => r.ok === false).length), esc((cs.regras || []).filter(r => r.ok === false).map(r => r.nome).join('; ')) || 'todas atendidas')}
+        </div>
+        ${rodadasCs.length ? `<div class="painel" style="margin-top:1rem"><h3>Conferência dos registros</h3><div class="tabela-rolagem"><table class="tabela"><thead><tr><th>Mesa</th>${rodadasCs.map(n => `<th class="n">R${n}</th>`).join('')}</tr></thead><tbody>${mesasCs.map(m => `<tr><td>${esc(nomeM(m))}</td>${rodadasCs.map(n => { const x = cs.conferencia.find(y => y.mesa === m && y.n === n); return x ? `<td class="n"><span class="selo ${x.status === 'ok' ? 'ok' : x.status === 'parcial' ? 'parcial' : 'alerta'}">${x.status === 'faltando' ? 'sem registro' : `${x.acertos}/${x.total}`}</span></td>` : '<td class="n muted">·</td>'; }).join('')}</tr>`).join('')}</tbody></table></div></div>` : ''}
+        <div class="painel" style="margin-top:1rem"><h3>Objetos de trabalho (${(cs.objetos || []).length})</h3>${(cs.objetos || []).length ? `<div class="tabela-rolagem"><table class="tabela"><tbody>${cs.objetos.map(ob => `<tr><td class="cen-chave"><strong>${esc(ob.chave)}</strong></td><td class="cen-campos">${Object.entries(ob.colunas || {}).map(([col, v]) => `<span><b>${esc(rotuloCol(col))}</b> ${esc(v.valor)} <i>${esc(nomeM(v.mesa))}${v.rodada ? `, R${v.rodada}` : ''}</i></span>`).join('')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nenhum registro com chave nesta partida.</p>'}</div>`;
+    } else if (dbGames.viewerTab === 'cockpit') {
       tabHtml = `<div class="kpis">${destaque}
           ${kpi('Receita realizada', val(k.receitaRealizada, brl), `${k.entreguesN || 0} pedido(s) entregues completos`)}
           ${kpi('Caixa líquido', val(k.caixa, brl), 'recebido menos pago; caixa não é resultado')}
@@ -2476,8 +2733,8 @@
         </tbody></table></div></div>`;
     } else if (dbGames.viewerTab === 'decisoes') {
       tabHtml = `<div class="grade-2" style="align-items:start">
-          <div class="painel"><h3>Decisões do CEO (${ceoDecs.length})</h3>
-            ${ceoDecs.length ? `<table class="tabela"><thead><tr><th>Pedido</th><th>Decisão</th><th class="n">Margem vista (%)</th></tr></thead><tbody>${ceoDecs.map(([p, d]) => `<tr><td><strong>${esc(p)}</strong></td><td>${esc(d.decisao || '')}</td><td class="n">${d.margem !== '' && d.margem !== null && d.margem !== undefined ? esc(String(d.margem)) + '%' : '—'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Nenhuma decisão do CEO registrada.</p>'}
+          <div class="painel"><h3>Decisões de ${esc(dirNome)} (${ceoDecs.length})</h3>
+            ${!ceoDecs.length ? `<p class="muted">Nenhuma decisão de ${esc(dirNome)} registrada.</p>` : cs ? `<table class="tabela"><thead><tr><th>Chave</th><th>Decisão</th><th>Detalhe</th></tr></thead><tbody>${ceoDecs.map(([p, d]) => `<tr><td><strong>${esc(p)}</strong></td><td>${esc(d.decisao || '')}</td><td>${esc(Object.entries(d).filter(([c, v]) => c !== 'decisao' && v !== '' && v !== null && v !== undefined).map(([c, v]) => `${rotuloCol(c)}: ${v}`).join('; '))}</td></tr>`).join('')}</tbody></table>` : `<table class="tabela"><thead><tr><th>Pedido</th><th>Decisão</th><th class="n">Margem vista (%)</th></tr></thead><tbody>${ceoDecs.map(([p, d]) => `<tr><td><strong>${esc(p)}</strong></td><td>${esc(d.decisao || '')}</td><td class="n">${d.margem !== '' && d.margem !== null && d.margem !== undefined ? esc(String(d.margem)) + '%' : '—'}</td></tr>`).join('')}</tbody></table>`}
           </div>
           <div class="painel"><h3>Decisões das mesas (${teamDecs.length})</h3>
             ${teamDecs.length ? `<ul class="linha-tempo">${teamDecs.map(d => `<li data-a style="--c:${COR[d.area] || 'var(--linha)'}"><time>${esc(d.rodada || d.stage || '')}</time><span><strong>${esc(areaTitle(d.area))}</strong> · ${esc(d.opcao || d.texto || '')}${d.porque ? `<br><span class="small muted">Por quê: ${esc(d.porque)}</span>` : ''}</span></li>`).join('')}</ul>` : '<p class="muted">Nenhuma decisão das mesas registrada.</p>'}
@@ -2490,7 +2747,7 @@
       tabHtml = `<div class="grade-2" style="align-items:start">
           <div class="painel"><h3>Códigos da sala</h3>
             <table class="tabela"><tbody>
-              ${AREAS.map((a, i) => `<tr><td>Mesa ${i + 1}: <strong>${esc(areaTitle(a))}</strong></td><td><strong class="wide">${esc((g.mesas && g.mesas[a] && g.mesas[a].code) || '—')}</strong></td><td>${g.mesas && g.mesas[a] && g.mesas[a].active ? 'ativa' : 'desligada'}</td></tr>`).join('')}
+              ${(g.mesas ? Object.keys(g.mesas) : AREAS).map((a, i) => `<tr><td>Mesa ${i + 1}: <strong>${esc(areaTitle(a))}</strong></td><td><strong class="wide">${esc((g.mesas && g.mesas[a] && g.mesas[a].code) || '—')}</strong></td><td>${g.mesas && g.mesas[a] && g.mesas[a].active ? 'ativa' : 'desligada'}</td></tr>`).join('')}
               <tr><td>Telão (leitura)</td><td><strong class="wide">${esc(g.telaoCode || '—')}</strong></td><td>leitura</td></tr>
             </tbody></table>
             <h3 style="margin-top:1.1rem">Arquivos indexados (${files.length})</h3>
@@ -3066,7 +3323,21 @@
         toast(r.ok ? (act === 'dir-retomar' ? 'Você retomou a direção' : 'Direção passada para a mesa substituta') : (r.erro || 'Não foi possível'));
         return;
       }
+      case 'dcen-nova': {
+        const md = S.modelo || {}; const pre = ((md.objeto && (md.objeto.agrupador || md.objeto)) || {}).prefixo || 'OBJ';
+        const usados = new Set([...(md.chavesDirecao || []), ...Object.keys(S.decisions || {}), ...dcenNovas]);
+        let n = 1; while (usados.has(`${pre}-${String(n).padStart(3, '0')}`)) n += 1;
+        dcenNovas.push(`${pre}-${String(n).padStart(3, '0')}`); regions.clear(); return render();
+      }
       case 'dir-registrar': {
+        if (ehCenarioS(S)) {
+          const rows = linhasDecisaoCenario();
+          if (!rows.length) { toast('Escolha a decisão de pelo menos uma linha'); return; }
+          t.disabled = true; r = await emit('mesa:decisoes-direcao', { rows }); t.disabled = false;
+          if (r.ok) { Object.keys(dcenDraft).forEach(k => delete dcenDraft[k]); dcenNovas = []; toast('Decisões da direção registradas com o selo de substituição'); }
+          else toast(r.erro || 'Não foi possível registrar');
+          return;
+        }
         const rows = Object.entries(dirDraft).filter(([, v]) => v).map(([pedido, decisao]) => ({ pedido, decisao, margem: '' }));
         if (!rows.length) { toast('Escolha a decisão de pelo menos um pedido'); return; }
         t.disabled = true; r = await emit('mesa:decisoes-direcao', { rows }); t.disabled = false;
@@ -3183,8 +3454,8 @@
             title: S.storage.seeded ? 'Recriar arquivos iniciais no Google Drive?' : 'Criar estrutura do Company Brain no Google Drive?',
             message: `Esta ação criará (ou atualizará) as pastas e arquivos iniciais dentro de "${S.storage.root || 'Meu Drive'}".`,
             details: [
-              'Pastas: 00_Conhecimento, 01_Comercial, 02_Operacoes, 03_Financeiro, 04_PosVendas, 05_Diretoria',
-              'Arquivos: Manual_AfroConnect.md, LEIA-ME.md e kits das mesas (_kit_*.md)',
+              `Pastas: 00_Conhecimento, ${AREAS.map(k => S.areas[k].pasta).join(', ')}, ${(S.modelo && S.modelo.direcao && S.modelo.direcao.pasta) || '05_Diretoria'}`,
+              `Arquivos: o Manual da ${S.room.companyName || 'AfroConnect'}, LEIA-ME.md e kits das mesas (_kit_*.md)`,
             ],
             confirmLabel: S.storage.seeded ? 'Confirmar e recriar no Drive' : 'Confirmar e criar no Drive',
             cancelLabel: 'Cancelar',
@@ -3255,12 +3526,19 @@
       case 'conn-banco': { const cb = (config && config.companyBrainDb) || {}; const modo = bancoUi.modo || (S.storage.provider === 'banco' && S.storage.config && S.storage.config.modo) || (cb.vetorDisponivel ? 'vetorizado' : 'texto'); r = await emit('admin:storage', { provider: 'banco', config: { modo } }); if (r.ok) toast(`Company Brain no banco, modo ${modo === 'vetorizado' ? 'vetorizado' : 'texto'}`); break; }
       case 'conn-github': t.disabled = true; r = await emit('admin:storage', { provider: 'github', config: { repo: document.getElementById('gh-repo').value.trim(), branch: document.getElementById('gh-branch').value.trim(), basePath: document.getElementById('gh-base').value.trim() }, token: document.getElementById('gh-token').value.trim() || undefined }); t.disabled = false; if (r.ok) toast('GitHub conectado'); break;
       case 'decisions': {
+        if (ehCenarioS(S)) {
+          const rows = linhasDecisaoCenario();
+          if (!rows.length) return toast('Escolha a decisão de pelo menos uma linha');
+          t.disabled = true; r = await emit('admin:decisions', { rows }); t.disabled = false;
+          if (r.ok) { Object.keys(dcenDraft).forEach(k => delete dcenDraft[k]); dcenNovas = []; toast('Decisões gravadas no Company Brain'); }
+          break;
+        }
         const rows = (S.orders || []).map(o => { const d = decisions[o.pedido] || {}; const cur = S.decisions[o.pedido] || {}; const sel = document.querySelector(`[data-dec="${o.pedido}"]`); const inp = document.querySelector(`[data-decm="${o.pedido}"]`); return { pedido: o.pedido, decisao: sel ? sel.value : (d.decisao || cur.decisao), margem: inp ? inp.value : d.margem }; }).filter(x => x.decisao);
         if (!rows.length) return toast('Escolha ao menos uma decisão');
         if (S && S.storage && S.storage.provider === 'gdrive') {
           const ok = await confirmDialog({
             title: 'Gravar decisões do CEO no Google Drive?',
-            message: 'Esta ação criará ou atualizará a ata de decisões do CEO na pasta 05_Diretoria do Google Drive.',
+            message: `Esta ação criará ou atualizará a ata de decisões de ${(S.direcao && S.direcao.nome) || 'CEO'} na pasta ${(S.modelo && S.modelo.direcao && S.modelo.direcao.pasta) || '05_Diretoria'} do Google Drive.`,
             details: rows.map(x => `${x.pedido}: ${x.decisao}${x.margem !== '' && x.margem !== undefined ? ` (margem ${x.margem}%)` : ''}`),
             confirmLabel: 'Confirmar e gravar no Drive',
             cancelLabel: 'Cancelar',
@@ -3453,6 +3731,7 @@
     if (t.dataset.setupStep && S && S.mesa) { toggleSetupDone(S.mesa, t.dataset.setupStep); render(); return; }
     if (t.dataset.dec) { decisions[t.dataset.dec] = { ...(decisions[t.dataset.dec] || {}), decisao: t.value }; }
     if (t.dataset.dirdec) dirDraft[t.dataset.dirdec] = t.value;
+    if (t.dataset.dcen) dcenDraft[t.dataset.dcen] = t.value;
     if (t.dataset.areaToggle) { const r = await emit('admin:areas', { [t.dataset.areaToggle]: t.checked }); if (!r.ok) toast(r.erro); }
     if (t.dataset.actCheck === 'planB') { const r = await emit('admin:planB', { on: t.checked }); if (!r.ok) toast(r.erro); }
     if (t.dataset.ex === 'registro') extraForm.registro = t.checked;
@@ -3476,6 +3755,7 @@
       decisaoDraft[key] = { ...(decisaoDraft[key] || {}), [t.id === 'dec-texto' ? 'texto' : 'porque']: t.value };
     }
     if (t.dataset.decm) decisions[t.dataset.decm] = { ...(decisions[t.dataset.decm] || {}), margem: t.value };
+    if (t.dataset.dcen) dcenDraft[t.dataset.dcen] = t.value;
     if (t.id === 'rag-q') rag.q = t.value;
     if (t.id === 'prova1-sem-ctx' && S && S.mesa) {
       setProva1Note(S.mesa, t.value);

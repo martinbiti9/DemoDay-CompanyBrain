@@ -201,7 +201,8 @@ function derivar(sc, mm, entradas, ctx = {}) {
   for (const [alvo, reg] of Object.entries(registradoPor)) {
     if (indicadores.some(i => i.id === alvo)) continue;
     const conta = vars[alvo];
-    indicadores.push({ id: alvo, nome: alvo.replace(/_/g, ' '), unidade: unidadeDe(alvo), conta: Number.isFinite(conta) ? round4(conta) : null, registrado: reg.valor, mesa: reg.mesa, coluna: reg.coluna, confere: Number.isFinite(conta) ? mesmoValor(round4(conta), reg.valor) : null, parametro: true });
+    const nomeParam = alvo.replace(/_/g, ' ');
+    indicadores.push({ id: alvo, nome: nomeParam.charAt(0).toUpperCase() + nomeParam.slice(1), unidade: unidadeDe(alvo) || (tipos[reg.coluna] === 'fracao' ? '%' : ''), conta: Number.isFinite(conta) ? round4(conta) : null, registrado: reg.valor, mesa: reg.mesa, coluna: reg.coluna, confere: Number.isFinite(conta) ? mesmoValor(round4(conta), reg.valor) : null, parametro: true });
   }
   const regras = (sc.regras || []).filter(r => r.condicao).map(r => {
     let ok = null; try { ok = !!S.avaliar(r.condicao, vars); } catch { ok = null; }

@@ -56,8 +56,10 @@ firebase deploy --only firestore:rules --project biti9-performevaluationsummary
 
 1. Abra o jogo publicado e entre com a conta de administrador.
 2. Vá em Admin > Company Brain em banco > **Rodar diagnóstico**. Todos os passos precisam ficar verdes: Projeto e banco, Gravar, Ler, Transação, Índice vetorial, Vetores e Gerar um vetor.
-3. Crie uma sala de teste, escolha **Banco de dados** no passo 1 da Preparação, modo **Vetorizado**, e clique em **Criar a estrutura**.
-4. Volte ao Admin > Company Brain em banco: a sala aparece com os documentos e os vetores ficando prontos. Use **Teste de recuperação** com uma pergunta como "qual a margem mínima para aprovar um pedido?".
+3. Clique em **Criar sala** e siga os passos: Modelo de jogo, Cenário, Mesas e Participação. No passo **Company Brain**, escolha **Banco de dados da plataforma**, modo **Vetorizado**, e crie a sala. O banco já abre conectado na Preparação.
+4. Na Preparação, clique em **Criar a estrutura**.
+5. Volte ao Admin > Company Brain em banco: a sala aparece com os documentos e os vetores ficando prontos. Use **Teste de recuperação** com uma pergunta do cenário escolhido (na AfroConnect, por exemplo, "qual a margem mínima para aprovar um pedido?").
+6. Repita com um cenário de cada modo de jogo (AfroConnect, Ubuntu Pay e Griô) se quiser conferir as três estruturas de pastas.
 
 ## Variáveis opcionais no Cloud Run
 

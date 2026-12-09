@@ -253,6 +253,10 @@ app.post('/api/rooms/restore', async (req, res) => {
       reconnected = !!st.connected;
       if (reconnected) await game.scan(room, true, { skipAi: true });
     }
+    // Company Brain no banco: os arquivos continuam lá; basta reler para o cockpit voltar com a partida.
+    if (!alreadyLoaded && room.storage.provider === 'banco') {
+      try { await game.scan(room, true, { skipAi: true }); } catch { reconnected = false; }
+    }
     if (!alreadyLoaded) {
       game.log(room, 'sala', 'Partida restaurada do banco de dados');
       store.save();
@@ -307,6 +311,15 @@ app.get('/api/rooms/:id/relatorio.csv', (req, res) => {
   if (!who) return res.status(403).send('Código inválido');
   const cols = ['pedido', 'cliente', 'qtd', 'preco', 'desconto', 'prazo', 'status', 'estoque', 'compra', 'custo_compra', 'logistica', 'previsao', 'viabilidade', 'custo_real', 'receita', 'custo', 'margem', 'parecer', 'recebido', 'pago', 'decisao', 'margem_aprovacao', 'contato', 'dia_entrega', 'entregues', 'nota', 'ocorrencia'];
   const esc = v => { const s = v === null || v === undefined ? '' : String(v); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const cen = who.room.derived.cenario;
+  if (cen) {
+    // Cenário: uma linha por informação registrada (chave, coluna, valor, mesa e rodada) e a conferência com o gabarito.
+    const linhas = (cen.objetos || []).flatMap(o => Object.entries(o.colunas).map(([c, v]) => [o.chave, c, v.valor, v.mesa === '_direcao' ? 'direcao' : v.mesa, v.rodada ? `R${v.rodada}` : ''].map(esc).join(';')));
+    const conf = (cen.conferencia || []).map(x => [`R${x.n}`, x.mesa === '_direcao' ? 'direcao' : x.mesa, x.status, `${x.acertos}/${x.total}`, x.faltando.join(' | '), x.divergencias.map(d => `${d.coluna}: ${d.registrado} (esperado ${d.esperado})`).join(' | ')].map(esc).join(';'));
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="cockpit_registros.csv"');
+    return res.send('\ufeff' + ['chave;coluna;valor;mesa;rodada', ...linhas, '', 'rodada;mesa;conferencia;acertos;faltando;divergencias', ...conf].join('\n'));
+  }
   const rows = (who.room.derived.orders || []).map(o => cols.map(c => esc(c === 'margem' && o.margem !== null ? (o.margem * 100).toFixed(2) : o[c])).join(';'));
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="cockpit_pedidos.csv"');
@@ -318,7 +331,7 @@ app.get('/api/rooms/:id/relatorio.json', (req, res) => {
   if (!who) return res.status(403).send('Código inválido');
   const r = who.room;
   res.setHeader('Content-Disposition', 'attachment; filename="cockpit_relatorio.json"');
-  res.json({ sala: r.name, geradoEm: new Date().toISOString(), kpis: r.derived.kpis, ai: r.derived.ai, pedidos: r.derived.orders, fotos: r.snapshots, aprendizados: r.derived.learnings, linhaDoTempo: r.timeline });
+  res.json({ sala: r.name, cenario: r.scenarioId || 'afroconnect', empresa: r.companyName || 'AfroConnect', geradoEm: new Date().toISOString(), kpis: r.derived.kpis, cockpitCenario: r.derived.cenario || undefined, ai: r.derived.ai, pedidos: r.derived.orders, decisoesDirecao: r.decisions, fotos: r.snapshots, aprendizados: r.derived.learnings, linhaDoTempo: r.timeline });
 });
 
 app.post('/api/rooms/:id/infer', async (req, res) => {

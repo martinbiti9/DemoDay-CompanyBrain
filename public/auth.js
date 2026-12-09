@@ -807,6 +807,29 @@ const GAME_ID_RE = /^[a-zA-Z0-9_-]{4,128}$/;
 const OWNER_KEY_RE = /^[a-zA-Z0-9_-]{12,128}$/;
 const VALID_GAME_STATUS = new Set(['setup', 'running', 'paused', 'ended']);
 const VALID_AREAS = ['com', 'ops', 'fin', 'cs'];
+// Mesas da partida: as da AfroConnect ou as do cenário (2 a 8 mesas, ids curtos em minúsculas).
+const AREA_ID_RE = /^[a-z][a-z0-9_]{0,15}$/;
+function areasDoSnap(snap) {
+  const ks = snap && snap.mesas && typeof snap.mesas === 'object' ? Object.keys(snap.mesas).filter(k => AREA_ID_RE.test(k)).slice(0, 8) : [];
+  return ks.length ? ks : VALID_AREAS;
+}
+// Resumo do cockpit de um cenário para a partida salva (vai dentro de "kpis", campo que as regras já aceitam).
+function resumoCenario(c) {
+  if (!c || typeof c !== 'object') return null;
+  const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const txt = (v, n) => (v === null || v === undefined ? null : String(v).slice(0, n));
+  return stripUndefined({
+    tipo: 'cenario',
+    estado: c.estado ? { id: txt(c.estado.id, 30), nome: txt(c.estado.nome, 80) } : null,
+    rodadaAtual: num(c.rodadaAtual), aderencia: num(c.aderencia), acertos: num(c.acertos), total: num(c.total),
+    decisaoRegras: c.decisaoRegras ? { decisao: txt(c.decisaoRegras.decisao, 60), motivo: txt(c.decisaoRegras.motivo, 200) } : null,
+    direcao: c.direcao ? { decisao: txt(c.direcao.decisao, 60), condicao: txt(c.direcao.condicao, 200), conforme: !!c.direcao.conforme } : null,
+    indicadores: (Array.isArray(c.indicadores) ? c.indicadores : []).slice(0, 20).map(i => ({ nome: txt(i.nome, 80), unidade: txt(i.unidade, 20), conta: num(i.conta), registrado: num(i.registrado), confere: i.confere === null || i.confere === undefined ? null : !!i.confere })),
+    regras: (Array.isArray(c.regras) ? c.regras : []).slice(0, 20).map(r => ({ nome: txt(r.nome, 80), tipo: txt(r.tipo, 30), ok: r.ok === null || r.ok === undefined ? null : !!r.ok })),
+    conferencia: (Array.isArray(c.conferencia) ? c.conferencia : []).slice(0, 48).map(x => ({ n: num(x.n), mesa: txt(x.mesa, 20), status: txt(x.status, 12), acertos: num(x.acertos), total: num(x.total) })),
+    objetos: (Array.isArray(c.objetos) ? c.objetos : []).slice(0, 40).map(o => ({ chave: txt(o.chave, 60), colunas: Object.fromEntries(Object.entries(o.colunas || {}).slice(0, 30).map(([col, v]) => [String(col).slice(0, 40), { valor: typeof (v && v.valor) === 'number' ? v.valor : txt(v && v.valor, 200), mesa: txt(v && v.mesa, 20), rodada: num(v && v.rodada) }])) })),
+  });
+}
 
 const syncListeners = new Set();
 const syncState = {
@@ -876,14 +899,16 @@ function sanitizeGameData(snap, ownerKey) {
   const rawIdx = Number.isInteger(snap && snap.stageIndex) ? snap.stageIndex : -1;
   const stageIndex = Math.max(-1, Math.min(50, rawIdx));
 
+  const AREAS_SNAP = areasDoSnap(snap);
   const mesas = {};
-  for (const k of VALID_AREAS) {
+  for (const k of AREAS_SNAP) {
     const m = snap && snap.mesas && snap.mesas[k];
-    mesas[k] = {
+    mesas[k] = stripUndefined({
       code: String((m && m.code) || '').toUpperCase().slice(0, 16),
       active: m && typeof m.active === 'boolean' ? m.active : true,
       agente: !!(m && m.agente),
-    };
+      nome: m && typeof m.nome === 'string' ? m.nome.slice(0, 40) : undefined,
+    });
   }
 
   const rawStorage = (snap && snap.storage && typeof snap.storage === 'object') ? snap.storage : {};
@@ -911,7 +936,7 @@ function sanitizeGameData(snap, ownerKey) {
     stageStartedAt: typeof rawGame.stageStartedAt === 'number' ? Math.floor(rawGame.stageStartedAt) : null,
     remainingMs: typeof rawGame.remainingMs === 'number' ? Math.floor(rawGame.remainingMs) : null,
     delivered: sanitizeBoundedMap(rawGame.delivered, 40),
-    spotlight: VALID_AREAS.includes(rawGame.spotlight) ? rawGame.spotlight : null,
+    spotlight: AREAS_SNAP.includes(rawGame.spotlight) ? rawGame.spotlight : null,
     spotlightAt: typeof rawGame.spotlightAt === 'number' ? Math.floor(rawGame.spotlightAt) : null,
     planB: !!rawGame.planB,
     extrasCount: Number.isInteger(rawGame.extrasCount) ? Math.max(0, Math.min(20, rawGame.extrasCount)) : 0,
@@ -923,15 +948,23 @@ function sanitizeGameData(snap, ownerKey) {
     // Direção configurável (nome, mesa substituta e segunda opção) e pendências da condução automática.
     direcao: rawGame.direcao && typeof rawGame.direcao === 'object' ? {
       nome: String(rawGame.direcao.nome || 'CEO').slice(0, 40),
-      substituta: VALID_AREAS.includes(rawGame.direcao.substituta) ? rawGame.direcao.substituta : null,
-      segunda: VALID_AREAS.includes(rawGame.direcao.segunda) ? rawGame.direcao.segunda : null,
+      substituta: AREAS_SNAP.includes(rawGame.direcao.substituta) ? rawGame.direcao.substituta : null,
+      segunda: AREAS_SNAP.includes(rawGame.direcao.segunda) ? rawGame.direcao.segunda : null,
     } : null,
+    // Participação escolhida na criação (pessoas e IAs por mesa).
+    limites: snap && snap.limites && typeof snap.limites === 'object' ? stripUndefined({
+      pessoasPorMesa: Number.isInteger(snap.limites.pessoasPorMesa) ? Math.max(1, Math.min(8, snap.limites.pessoasPorMesa)) : undefined,
+      iasPorMesa: Number.isInteger(snap.limites.iasPorMesa) ? Math.max(1, Math.min(4, snap.limites.iasPorMesa)) : undefined,
+      pessoasPorSala: Number.isInteger(snap.limites.pessoasPorSala) ? Math.max(1, Math.min(40, snap.limites.pessoasPorSala)) : undefined,
+    }) : null,
     pendencias: sanitizeMapList(rawGame.pendencias, 40),
   }, 16);
 
-  const kpis = snap && snap.kpis && typeof snap.kpis === 'object' && !Array.isArray(snap.kpis)
+  const kpisBase = snap && snap.kpis && typeof snap.kpis === 'object' && !Array.isArray(snap.kpis)
     ? sanitizeBoundedMap(snap.kpis, 40)
     : null;
+  const cenarioResumo = resumoCenario(snap && snap.cenario);
+  const kpis = cenarioResumo ? { ...(kpisBase || {}), cenario: cenarioResumo } : kpisBase;
 
   const lastScanVal = typeof (snap && snap.lastScan) === 'number' && snap.lastScan >= 0
     ? Math.floor(snap.lastScan)
@@ -977,7 +1010,7 @@ function sanitizeGameData(snap, ownerKey) {
       .map(x => stripUndefined({
         id: String(x.id || '').slice(0, 40),
         nome: String(x.nome || '').trim().split(/\s+/)[0].slice(0, 40),
-        mesa: VALID_AREAS.includes(x.mesa) ? x.mesa : null,
+        mesa: AREAS_SNAP.includes(x.mesa) ? x.mesa : null,
         papeis: Array.isArray(x.papeis) ? x.papeis.slice(0, 5).map(v => String(v).slice(0, 20)) : [],
         ia: x.ia && typeof x.ia === 'object' ? { nome: String(x.ia.nome || '').slice(0, 40), funcao: String(x.ia.funcao || '').slice(0, 20), confirmada: !!x.ia.confirmada } : null,
       })),

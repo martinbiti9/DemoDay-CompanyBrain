@@ -584,9 +584,11 @@ function todos() {
 function porId(id) { return todos().find(s => s.id === id) || null; }
 function resumo(sc) {
   const v = validar(sc); const en = ensaiar(sc);
-  return { id: sc.id, nome: sc.nome, empresa: sc.empresa.nome, tipo: sc.empresa.tipo, mesas: sc.mesas.length, direcao: sc.direcao.nome, objeto: sc.objeto.nome, jogavel: !!sc.jogavel, publico: !!sc.publico, origem: sc.origem, dono: sc.dono || null, validacao: { ok: v.ok, erros: v.erros.length, avisos: v.avisos.length }, ensaio: en.ok };
+  const Mo = require('./modelo');
+  const modo = sc.id === 'afroconnect' ? Mo.MODOS[0] : (Mo.MODOS.find(m => m.id === Mo.modoDoCenario(sc)) || Mo.MODOS[0]);
+  return { id: sc.id, nome: sc.nome, empresa: sc.empresa.nome, tipo: sc.empresa.tipo, modo: modo.id, modoNome: modo.nome, mesas: sc.mesas.length, direcao: sc.direcao.nome, objeto: sc.objeto.nome, jogavel: !!sc.jogavel, publico: !!sc.publico, origem: sc.origem, dono: sc.dono || null, validacao: { ok: v.ok, erros: v.erros.length, avisos: v.avisos.length }, ensaio: en.ok };
 }
-// O que a tela de criar sala mostra: só públicos; os não jogáveis aparecem como "em breve".
+// O que a tela de criar sala mostra: só os públicos, com o modo de jogo de cada um.
 function paraCriarSala() {
   const Mo = require('./modelo');
   return todos().filter(s => s.publico).map(s => {

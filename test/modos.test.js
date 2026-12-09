@@ -142,3 +142,56 @@ test('agente de IA joga uma mesa do cenário pelo gabarito', async () => {
   assert.equal(plano.arquivos[0].nome, 'R1 - Registro Segurança.md');
   assert.match(plano.arquivos[0].texto, /HIS-001;Nenhuma;Nenhuma;Sem achados/);
 });
+
+test('partida de cenário salva na nuvem: mesas, nomes, limites e cockpit passam pelo saneamento e voltam na restauração', async () => {
+  const room = store.createRoom({ name: 'Nuvem', areas: ['po'], agentes: false, scenarioId: 'ubuntu-pay' });
+  room.limites = P.limitesDe({ limites: { pessoasPorMesa: 1, iasPorMesa: 2 } });
+  await game.connectStorage(room, { provider: 'local', config: { folder: 'modo-nuvem' } });
+  await game.seed(room); await game.start(room);
+  while (game.stage(room).id !== 'r2') await game.next(room);
+  const snap = game.exportSnapshot(room);
+  // Roda o saneamento do app (public/auth.js) fora do navegador, com as funções que ele usa.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'auth.js'), 'utf8');
+  const pega = nome => { const i = src.indexOf(`function ${nome}(`); let d = 0; let j = src.indexOf('{', i); for (; j < src.length; j++) { if (src[j] === '{') d++; else if (src[j] === '}') { d--; if (!d) break; } } return src.slice(i, j + 1); };
+  const consts = ['VALID_AREAS', 'AREA_ID_RE', 'GAME_ID_RE', 'OWNER_KEY_RE', 'VALID_GAME_STATUS'].map(n => src.match(new RegExp(`const ${n} = [^\\n]+`))[0]).join('\n');
+  const codigo = `${consts}\n${['areasDoSnap', 'resumoCenario', 'stripUndefined', 'sanitizeMapList', 'sanitizeBoundedMap', 'sanitizeGameData'].map(pega).join('\n')}\nreturn sanitizeGameData;`;
+  const sanitize = new Function('auth', 'state', codigo)({ currentUser: { uid: 'u1', email: 'martin@biti9.com.br', displayName: 'Martin' } }, { lead: {} });
+  const doc = sanitize(snap, room.ownerKey);
+  assert.deepEqual(Object.keys(doc.mesas), ['po', 'arq', 'dev', 'inf', 'seg', 'qa', 'sus']);
+  assert.equal(doc.mesas.seg.nome, 'Segurança');
+  assert.deepEqual(doc.game.limites, { pessoasPorMesa: 1, iasPorMesa: 2, pessoasPorSala: 40 });
+  assert.equal(doc.kpis.cenario.tipo, 'cenario'); assert.equal(doc.kpis.cenario.estado.id, 'depois');
+  assert.ok(doc.kpis.cenario.objetos.some(o => o.chave === 'HIS-001'));
+  const permitidas = ['id', 'ownerUid', 'ownerEmail', 'ownerName', 'ownerKey', 'name', 'createdAtMs', 'status', 'stageIndex', 'stageId', 'stageTitle', 'stageRodada', 'telaoCode', 'mesas', 'storage', 'game', 'decisions', 'teamDecisions', 'kpis', 'orders', 'snapshots', 'learnings', 'timeline', 'filesSummary', 'brainTotal', 'lastScan', 'scenarioId', 'companyName', 'companyType', 'participantCount', 'participants', 'news', 'createdAt', 'updatedAt'];
+  assert.deepEqual(Object.keys(doc).filter(k => !permitidas.includes(k)), [], 'nenhum campo novo: as regras do Firestore publicadas continuam valendo');
+  // Restaura como se viesse do banco (outra instância do servidor)
+  store.rooms.delete(room.id);
+  const { room: volta } = store.restoreRoom({ ...doc, ownerKey: room.ownerKey });
+  assert.equal(volta.scenarioId, 'ubuntu-pay');
+  assert.deepEqual(Object.keys(volta.mesas), Object.keys(doc.mesas));
+  assert.equal(volta.mesas.po.code, room.mesas.po.code);
+  assert.equal(P.limitesDe(volta).pessoasPorMesa, 1);
+  assert.equal(volta.derived.cenario.estado.id, 'depois'); assert.equal(volta.derived.kpis, null);
+  assert.equal(volta.game.direcao.nome, 'Gestor de produto');
+  assert.equal(store.findByCode(room.mesas.po.code).area, 'po');
+});
+
+test('Empresa integrada além da AfroConnect: Sankofa (5 mesas) jogada inteira com o gabarito', async () => {
+  const room = store.createRoom({ name: 'Sankofa', areas: [], agentes: false, scenarioId: 'sankofa' });
+  const mm = Mo.de(room);
+  assert.equal(mm.modo, 'empresa'); assert.equal(mm.AREA_KEYS.length, 5);
+  await game.connectStorage(room, { provider: 'local', config: { folder: 'modo-sankofa' } });
+  await game.seed(room); await game.start(room);
+  const dirRodada = mm.cenario.rodadas.find(r => r.grava && r.grava._direcao);
+  while (game.stage(room).id !== 'cockpit') {
+    await game.next(room);
+    if (game.stage(room).id === dirRodada.id) {
+      const g = Motor.linhaGabarito(mm.cenario, mm, dirRodada.id, '_direcao');
+      await game.recordDecisions(room, [g.linha]);
+    }
+  }
+  const c = room.derived.cenario;
+  assert.equal(c.erros.length, 0, JSON.stringify(c.erros));
+  assert.equal(c.aderencia, 1);
+  assert.equal(c.direcao.conforme, true);
+});

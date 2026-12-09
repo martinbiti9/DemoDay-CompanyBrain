@@ -374,3 +374,20 @@ pre { white-space: pre-wrap; }
 }
 
 
+/* Cenários com 5 a 8 mesas (Fábrica de software, Área em foco): no telão as mesas ganham colunas e ficam
+   compactas, para a rodada inteira caber numa tela de projetor sem rolagem. */
+html[data-mesas="5"] .telao .colunas-mesa, html[data-mesas="6"] .telao .colunas-mesa { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+html[data-mesas="7"] .telao .colunas-mesa, html[data-mesas="8"] .telao .colunas-mesa { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (min-width: 840px) and (max-width: 1599.98px) and (max-height: 1100px) {
+  html[data-mesas="5"] .telao .meio > .colunas-mesa { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  html[data-mesas="6"] .telao .meio > .colunas-mesa { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  html[data-mesas="7"] .telao .meio > .colunas-mesa, html[data-mesas="8"] .telao .meio > .colunas-mesa { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  html[data-mesas="7"] .telao .colunas-mesa .cm, html[data-mesas="8"] .telao .colunas-mesa .cm { padding: 10px 12px; }
+  html[data-mesas="7"] .telao .agente-feed li, html[data-mesas="8"] .telao .agente-feed li { display: none; }
+  html[data-mesas="7"] .telao .colunas-mesa .cm h3, html[data-mesas="8"] .telao .colunas-mesa .cm h3 { font-size: .95rem; }
+  html[data-mesas="7"] .telao .colunas-mesa, html[data-mesas="8"] .telao .colunas-mesa { gap: .6rem; }
+}
+@media (min-width: 840px) and (max-height: 820px) {
+  html[data-mesas="7"] .telao .cm .selo:not(.ok), html[data-mesas="8"] .telao .cm .selo:not(.ok) { display: none; }
+  html[data-mesas="7"] .telao .conceito .small, html[data-mesas="8"] .telao .conceito .small { display: none; }
+}

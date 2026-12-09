@@ -287,13 +287,26 @@ function construir(sc) {
     };
   }
 
+  // Modelos de rodada extra que servem para qualquer empresa (os da AfroConnect citam pedidos e kits).
+  const conceitoDe = id => (C.EXTRA_MODELOS.find(m => m.id === id) || {}).conceito;
+  const EXTRA_MODELOS = [
+    { id: 'auditoria', titulo: 'Auditoria cruzada do Company Brain', min: 5, registro: false, geral: `Cada mesa audita os arquivos que outra mesa salvou nas rodadas anteriores: nome, chave (${ex}), formato do registro, linha "fonte" e aprendizado.`, areas: Object.fromEntries(AREA_KEYS.map((k, i) => [k, `Audite os arquivos de ${AREAS[AREA_KEYS[(i + 1) % AREA_KEYS.length]].nome} das rodadas anteriores e aponte 2 correções.`])), pergunta: 'Qual é a correção mais importante que vocês encontraram?', opcoes: [], conceito: conceitoDe('auditoria') },
+    { id: 'boato', titulo: 'Boato no corredor', min: 4, registro: false, geral: `Corre no corredor que ${ex} foi cancelado e que ${dirNome} já decidiu sem olhar os registros. Ninguém sabe de onde veio.`, areas: {}, todas: 'Verifique no Company Brain o que é fato e o que é boato sobre o trabalho da sua mesa. Registre a evidência (arquivo e linha) e o que a mesa teria feito se acreditasse no boato.', pergunta: 'O boato é fato?', opcoes: ['A) Fato, com evidência no Company Brain', 'B) Boato, sem evidência', 'C) Não dá para saber com o que está salvo'], conceito: conceitoDe('boato') },
+    { id: 'pessoa-chave', titulo: 'Pessoa-chave de saída', min: 5, registro: false, geral: 'Uma pessoa-chave avisou que sai na semana que vem. Boa parte das regras que ela aplica todo dia nunca foi registrada.', areas: {}, todas: 'Liste o conhecimento da sua mesa que hoje só existe na cabeça de alguém e grave a regra mais importante no Company Brain, com um exemplo e a fonte.', pergunta: 'Que conhecimento a mesa perderia primeiro?', opcoes: [], conceito: { nome: 'Conhecimento tácito', texto: 'O que não está registrado sai pela porta com a pessoa. Registrar a regra com um exemplo transforma experiência em conhecimento da empresa.', pergunta: 'Que regra vocês registraram hoje que ninguém tinha escrito?' } },
+    { id: 'pergunta', titulo: `Pergunta de ${dirNome}`, min: 4, registro: false, geral: `Qual é hoje o maior risco para ${ex} e o que fazemos esta semana para reduzi-lo?`, areas: {}, todas: `Responda à pergunta de ${dirNome} usando só o Company Brain e citando a fonte.`, pergunta: 'Qual é o maior risco, na visão da mesa?', opcoes: [], conceito: { ...conceitoDe('pergunta'), pergunta: 'As mesas responderam com a mesma fonte? Onde divergiram?' } },
+  ];
+
   const M = Object.assign(Object.create(C), {
+    EXTRA_MODELOS,
     tipo: 'cenario', cenario: sc, modo: modoDoCenario(sc), manualArquivo: manualArq, empresa: sc.empresa, objeto: obj,
     CODE: code, PARAMS: sc.parametros, AREAS, CEO_AREA, AREA_KEYS, VALORES, COL_DESC: {}, PROVA1, CARTAS, STAGES,
     EXTRA_CONCEITO: C.EXTRA_CONCEITO,
     DESAFIO7: fundo(C.DESAFIO7),
     PERGUNTAS_CEO: [`O que decidimos sobre ${ex} e com qual evidência?`, 'Qual regra do Manual mais pesou na decisão?', 'Que número mudou entre a primeira e a última rodada?', 'O que cada mesa registrou que outra mesa usou?', 'O que o Company Brain sabe agora que não sabia no começo?'],
-    PROVA1_AREA_CHALLENGE, AI_SETUP_GUIDES: fundo(C.AI_SETUP_GUIDES), MESA_ROLES: C.MESA_ROLES,
+    PROVA1_AREA_CHALLENGE,
+    // Guias das IAs: a sugestão "Ideal para a Mesa n (área)" passa a citar as mesas do cenário.
+    AI_SETUP_GUIDES: JSON.parse(JSON.stringify(fundo(C.AI_SETUP_GUIDES)).replace(/Mesa (\d) \((Comercial|Operações|Financeiro|Pós-Vendas)\)/g, (t, n) => { const k = AREA_KEYS[Number(n) - 1]; return k ? `Mesa ${n} (${AREAS[k].nome})` : `Mesa ${n}`; })),
+    MESA_ROLES: fundo(C.MESA_ROLES),
     installPrompt: fundo(C.installPrompt), mapaAreaSkillPrompt: fundo(C.mapaAreaSkillPrompt), checkinPrompt: fundo(C.checkinPrompt), checkinManualSaveTip: fundo(C.checkinManualSaveTip),
     prova1ActionPrompt, prova1QuickPrompts, extraStageMesa, FOLDERS, seedFiles, manual,
     stageMesa(stage, k, storage) {

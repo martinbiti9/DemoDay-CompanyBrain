@@ -794,8 +794,8 @@
     const det = st.cenarioDet;
     const cartao = c => `<article class="adm-cen ${st.cenarioSel === c.id ? 'sel' : ''}">
         <div class="adm-cen-topo"><strong>${esc(c.empresa)}</strong><span class="selo ${c.publico ? 'ok' : ''}">${c.publico ? 'Público' : 'Privado'}</span></div>
-        <div class="small muted">${esc(c.tipo)} · ${c.mesas} mesas · direção ${esc(c.direcao)} · objeto ${esc(c.objeto)}</div>
-        <div class="adm-cen-st"><span class="selo ${c.validacao.ok ? 'ok' : 'erro'}">${c.validacao.ok ? 'Validado' : `${c.validacao.erros} erro(s)`}</span>${c.validacao.avisos ? `<span class="selo">${c.validacao.avisos} aviso(s)</span>` : ''}<span class="selo ${c.ensaio ? 'ok' : 'erro'}">${c.ensaio ? 'Ensaio aprovado' : 'Ensaio com falha'}</span>${c.jogavel ? '<span class="selo ok">Jogável</span>' : '<span class="selo">Modelo (motor em breve)</span>'}</div>
+        <div class="small muted">${esc(c.modoNome || c.tipo)} · ${c.mesas} mesas · direção ${esc(c.direcao)} · objeto ${esc(c.objeto)}</div>
+        <div class="adm-cen-st"><span class="selo ${c.validacao.ok ? 'ok' : 'erro'}">${c.validacao.ok ? 'Validado' : `${c.validacao.erros} erro(s)`}</span>${c.validacao.avisos ? `<span class="selo">${c.validacao.avisos} aviso(s)</span>` : ''}<span class="selo ${c.ensaio ? 'ok' : 'erro'}">${c.ensaio ? 'Ensaio aprovado' : 'Ensaio com falha'}</span>${c.jogavel ? '<span class="selo ok">Jogável</span>' : '<span class="selo">Ainda não jogável</span>'}</div>
         <div class="linha-acoes"><button type="button" class="btn mini" data-cen-abrir="${esc(c.id)}">Ver cenário e ensaio</button>${c.id === 'afroconnect' ? '' : `<button type="button" class="btn mini ${c.publico ? '' : 'primario'}" data-cen-publico="${esc(c.id)}" data-v="${c.publico ? '0' : '1'}" ${!c.publico && !(c.validacao.ok && c.ensaio) ? 'disabled title="Passe na validação e no ensaio antes"' : ''}>${c.publico ? 'Tornar privado' : 'Tornar público'}</button>`}</div>
       </article>`;
     let detalhe = '';
@@ -821,7 +821,7 @@
       </div>`;
     }
     return `<div class="painel"><h2>Cenários</h2>
-        <p class="muted small">Cada cenário descreve a empresa, as mesas, as rodadas, as regras e o gabarito. Todo cenário nasce privado; só o admin torna público, e só depois de passar na validação e no ensaio. Hoje o motor de rodadas roda a AfroConnect; os outros ficam como modelos completos para a próxima etapa.</p>
+        <p class="muted small">Cada cenário descreve a empresa, as mesas, as rodadas, as regras e o gabarito. Cada um pertence a um modo de jogo: Empresa integrada, Fábrica de software ou Área em foco. Os exemplos já vêm públicos e jogáveis; um cenário importado nasce privado e só fica público depois de passar na validação e no ensaio. Esconda aqui o que não deve aparecer na criação da sala.</p>
         <div class="adm-cen-grade">${lista.map(cartao).join('') || '<p class="muted">Nenhum cenário carregado.</p>'}</div>
       </div>
       ${detalhe}
