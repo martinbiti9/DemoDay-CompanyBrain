@@ -2622,9 +2622,9 @@
           },
           onOpenRoomAsMediator: ({ id, key, name }) => {
             if (id && key) {
-              owner.set(id, key, name || 'Sala');
-              connect({ roomId: id, ownerKey: key });
-              location.hash = '#/sala';
+              owner.set({ id, key, name: name || 'Sala' });
+              hello = null; S = null;
+              go('sala');
             }
           },
           onResumeCloudGame: async gameDoc => {
